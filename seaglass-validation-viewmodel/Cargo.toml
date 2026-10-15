@@ -1,0 +1,19 @@
+[package]
+license.workspace = true
+name = "seaglass-validation-viewmodel"
+version = "0.1.0"
+edition = "2021"
+description = "Validation editor, export, display, and bulk-operation viewmodel helpers for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-ui-model = { path = "../seaglass-ui-model" }
+seaglass-validation-core = { path = "../seaglass-validation-core" }
+seaglass-validation-io = { path = "../seaglass-validation-io" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

@@ -1,0 +1,98 @@
+[package]
+license.workspace = true
+name = "seaglass-pipeline"
+version = "0.1.0"
+edition = "2021"
+description = "Pipeline execution engine for Seaglass data transformation pipelines"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Workspace crates
+seaglass-kernel = { path = "../seaglass-kernel" }
+seaglass-pipeline-runtime-state = { path = "../seaglass-pipeline-runtime-state" }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-ui-model = { path = "../seaglass-ui-model" }
+seaglass-transform-polars = { path = "../seaglass-transform-polars" }
+seaglass-transformations = { path = "../seaglass-transformations" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-pipeline-io = { path = "../seaglass-pipeline-io" }
+seaglass-constants = { path = "../seaglass-constants" }
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+seaglass-preserves = { path = "../seaglass-preserves" }
+seaglass-document = { path = "../seaglass-document" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-steel = { path = "../seaglass-steel" }
+tiered-cache = { path = "../tiered-cache" }
+
+# Data processing
+# Format features (csv, json, ipc, parquet) go on polars-io/polars-lazy to avoid new_streaming (polars #22231)
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date", "dtype-struct"] }
+# ipc removed — not used in source, and polars-io/ipc pulls zstd-sys + lz4-sys (C libraries)
+polars-io = { workspace = true, features = ["json", "csv", "parquet", "serde"] }
+polars-lazy = { workspace = true, features = ["strings", "concat_str", "csv", "json", "parquet"] }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+seaglass-config-nickel = { path = "../seaglass-config-nickel", features = ["registry-contracts"] }
+
+# Error handling
+thiserror = { workspace = true }
+
+# SQL parsing
+seaglass-sql = { path = "../seaglass-sql" }
+
+# Parallelism
+rayon = "1.10"
+
+# Utilities
+blake3 = "1"
+chrono = { workspace = true }
+regex = { workspace = true }
+tracing = { workspace = true }
+web-time = { workspace = true }
+glob = { workspace = true }
+num_cpus = "1.16"
+indexmap = { version = "2.7", features = ["serde"] }
+
+# File formats
+csv = "1.3.0"
+calamine = { workspace = true }
+rust_xlsxwriter = { version = "=0.98.2", features = ["polars", "wasm"] }
+quick-xml = "0.37"
+
+# WASM-only platform adapter. Browser types remain outside the pipeline engine.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+seaglass-platform = { path = "../seaglass-platform" }
+
+# Async (native only — tokio "full" enables mio "net" which can't compile for wasm32)
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1.40", features = ["full"] }
+
+[dev-dependencies]
+seaglass-sample-data-provider = { path = "../seaglass-sample-data-provider" }
+seaglass-runtime-fixtures = { path = "../test-support/seaglass-runtime-fixtures" }
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-connector-local-file = { path = "../seaglass-connector-local-file" }
+seaglass-connector-duckdb = { path = "../seaglass-connector-duckdb" }
+seaglass-connector-s3 = { path = "../seaglass-connector-s3" }
+seaglass-connector-postgres = { path = "../seaglass-connector-postgres" }
+seaglass-connector-http-webhook = { path = "../seaglass-connector-http-webhook" }
+seaglass-provider-extism = { path = "../seaglass-provider-extism" }
+duckdb = { version = "1.10502.0", features = ["bundled"] }
+hegeltest = "0.3.4"
+tempfile = "3"
+criterion = { version = "0.5", features = ["html_reports"] }
+seaglass-test-time = { path = "../test-support/seaglass-test-time" }
+
+[features]
+default = []
+steel-engine = ["seaglass-steel/engine"]
+
+[[bench]]
+name = "executor_bench"
+harness = false
+

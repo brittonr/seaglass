@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Terminal Light Theme Test</title>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="assets/utilities.css">
+    <link rel="stylesheet" href="assets/component-styles.css">
+    <link rel="stylesheet" href="assets/terminal-theme.css">
+    <style>
+        body {
+            padding: 20px;
+            font-family: var(--font-mono);
+            background: var(--color-bg-primary);
+            color: var(--color-text-primary);
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .theme-info {
+            background: var(--color-bg-secondary);
+            padding: var(--space-lg);
+            border: var(--border-width) solid var(--color-border-primary);
+            margin-bottom: var(--space-lg);
+        }
+        .btn {
+            background: var(--color-bg-primary);
+            color: var(--color-text-primary);
+            border: var(--border-width) solid var(--color-border-primary);
+            padding: var(--space-sm) var(--space-md);
+            font-family: var(--font-mono);
+            cursor: pointer;
+            margin-right: var(--space-sm);
+        }
+        .btn:hover {
+            background: var(--color-bg-secondary);
+        }
+        .btn--primary {
+            background: var(--color-accent-primary);
+            color: var(--color-text-inverse);
+        }
+        .card {
+            background: var(--color-bg-primary);
+            border: var(--border-width) solid var(--color-border-primary);
+            padding: var(--space-md);
+            margin-bottom: var(--space-md);
+            box-shadow: var(--shadow-sm);
+        }
+        .card__header {
+            font-size: var(--font-size-lg);
+            margin-bottom: var(--space-sm);
+            padding-bottom: var(--space-sm);
+            border-bottom: var(--border-width) solid var(--color-border-secondary);
+        }
+        .text--success { color: var(--color-success); }
+        .text--warning { color: var(--color-warning); }
+        .text--error { color: var(--color-error); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="theme-info">
+            <h1>🎨 Terminal Light Theme Test</h1>
+            <p>Current theme: <span id="current-theme">Light (Default)</span></p>
+        </div>
+
+        <div class="card">
+            <div class="card__header">Theme Controls</div>
+            <button class="btn" onclick="setTheme('')">Light Terminal</button>
+            <button class="btn" onclick="setTheme('dark-terminal')">Dark Terminal</button>
+            <button class="btn" onclick="setTheme('retro-terminal')">Retro Terminal</button>
+        </div>
+
+        <div class="card">
+            <div class="card__header">Text Colors</div>
+            <p>Primary text color</p>
+            <p class="text--success">✓ Success text</p>
+            <p class="text--warning">⚠ Warning text</p>
+            <p class="text--error">✗ Error text</p>
+        </div>
+
+        <div class="card">
+            <div class="card__header">Components</div>
+            <button class="btn">Default Button</button>
+            <button class="btn btn--primary">Primary Button</button>
+            <input class="input" type="text" placeholder="Input field" style="padding: var(--space-sm); border: var(--border-width) solid var(--color-border-primary);">
+        </div>
+
+        <div class="card">
+            <div class="card__header">CSS Variables Test</div>
+            <p>Background: <code id="bg-color"></code></p>
+            <p>Text: <code id="text-color"></code></p>
+            <p>Border: <code id="border-color"></code></p>
+        </div>
+    </div>
+
+    <script>
+        function setTheme(theme) {
+            if (theme) {
+                document.documentElement.setAttribute('data-theme', theme);
+                localStorage.setItem('terminal-theme', theme.replace('-terminal', ''));
+            } else {
+                document.documentElement.removeAttribute('data-theme');
+                localStorage.setItem('terminal-theme', 'light');
+            }
+            updateThemeDisplay();
+        }
+
+        function updateThemeDisplay() {
+            const theme = document.documentElement.getAttribute('data-theme');
+            document.getElementById('current-theme').textContent = 
+                theme === 'dark-terminal' ? 'Dark Terminal' :
+                theme === 'retro-terminal' ? 'Retro Terminal' :
+                'Light Terminal (Default)';
+            
+            // Show current CSS variable values
+            const styles = getComputedStyle(document.documentElement);
+            document.getElementById('bg-color').textContent = styles.getPropertyValue('--color-bg-primary');
+            document.getElementById('text-color').textContent = styles.getPropertyValue('--color-text-primary');
+            document.getElementById('border-color').textContent = styles.getPropertyValue('--color-border-primary');
+        }
+
+        // Initialize display
+        updateThemeDisplay();
+        
+        // Apply saved theme if any
+        const savedTheme = localStorage.getItem('terminal-theme');
+        if (savedTheme === 'dark') {
+            setTheme('dark-terminal');
+        } else if (savedTheme === 'retro') {
+            setTheme('retro-terminal');
+        }
+    </script>
+</body>
+</html>

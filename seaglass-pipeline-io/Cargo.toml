@@ -1,0 +1,27 @@
+[package]
+license.workspace = true
+name = "seaglass-pipeline-io"
+version = "0.1.0"
+edition = "2021"
+description = "Durable pipeline serialization for Seaglass"
+authors = ["brittonr <b@robitzs.ch>"]
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+seaglass-kernel = { path = "../seaglass-kernel" }
+seaglass-preserves = { path = "../seaglass-preserves" }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel", optional = true }
+seaglass-document = { path = "../seaglass-document", optional = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+default = ["document-codec", "nickel-codec"]
+document-codec = ["dep:seaglass-document"]
+nickel-codec = ["dep:seaglass-config-nickel"]

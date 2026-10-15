@@ -1,0 +1,81 @@
+version 1 .
+
+MappingDocument = <mapping-document
+  @metadata MappingMetadata
+  @source DataEndpoint
+  @target DataEndpoint
+  @mappings [FieldMapping ...]
+  @validation OptionalValidationConfig
+> .
+
+MappingMetadata = <mapping-metadata
+  @name string
+  @version string
+  @description OptionalString
+  @author OptionalString
+  @createdAt OptionalString
+> .
+
+DataEndpoint = <data-endpoint
+  @format DataFormat
+  @schema OptionalString
+  @options OptionalMappingParameterMap
+> .
+
+DataFormat = @csv =csv / @json =json / @parquet =parquet / @xml =xml .
+
+FieldMapping = <field-mapping
+  @sourceField FieldReference
+  @targetField string
+  @transformationType string
+  @params OptionalMappingParameterMap
+  @whereClause OptionalString
+  @outputMode OptionalString
+> .
+
+FieldReference = <single @field string> / <multiple @fields [string ...]> .
+
+MappingParameterValue =
+/ @null <null>
+/ <bool @value bool>
+/ <integer @value int>
+/ <float @value double>
+/ <string @value string>
+/ <array @value [MappingParameterValue ...]>
+/ <object @value {string: MappingParameterValue ...:...}>
+.
+
+ValidationConfig = <validation-config
+  @onError ErrorHandling
+  @validationRules OptionalMappingValidationRules
+> .
+
+ErrorHandling = @skip =skip / @fail =fail / @default =default .
+
+MappingValidationRule = <mapping-validation-rule
+  @field string
+  @rule MappingCheckType
+  @pattern OptionalString
+  @message OptionalString
+  @min OptionalDouble
+  @max OptionalDouble
+  @minLength OptionalInt
+  @maxLength OptionalInt
+  @defaultValue OptionalMappingParameterValue
+> .
+
+MappingCheckType =
+/ @notNull =not_null
+/ @regex =regex
+/ @range =range
+/ @length =length
+/ @type =type
+.
+
+OptionalString = @absent #f / @present string .
+OptionalDouble = @absent #f / @present double .
+OptionalInt = @absent #f / @present int .
+OptionalMappingParameterValue = @absent #f / @present MappingParameterValue .
+OptionalMappingParameterMap = @absent #f / @present {string: MappingParameterValue ...:...} .
+OptionalMappingValidationRules = @absent #f / @present [MappingValidationRule ...] .
+OptionalValidationConfig = @absent #f / @present ValidationConfig .

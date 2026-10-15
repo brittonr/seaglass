@@ -1,0 +1,23 @@
+[package]
+license.workspace = true
+name = "seaglass-display-model"
+version = "0.1.0"
+edition = "2021"
+description = "Pure display, table, flow, style, status, menu, and formatting helpers for Seaglass frontends"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+regex = { workspace = true }
+seaglass-command-model = { path = "../seaglass-command-model" }
+seaglass-constants = { path = "../seaglass-constants" }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-validation-viewmodel = { path = "../seaglass-validation-viewmodel" }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-ui-model = { path = "../seaglass-ui-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

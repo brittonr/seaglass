@@ -1,0 +1,32 @@
+[package]
+name = "seaglass-nickel"
+version = "0.1.0"
+edition = "2021"
+description = "Nickel configuration language integration for Seaglass pipelines"
+license.workspace = true
+
+[features]
+default = []
+registry-contracts = ["seaglass-types", "seaglass-registry-model", "regex", "seaglass-config-nickel/registry-contracts"]
+
+[dependencies]
+nickel-lang = "=2.1.0"
+regex = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-nickel-eval = { path = "../seaglass-nickel-eval" }
+seaglass-nickel-codegen = { path = "../seaglass-nickel-codegen" }
+seaglass-registry-model = { path = "../seaglass-registry-model", optional = true }
+seaglass-types = { path = "../seaglass-types", optional = true }
+thiserror = { workspace = true }
+
+[[bin]]
+name = "seaglass-codegen-compat"
+path = "src/bin/codegen/main.rs"
+
+[dev-dependencies]
+hegeltest = "0.3.4"
+
+[lints]
+workspace = true

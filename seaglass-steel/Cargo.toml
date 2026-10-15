@@ -1,0 +1,19 @@
+[package]
+license.workspace = true
+name = "seaglass-steel"
+version = "0.1.0"
+edition = "2021"
+description = "Bounded Steel Lisp evaluator boundary types for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+blake3 = "1"
+# Steel VM symbols stay behind `engine`; product runtime entrypoints do not enable it.
+steel = { package = "steel-core", version = "0.8.2", default-features = false, features = ["std", "modules", "sandbox", "interrupt"], optional = true }
+
+[features]
+default = []
+engine = ["dep:steel"]

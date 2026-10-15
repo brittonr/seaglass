@@ -1,0 +1,47 @@
+{
+  "schema": "seaglass.benchmark-fixture-manifest.v2",
+  "source": "github-apache-datafusion-sqllogictest-test-files",
+  "revision": "c6999963455dae90f11130031ce8ee7d6add2c32",
+  "files": [
+    {
+      "path": "records/nvl2.slt",
+      "role": "sqllogictest-records",
+      "bytes": 2534,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "7a3aa7eb1002662eadff121e572ddbd1e77802953967a835c3e7783f253d8109"
+    },
+    {
+      "path": "records/nullif.slt",
+      "role": "sqllogictest-records",
+      "bytes": 3382,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "3a32e980516df183b1cdc9e01db82c2cea70ff3b5964a57aaabc6d9a0a9c20a8"
+    },
+    {
+      "path": "records/intersection.slt",
+      "role": "sqllogictest-records",
+      "bytes": 1509,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "974e621a535c82bf3ea4b74947dfea7256c98f8f728492adbb85295ebbf52c9b"
+    },
+    {
+      "path": "records/join_only.slt",
+      "role": "sqllogictest-records",
+      "bytes": 883,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "fefb6af715068cee4d30bc35e3e0cf93168a0199b77a15707ccaf32dcfa45165"
+    },
+    {
+      "path": "records/same_column_name_cross_join.slt",
+      "role": "sqllogictest-records",
+      "bytes": 1658,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "02195e43bb66e9e7cae605e2cdb96784ce40ce6e43c626647b00321f7586ea8a"
+    }
+  ]
+}

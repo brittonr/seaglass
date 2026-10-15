@@ -1,0 +1,85 @@
+{
+  "schema_version": "s3-production-promotion-fixture-corpus/v1",
+  "required_openspec": "roi-02-s3-promotion-fixture-corpus",
+  "description": "Deterministic local-only S3 promotion fixtures for checker development. Fixtures contain only synthetic redacted values and sentinel labels, never live credentials or network authority.",
+  "required_artifact_families": [
+    "schema-discovery",
+    "credential-handling",
+    "network-policy",
+    "retry-timeout-idempotency",
+    "incremental-read-semantics",
+    "write-transaction-semantics",
+    "receipt-redaction",
+    "observability",
+    "negative-fail-closed",
+    "live-evidence",
+    "release-policy",
+    "rollback-plan",
+    "support-owner"
+  ],
+  "fixtures": [
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/complete-synthetic-redacted.json",
+      "fixture_id": "complete-synthetic-redacted",
+      "expected_outcome": "accepted",
+      "expected_class": "complete-synthetic-redacted"
+    },
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/negative-missing-family.json",
+      "fixture_id": "missing-family",
+      "expected_outcome": "rejected",
+      "expected_class": "missing-family"
+    },
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/negative-stale-evidence.json",
+      "fixture_id": "stale-evidence",
+      "expected_outcome": "rejected",
+      "expected_class": "stale-evidence"
+    },
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/negative-wrong-target.json",
+      "fixture_id": "wrong-target",
+      "expected_outcome": "rejected",
+      "expected_class": "wrong-target"
+    },
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/negative-raw-secret-sentinel.json",
+      "fixture_id": "raw-secret-sentinel",
+      "expected_outcome": "rejected",
+      "expected_class": "raw-secret"
+    },
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/negative-raw-namespace-object-sentinel.json",
+      "fixture_id": "raw-namespace-object-sentinel",
+      "expected_outcome": "rejected",
+      "expected_class": "raw-namespace-object"
+    },
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/negative-unsupported-adjacent-capability.json",
+      "fixture_id": "unsupported-adjacent-capability",
+      "expected_outcome": "rejected",
+      "expected_class": "unsupported-adjacent-capability"
+    },
+    {
+      "path": "docs/fixtures/s3-production-promotion-corpus/negative-premature-support-fields.json",
+      "fixture_id": "premature-support-fields",
+      "expected_outcome": "rejected",
+      "expected_class": "premature-support-fields"
+    }
+  ],
+  "rejection_classes": [
+    "missing-family",
+    "premature-support-fields",
+    "raw-namespace-object",
+    "raw-secret",
+    "stale-evidence",
+    "unsupported-adjacent-capability",
+    "wrong-target"
+  ],
+  "safety_contract": {
+    "local_only": true,
+    "requires_live_credentials": false,
+    "allows_default_network_access": false,
+    "identity_material": "redacted-or-sentinel-only"
+  }
+}

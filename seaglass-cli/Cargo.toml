@@ -1,0 +1,122 @@
+[package]
+license.workspace = true
+name = "seaglass-cli"
+version = "0.1.0"
+authors = ["brittonr <b@robitzs.ch>"]
+edition = "2021"
+description = "Command-line interface for Seaglass data transformation pipelines"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "seaglass-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "seaglass-run"
+path = "src/runner.rs"
+
+[dependencies]
+# Core functionality
+seaglass-command-model = { path = "../seaglass-command-model" }
+seaglass-pipeline-io = { path = "../seaglass-pipeline-io" }
+seaglass-preserves = { path = "../seaglass-preserves" }
+seaglass-platform = { path = "../seaglass-platform" }
+seaglass-runtime = { path = "../seaglass-runtime" }
+seaglass-sample-data-provider = { path = "../seaglass-sample-data-provider" }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-validation-io = { path = "../seaglass-validation-io" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel", features = ["registry-contracts"] }
+seaglass-transformations = { path = "../seaglass-transformations" }
+seaglass-display-model = { path = "../seaglass-display-model" }
+seaglass-dataframe-display-adapter = { path = "../seaglass-dataframe-display-adapter" }
+
+# CLI framework
+clap = { version = "4.5.38", features = ["derive"] }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Logging and output
+tracing = "0.1.40"
+tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
+tracing-appender = "0.2"
+
+# Time
+chrono = "0.4"
+
+[[test]]
+name = "audit_receipt_acceptance"
+path = "tests/audit/receipt/acceptance.rs"
+
+[[test]]
+name = "cli_flags"
+path = "tests/cli/flags.rs"
+
+[[test]]
+name = "cli_formats"
+path = "tests/cli/formats.rs"
+
+[[test]]
+name = "cli_integration"
+path = "tests/cli/integration.rs"
+
+[[test]]
+name = "cli_multi_node"
+path = "tests/cli/multi/node.rs"
+
+[[test]]
+name = "cli_pipeline_e2e"
+path = "tests/cli/pipeline/e2e.rs"
+
+[[test]]
+name = "cli_runtime_parity"
+path = "tests/cli/runtime/parity.rs"
+
+[[test]]
+name = "cli_transformations"
+path = "tests/cli/transformations.rs"
+
+[[test]]
+name = "cli_transforms_full"
+path = "tests/cli/transforms/full.rs"
+
+[[test]]
+name = "cli_validation"
+path = "tests/cli/validation.rs"
+
+[[test]]
+name = "headless_runner_json"
+path = "tests/headless/runner/json.rs"
+
+[[test]]
+name = "headless_runner_negative"
+path = "tests/headless/runner/negative.rs"
+
+[[test]]
+name = "headless_runner_outputs"
+path = "tests/headless/runner/outputs.rs"
+
+[[test]]
+name = "headless_runner_surface"
+path = "tests/headless/runner/surface.rs"
+
+[[test]]
+name = "schema_discovery_cli"
+path = "tests/schema/discovery/cli.rs"
+
+[dev-dependencies]
+seaglass-runtime-fixtures = { path = "../test-support/seaglass-runtime-fixtures" }
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+seaglass-viewmodel = { path = "../seaglass-viewmodel" }
+tempfile = "3.10"
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date", "dtype-struct"] }
+
+[features]
+default = []
+cli-debug = ["seaglass-types/cli-debug"]

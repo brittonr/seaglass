@@ -1,0 +1,14 @@
+[package]
+license.workspace = true
+name = "seaglass-validation-polars"
+version = "0.1.0"
+edition = "2021"
+description = "Polars adapter for backend-neutral Seaglass validation contracts"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { version = "0.4.41", features = ["serde", "wasmbind"] }
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date"] }
+seaglass-validation-core = { path = "../seaglass-validation-core" }

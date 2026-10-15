@@ -1,0 +1,19 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-duckdb"
+version = "0.1.0"
+edition = "2021"
+description = "DuckDB connector policy and database adapter for Seaglass"
+
+[lints]
+workspace = true
+
+[features]
+default = ["duckdb-adapter"]
+duckdb-adapter = ["dep:duckdb"]
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+blake3 = "1"
+duckdb = { version = "1.10502.0", features = ["bundled"], optional = true }

@@ -1,0 +1,65 @@
+{
+  "fixtures": [
+    {
+      "expected_class": "complete-synthetic-redacted",
+      "fixture_id": "complete.synthetic-redacted",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/complete.synthetic-redacted.json"
+    },
+    {
+      "expected_class": "missing-transaction-sla",
+      "fixture_id": "missing-transaction-sla",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/missing-transaction-sla.json"
+    },
+    {
+      "expected_class": "stale-target-scope",
+      "fixture_id": "stale-target-scope",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/stale-target-scope.json"
+    },
+    {
+      "expected_class": "schema-source-sink-drift",
+      "fixture_id": "schema-source-sink-drift",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/schema-source-sink-drift.json"
+    },
+    {
+      "expected_class": "raw-authority-material",
+      "fixture_id": "raw-authority-material",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/raw-authority-material.json"
+    },
+    {
+      "expected_class": "unsupported-cdc-logical-replication",
+      "fixture_id": "unsupported-cdc-logical-replication",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/unsupported-cdc-logical-replication.json"
+    },
+    {
+      "expected_class": "arbitrary-sql",
+      "fixture_id": "arbitrary-sql",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/arbitrary-sql.json"
+    },
+    {
+      "expected_class": "broad-catalog-scan",
+      "fixture_id": "broad-catalog-scan",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/broad-catalog-scan.json"
+    },
+    {
+      "expected_class": "premature-support-fields",
+      "fixture_id": "premature-support-fields",
+      "path": "docs/fixtures/postgres-database-production-promotion-corpus/premature-support-fields.json"
+    }
+  ],
+  "required_artifact_families": [
+    "target-revision-environment",
+    "release-policy",
+    "support-owner-freshness",
+    "transaction-sla-envelope",
+    "schema-discovery-contract",
+    "source-incrementality-contract",
+    "sink-write-transaction-contract",
+    "credential-reference-policy",
+    "network-policy",
+    "timeout-retry-idempotency-policy",
+    "observability-artifacts",
+    "rollback-runbook-artifacts",
+    "negative-fail-closed-receipts"
+  ],
+  "schema_version": "postgres-database-production-promotion-fixture-corpus/v1"
+}

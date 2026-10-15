@@ -1,0 +1,12 @@
+---
+source: seaglass-viewmodel/tests/snap_validation_display.rs
+expression: format_row_error(&error)
+---
+Some(
+    (
+        "[email] Invalid email format",
+        Some(
+            "(row 43)",
+        ),
+    ),
+)

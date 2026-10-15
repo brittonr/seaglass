@@ -1,0 +1,60 @@
+[package]
+license.workspace = true
+name = "seaglass-transformations"
+version = "0.1.0"
+edition = "2021"
+description = "Transformation implementations and registry for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Shared types (SchemaError, ValidationError, TransformationMetadata, etc.)
+seaglass-types = { path = "../seaglass-types" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-transform-polars = { path = "../seaglass-transform-polars" }
+
+# Nickel evaluation
+seaglass-nickel = { path = "../seaglass-nickel" }
+
+# Expression evaluation
+seaglass-sql = { path = "../seaglass-sql" }
+sqlparser = "0.39"
+
+# Data processing
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date"] }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+
+# Error handling
+thiserror = { workspace = true }
+
+# Utilities
+regex = "1.11.1"
+lazy_static = "1.4"
+ordered-float = "4.5"
+paste = "1.0"
+strum = { version = "0.26", features = ["derive"] }
+chrono = { version = "0.4.41", features = ["serde"] }
+
+# Logging
+tracing = { workspace = true }
+
+# Web time for WASM compatibility
+web-time = { version = "1.1.0", features = ["serde"] }
+
+# Platform-specific
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2", features = ["serde"] }
+
+[dev-dependencies]
+hegeltest = "0.3.4"
+serde_json = { workspace = true }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+
+[features]
+default = []
+debug = []

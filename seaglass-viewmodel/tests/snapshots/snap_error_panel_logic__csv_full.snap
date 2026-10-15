@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_error_panel_logic.rs
+expression: csv
+---
+"Node,Type,Message,Context,Timestamp\n\"CSV Import\",\"Execution\",\"File not found: data/input.csv\",\"Failed while processing 3 transformation(s)\",\"2025-01-15 10:30:00\"\n\"Validate Emails\",\"Validation\",\"Invalid email format in row 42\",\"Row 43, Column: email, Value: not-an-email\",\"2025-01-15 10:30:00\"\n\"Validate Emails\",\"Validation\",\"Null value in required column\",\"Row 88, Column: email, Value: N/A\",\"2025-01-15 10:30:00\"\n\"Type Cast\",\"TypeConversion\",\"Cannot convert 'abc' to integer\",\"Row 5, Column: age, Value: abc\",\"2025-01-15 10:30:00\"\n"

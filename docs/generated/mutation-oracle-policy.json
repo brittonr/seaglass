@@ -1,0 +1,44 @@
+{
+  "acceptance": {
+    "crashes_are_distinct": true,
+    "semantic_mutants_must_be_killed": true,
+    "survivors_require_triage": true
+  },
+  "budget": {
+    "build_jobs": 1,
+    "jobs": 1,
+    "maximum_mutants": 22,
+    "per_mutant_seconds": 90,
+    "total_seconds": 3600
+  },
+  "cargo_mutants_version": "27.1.0",
+  "examine_regex": "oracle_support\\.rs|normalizer\\.rs:19:5|runner\\.rs:87:9",
+  "package": "seaglass-sql",
+  "receipt_path": "target/mutation-oracle/receipt.json",
+  "schema": "seaglass.mutation-oracle-policy.v1",
+  "scope": [
+    {
+      "path": "seaglass-sql/src/oracle_support.rs",
+      "semantic_class": "comparison-and-numeric-tolerance"
+    },
+    {
+      "path": "seaglass-sql/src/engine/normalizer.rs",
+      "semantic_class": "planner-normalization"
+    },
+    {
+      "path": "seaglass-sql/src/sql/runner.rs",
+      "semantic_class": "query-executor"
+    }
+  ],
+  "test_args": [
+    "--lib",
+    "--test",
+    "prop_metamorphic",
+    "--test",
+    "prop_sql_self_oracle",
+    "--test",
+    "propertytests"
+  ],
+  "test_tool": "nextest",
+  "triage_manifest": "docs/mutation-oracle-triage.json"
+}

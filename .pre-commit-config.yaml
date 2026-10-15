@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: octet-deny-all
+        name: Octet workspace deny-all gate
+        entry: scripts/hooks/octet-deny-all
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: architecture-dependency-guard
+        name: Selected architecture dependency guard
+        entry: scripts/hooks/architecture-dependency-guard
+        language: system
+        pass_filenames: false
+        always_run: true

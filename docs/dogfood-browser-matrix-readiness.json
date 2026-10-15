@@ -1,0 +1,37 @@
+{
+  "scope": "internal-dogfood-browser-matrix",
+  "public_production_readiness": false,
+  "default_local_required": false,
+  "configured_targets": [
+    {
+      "name": "desktop-omp-1280x800",
+      "browser": "omp-browser",
+      "device": "desktop",
+      "viewport": "1280x800",
+      "required_artifacts": [
+        "dom_artifact",
+        "screenshot_artifact",
+        "log_artifact"
+      ],
+      "required_checks": [
+        "dom-ready-marker",
+        "non-placeholder-dom",
+        "visual-editor-passed"
+      ]
+    }
+  ],
+  "unsupported_targets": [
+    "firefox",
+    "webkit",
+    "mobile",
+    "tablet",
+    "screen-reader-vendor-matrix",
+    "public-production-browser-support"
+  ],
+  "support_rules": {
+    "only_configured_targets_may_pass": true,
+    "missing_evidence_fails_closed": true,
+    "partial_target_failure_fails_profile": true,
+    "unlisted_browsers_and_devices_remain_unclaimed": true
+  }
+}

@@ -1,0 +1,11 @@
+pub(crate) const SUPPORT_POLICY_FAMILY_ID: &str = "sla-support-policy";
+pub(crate) const DEPLOYMENT_TOPOLOGY_FAMILY_ID: &str = "deployment-topology";
+pub(crate) const TRUST_BOUNDARIES_FAMILY_ID: &str = "trust-boundaries";
+pub(crate) const SECURITY_PRIVACY_FAMILY_ID: &str = "security-privacy-review";
+pub(crate) const OBSERVABILITY_FAMILY_ID: &str = "observability";
+pub(crate) const INCIDENT_OWNERSHIP_FAMILY_ID: &str = "incident-ownership";
+pub(crate) const BACKUP_RESTORE_DR_FAMILY_ID: &str = "backup-restore-disaster-recovery";
+pub(crate) const ROLLBACK_UPGRADE_MIGRATIONS_FAMILY_ID: &str = "rollback-upgrade-migrations";
+pub(crate) const CAPACITY_PERFORMANCE_LOAD_FAMILY_ID: &str = "capacity-performance-load";
+pub(crate) const RELEASE_CRITERIA_FAMILY_ID: &str = "release-criteria";
+pub(crate) const CUSTOMER_SUPPORT_HANDOFF_FAMILY_ID: &str = "customer-support-handoff";

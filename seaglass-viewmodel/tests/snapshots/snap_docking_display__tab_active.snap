@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_docking_display.rs
+expression: "get_tab_style(true, false)"
+---
+"panel-tab panel-tab-active flex items-center gap-sm cursor-pointer px-sm py-xs font-bold"

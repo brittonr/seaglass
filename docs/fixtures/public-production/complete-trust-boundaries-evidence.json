@@ -1,0 +1,32 @@
+{
+  "profile": "public-production",
+  "family_id": "trust-boundaries",
+  "family_status": "ready",
+  "status": "passing",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "owner": "synthetic-trust-boundaries-owner",
+  "artifact_paths": [
+    "evidence/public-production/trust-boundaries/trust-boundaries.md",
+    "evidence/public-production/trust-boundaries/evidence.json",
+    "evidence/public-production/trust-boundaries/owner-intake.md",
+    "evidence/public-production/trust-boundaries/owner-intake.ncl"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, and synthetic receipts do not substitute.",
+  "captured_at": "2026-05-20T16:06:54Z",
+  "necessary_but_not_sufficient": true,
+  "redaction_boundary": "redacted-or-hash-only; raw secrets, authority exports, credentials, private keys, raw identity-provider configuration, raw topology material, customer identifiers, private contacts, and private operational material forbidden",
+  "owner_intake_artifacts": {
+    "handoff": "evidence/public-production/trust-boundaries/owner-intake.md",
+    "contract": "evidence/public-production/trust-boundaries/owner-intake.ncl"
+  },
+  "topology_reference_policy": "deployment topology may be referenced only through redacted labels, hashes, placeholders, and summaries",
+  "trust_artifacts": {
+    "data_flow_boundaries": "evidence/public-production/trust-boundaries/trust-boundaries.md#data-flow-boundaries",
+    "authority_boundaries": "evidence/public-production/trust-boundaries/trust-boundaries.md#authority-boundaries",
+    "identity_authorization_responsibilities": "evidence/public-production/trust-boundaries/trust-boundaries.md#identity-and-authorization-responsibilities",
+    "third_party_service_assumptions": "evidence/public-production/trust-boundaries/trust-boundaries.md#third-party-service-assumptions",
+    "owner_environment_scope": "evidence/public-production/trust-boundaries/trust-boundaries.md#owner-and-environment-scope",
+    "rollback_context": "evidence/public-production/trust-boundaries/trust-boundaries.md#rollback-context"
+  }
+}

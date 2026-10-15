@@ -1,0 +1,11 @@
+---
+source: seaglass-viewmodel/tests/snap_docking_display.rs
+expression: icons
+---
+[
+    "🗂\u{fe0f}",
+    "📊",
+    "🔧",
+    "🌊",
+    "📦",
+]

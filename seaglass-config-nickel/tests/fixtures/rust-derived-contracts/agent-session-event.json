@@ -1,0 +1,8 @@
+{
+  "sequence": 2,
+  "revision": "rev-2",
+  "kind": "PipelineRun",
+  "summary": "run finished",
+  "affected_entities": [{ "entity_type": "node", "entity_id": "node-a", "change": "executed" }],
+  "resource_handles": ["artifact-a"]
+}

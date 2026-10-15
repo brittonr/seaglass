@@ -1,0 +1,28 @@
+{
+  "profile": "public-production",
+  "family_id": "observability",
+  "family_status": "ready",
+  "status": "passing",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "owner": "synthetic-observability-owner",
+  "artifact_paths": [
+    "evidence/public-production/observability/observability.md",
+    "evidence/public-production/observability/evidence.json"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging monitoring notes, synthetic dashboards, and local logs do not substitute.",
+  "captured_at": "2026-05-20T19:56:28Z",
+  "necessary_but_not_sufficient": true,
+  "redaction_boundary": "redacted-or-hash-only; raw logs, traces, customer data, credentials, tokens, private keys, alert payloads, and unredacted telemetry are forbidden",
+  "observability_artifacts": {
+    "log_coverage": "evidence/public-production/observability/observability.md#log-coverage",
+    "metric_coverage": "evidence/public-production/observability/observability.md#metric-coverage",
+    "trace_coverage": "evidence/public-production/observability/observability.md#trace-coverage",
+    "alert_thresholds": "evidence/public-production/observability/observability.md#alert-thresholds",
+    "dashboard_ownership": "evidence/public-production/observability/observability.md#dashboard-ownership",
+    "customer_impact_reporting": "evidence/public-production/observability/observability.md#customer-impact-reporting",
+    "redaction_boundary": "evidence/public-production/observability/observability.md#redaction-boundary",
+    "owner_environment_scope": "evidence/public-production/observability/observability.md#owner-and-environment-scope",
+    "rollback_context": "evidence/public-production/observability/observability.md#rollback-context"
+  }
+}

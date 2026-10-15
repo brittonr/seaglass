@@ -1,0 +1,132 @@
+{
+  "schema_version": "connector-support-bundle/v1-set",
+  "non_promoting": true,
+  "bundles": [
+    {
+      "schema_version": "connector-support-bundle/v1",
+      "connector_id": "s3-object-store",
+      "provider_id": "s3-object-store",
+      "endpoint_mode": "inventory",
+      "run_class": "focused_provider_test",
+      "error_class": "none",
+      "retry": {
+        "attempts": 1,
+        "max_attempts": 3,
+        "backoff_policy": "bounded_exponential_jitter",
+        "timeout_ms": 5000
+      },
+      "counts": {
+        "objects": 2,
+        "rows": 0,
+        "bytes": 512
+      },
+      "authority_hashes": {
+        "endpoint_hash": "s3-endpoint-hash-fixture",
+        "bucket_hash": "s3-bucket-hash-fixture",
+        "prefix_hash": "s3-prefix-hash-fixture",
+        "credential_ref_hash": "s3-credential-ref-hash-fixture"
+      },
+      "artifact_refs": [
+        "docs/s3-object-store-connector.md",
+        "scripts/check-s3-live-smoke.sh --self-test",
+        "seaglass-transform-registry s3_object_store tests"
+      ],
+      "diagnostics": {
+        "message_class": "bounded_inventory_fixture",
+        "redaction": "hash_only",
+        "operator_denial": "policy_denied reports endpoint/bucket/prefix capability class before S3 client access",
+        "schema_discovery": "accepted bounded Parquet/Arrow object shape plus prefix inventory metadata; broad data-lake catalog access remains unsupported",
+        "next_action": "inspect endpoint_hash, bucket_hash, prefix_hash, credential_ref_hash, and policy-version evidence before retrying"
+      },
+      "production_supported": false,
+      "captured_at": "2026-05-16T00:00:00Z"
+    },
+    {
+      "schema_version": "connector-support-bundle/v1",
+      "connector_id": "http-webhook",
+      "provider_id": "http-webhook",
+      "endpoint_mode": "source",
+      "run_class": "pipeline_boundary_test",
+      "error_class": "contract_drift",
+      "retry": {
+        "attempts": 1,
+        "max_attempts": 2,
+        "backoff_policy": "bounded_fixed",
+        "timeout_ms": 2500
+      },
+      "counts": {
+        "objects": 0,
+        "rows": 3,
+        "bytes": 384
+      },
+      "authority_hashes": {
+        "template_hash": "http-template-hash-fixture",
+        "endpoint_hash": "http-endpoint-hash-fixture",
+        "credential_ref_hash": "http-credential-ref-hash-fixture",
+        "response_contract_hash": "http-response-contract-hash-fixture",
+        "page_handle_hash": "http-page-handle-hash-fixture"
+      },
+      "artifact_refs": [
+        "docs/http-webhook-connector.md",
+        "scripts/check-http-webhook-live-smoke.sh --self-test",
+        "seaglass-pipeline provider_boundary http_webhook test"
+      ],
+      "diagnostics": {
+        "message_class": "response_contract_fixture",
+        "redaction": "hash_only",
+        "operator_denial": "contract_drift reports template/endpoint/response-contract capability class before HTTP client access",
+        "schema_discovery": "accepted bounded response-contract shape with schema, row, byte, envelope, and pagination hashes; arbitrary SaaS discovery remains unsupported",
+        "next_action": "inspect template_hash, endpoint_hash, response_contract_hash, page_handle_hash, and credential_ref_hash before retrying"
+      },
+      "production_supported": false,
+      "captured_at": "2026-05-16T00:00:00Z"
+    },
+    {
+      "schema_version": "connector-support-bundle/v1",
+      "connector_id": "postgres-database",
+      "provider_id": "postgres-database",
+      "endpoint_mode": "sink",
+      "run_class": "focused_provider_test",
+      "error_class": "policy_denied",
+      "retry": {
+        "attempts": 1,
+        "max_attempts": 1,
+        "backoff_policy": "none",
+        "timeout_ms": 5000
+      },
+      "counts": {
+        "objects": 0,
+        "rows": 4,
+        "bytes": 768
+      },
+      "authority_hashes": {
+        "endpoint_hash": "postgres-endpoint-hash-fixture",
+        "database_hash": "postgres-database-hash-fixture",
+        "schema_hash": "postgres-schema-hash-fixture",
+        "table_hash": "postgres-table-hash-fixture",
+        "credential_ref_hash": "postgres-credential-ref-hash-fixture",
+        "query_hash": "postgres-query-hash-fixture"
+      },
+      "artifact_refs": [
+        "docs/postgres-connector.md",
+        "scripts/check-postgres-live-smoke.sh --self-test",
+        "scripts/check-postgres-rust-adapter-smoke.sh --self-test"
+      ],
+      "diagnostics": {
+        "message_class": "bounded_row_codec_fixture",
+        "redaction": "hash_only",
+        "operator_denial": "policy_denied reports endpoint/database/schema/table/query or transaction capability class before Postgres client access",
+        "schema_discovery": "accepted bounded table schema hash receipt with cursor/bookmark policy; broad catalog scans and arbitrary SQL remain unsupported",
+        "next_action": "inspect endpoint_hash, database_hash, schema_hash, table_hash, query_hash, credential_ref_hash, and transaction evidence before retrying"
+      },
+      "production_supported": false,
+      "captured_at": "2026-05-16T00:00:00Z"
+    }
+  ],
+  "freshness": {
+    "policy": "current-non-promoting-fixture",
+    "evidence_not_before": "2026-05-16",
+    "production_promoting": false,
+    "note": "Support bundles are fixture evidence only; stale or promotion-claiming receipts must fail the checker before connector promotion."
+  }
+}

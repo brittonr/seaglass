@@ -1,0 +1,7 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: columns
+---
+[
+    "status",
+]

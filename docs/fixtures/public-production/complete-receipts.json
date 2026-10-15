@@ -1,0 +1,140 @@
+{
+  "profile": "public-production",
+  "revision": "synthetic-public-production-revision",
+  "environment": "synthetic-production-fixture",
+  "generated_at": "2026-05-12T02:46:11Z",
+  "receipts": [
+    {
+      "family_id": "sla-support-policy",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-sla-support-policy",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/sla-support-policy.md"
+      ],
+      "rollback_context": "synthetic rollback context for sla-support-policy",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "deployment-topology",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-deployment-topology",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/deployment-topology.md"
+      ],
+      "rollback_context": "synthetic rollback context for deployment-topology",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "trust-boundaries",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-trust-boundaries",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/trust-boundaries.md"
+      ],
+      "rollback_context": "synthetic rollback context for trust-boundaries",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "security-privacy-review",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-security-privacy-review",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/security-privacy-review.md"
+      ],
+      "rollback_context": "synthetic rollback context for security-privacy-review",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "observability",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-observability",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/observability.md"
+      ],
+      "rollback_context": "synthetic rollback context for observability",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "incident-ownership",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-incident-ownership",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/incident-ownership.md"
+      ],
+      "rollback_context": "synthetic rollback context for incident-ownership",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "backup-restore-disaster-recovery",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-backup-restore-disaster-recovery",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/backup-restore-disaster-recovery.md"
+      ],
+      "rollback_context": "synthetic rollback context for backup-restore-disaster-recovery",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "rollback-upgrade-migrations",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-rollback-upgrade-migrations",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/rollback-upgrade-migrations.md"
+      ],
+      "rollback_context": "synthetic rollback context for rollback-upgrade-migrations",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "capacity-performance-load",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-capacity-performance-load",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/capacity-performance-load.md"
+      ],
+      "rollback_context": "synthetic rollback context for capacity-performance-load",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "release-criteria",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-release-criteria",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/release-criteria.md"
+      ],
+      "rollback_context": "synthetic rollback context for release-criteria",
+      "captured_at": "2026-05-12T02:46:11Z"
+    },
+    {
+      "family_id": "customer-support-handoff",
+      "status": "passing",
+      "revision": "synthetic-public-production-revision",
+      "environment": "synthetic-production-fixture",
+      "owner": "synthetic-owner-customer-support-handoff",
+      "artifact_paths": [
+        "evidence/synthetic-public-production/customer-support-handoff.md"
+      ],
+      "rollback_context": "synthetic rollback context for customer-support-handoff",
+      "captured_at": "2026-05-12T02:46:11Z"
+    }
+  ]
+}

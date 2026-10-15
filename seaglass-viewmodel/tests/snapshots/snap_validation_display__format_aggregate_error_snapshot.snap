@@ -1,0 +1,10 @@
+---
+source: seaglass-viewmodel/tests/snap_validation_display.rs
+expression: format_aggregate_error(&error)
+---
+Some(
+    (
+        "[department: Sales] Debit/credit mismatch",
+        5,
+    ),
+)

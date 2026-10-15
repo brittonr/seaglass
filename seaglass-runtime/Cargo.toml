@@ -1,0 +1,30 @@
+[package]
+license.workspace = true
+name = "seaglass-runtime"
+version = "0.1.0"
+edition = "2021"
+description = "Supported Rust embedding facade for Seaglass pipeline execution"
+
+[lints]
+workspace = true
+
+[dependencies]
+seaglass-pipeline = { path = "../seaglass-pipeline" }
+seaglass-kernel = { path = "../seaglass-kernel" }
+seaglass-types = { path = "../seaglass-types" }
+chrono = { workspace = true }
+polars = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+seaglass-platform = { path = "../seaglass-platform" }
+serde_json = { workspace = true }
+
+[features]
+default = []
+steel-engine = ["seaglass-pipeline/steel-engine"]
+
+[dev-dependencies]
+seaglass-runtime-fixtures = { path = "../test-support/seaglass-runtime-fixtures" }
+tempfile = "3.10"
+serde_json = { workspace = true }

@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_docking_display.rs
+expression: valid
+---
+"position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: var(--color-success-bg); border: 2px dashed var(--color-success); z-index: 1000; display: flex; align-items: center; justify-content: center; color: var(--color-success); font-weight: bold; font-size: 18px;"

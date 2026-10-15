@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_table_logic.rs
+expression: style
+---
+"background-color: rgba(255, 0, 0, 0.2); color: var(--color-text-primary);"

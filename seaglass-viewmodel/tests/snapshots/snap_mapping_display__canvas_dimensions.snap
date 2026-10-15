@@ -1,0 +1,8 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: "(layout.canvas_width, layout.canvas_height)"
+---
+(
+    400.0,
+    144.0,
+)

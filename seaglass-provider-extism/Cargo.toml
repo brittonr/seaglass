@@ -1,0 +1,18 @@
+[package]
+license.workspace = true
+name = "seaglass-provider-extism"
+version = "0.1.0"
+edition = "2021"
+description = "Extism provider policy and plugin-host adapter seam for Seaglass"
+
+[lints]
+workspace = true
+
+[features]
+default = ["extism-wasm-adapter"]
+extism-wasm-adapter = []
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+serde = { workspace = true }
+serde_json = { workspace = true }

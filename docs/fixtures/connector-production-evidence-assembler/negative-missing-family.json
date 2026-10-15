@@ -1,0 +1,91 @@
+{
+  "connector_id": "s3-object-store",
+  "expected_error": "missing evidence family",
+  "production_scope": false,
+  "required_artifacts": {
+    "credential-handling": {
+      "artifact_ref_hash": "hash:b3:credential-handling-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "credential-handling",
+      "status": "complete-synthetic-redacted"
+    },
+    "incremental-read-semantics": {
+      "artifact_ref_hash": "hash:b3:incremental-read-semantics-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "incremental-read-semantics",
+      "status": "complete-synthetic-redacted"
+    },
+    "live-evidence": {
+      "artifact_ref_hash": "hash:b3:live-evidence-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "live-evidence",
+      "status": "complete-synthetic-redacted"
+    },
+    "negative-fail-closed": {
+      "artifact_ref_hash": "hash:b3:negative-fail-closed-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "negative-fail-closed",
+      "status": "complete-synthetic-redacted"
+    },
+    "network-policy": {
+      "artifact_ref_hash": "hash:b3:network-policy-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "network-policy",
+      "status": "complete-synthetic-redacted"
+    },
+    "observability": {
+      "artifact_ref_hash": "hash:b3:observability-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "observability",
+      "status": "complete-synthetic-redacted"
+    },
+    "receipt-redaction": {
+      "artifact_ref_hash": "hash:b3:receipt-redaction-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "receipt-redaction",
+      "status": "complete-synthetic-redacted"
+    },
+    "retry-timeout-idempotency": {
+      "artifact_ref_hash": "hash:b3:retry-timeout-idempotency-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "retry-timeout-idempotency",
+      "status": "complete-synthetic-redacted"
+    },
+    "rollback-plan": {
+      "artifact_ref_hash": "hash:b3:rollback-plan-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "rollback-plan",
+      "status": "complete-synthetic-redacted"
+    },
+    "schema-discovery": {
+      "artifact_ref_hash": "hash:b3:schema-discovery-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "schema-discovery",
+      "status": "complete-synthetic-redacted"
+    },
+    "support-owner": {
+      "artifact_ref_hash": "hash:b3:support-owner-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "support-owner",
+      "status": "complete-synthetic-redacted"
+    },
+    "write-transaction-semantics": {
+      "artifact_ref_hash": "hash:b3:write-transaction-semantics-redacted",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "family_id": "write-transaction-semantics",
+      "status": "complete-synthetic-redacted"
+    }
+  },
+  "schema_version": "connector-production-evidence-assembler-input/v1",
+  "source_artifact_refs": {
+    "manifest_hash": "hash:b3:assembler-manifest-redacted"
+  },
+  "source_class": "synthetic-redacted",
+  "target": {
+    "captured_at": "2026-05-18T03:52:50Z",
+    "environment": "synthetic-non-production-fixture",
+    "owner": "seaglass-connectors",
+    "release_policy_id": "s3-object-store-release-policy-redacted",
+    "revision": "s3-promotion-fixture-revision-redacted"
+  }
+}

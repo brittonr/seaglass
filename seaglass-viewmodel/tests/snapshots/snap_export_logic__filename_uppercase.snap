@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_export_logic.rs
+expression: result
+---
+"sales_data_export.json"

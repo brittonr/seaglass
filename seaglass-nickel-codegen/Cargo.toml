@@ -1,0 +1,28 @@
+[package]
+name = "seaglass-nickel-codegen"
+version = "0.1.0"
+edition = "2021"
+description = "Seaglass Nickel constants codegen tool and golden fixtures"
+license.workspace = true
+
+[[bin]]
+name = "seaglass-codegen"
+path = "src/main.rs"
+
+[[test]]
+name = "codegen-golden"
+path = "tests/codegen/golden.rs"
+
+[[test]]
+name = "codegen-negative"
+path = "tests/codegen/negative.rs"
+
+[dependencies]
+nickel-lang = "=2.1.0"
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

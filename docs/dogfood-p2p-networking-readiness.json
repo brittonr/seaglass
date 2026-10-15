@@ -1,0 +1,72 @@
+{
+  "profile": "p2p-networking",
+  "status": "supported-bounded",
+  "supported_target_boundary": "local-iroh-two-peer-agent-rpc-no-relay",
+  "required_by_default": false,
+  "required_evidence_status": "ready",
+  "scope": "Bounded local two-peer iroh agent-RPC no-relay readiness only; broad relay/NAT traversal/distributed/remote-peer deployment modes remain unsupported.",
+  "not_satisfied_by": [
+    "default-local",
+    "native-rpc",
+    "vm-app-matrix",
+    "browser-matrix",
+    "optional-expensive",
+    "public-production"
+  ],
+  "required_evidence_families": [
+    {
+      "id": "two-peer-positive-path",
+      "status": "ready",
+      "description": "Repo-owned bounded two-peer harness records peer identities, target boundary, connection mode, request transcript, log, and clean shutdown."
+    },
+    {
+      "id": "malformed-unauthorized-rejection",
+      "status": "ready",
+      "description": "Malformed peer input fails closed and reports the rejected valid agent RPC JSON frame prerequisite."
+    },
+    {
+      "id": "stale-missing-evidence-rejection",
+      "status": "ready",
+      "description": "Checker rejects missing/stale artifacts and requires summary, transcript, and log evidence before profile promotion."
+    },
+    {
+      "id": "disconnect-timeout-cleanup",
+      "status": "ready",
+      "description": "Peer disconnect before request stream records the failure phase, cleans up endpoints, and cannot leave stale passable evidence."
+    },
+    {
+      "id": "support-boundary-summary",
+      "status": "ready",
+      "description": "Readiness output names topology, direct/no-relay mode, transport path, fixture workflow, and evidence artifacts without claiming public-production or unlisted P2P modes."
+    }
+  ],
+  "topology_schema": {
+    "required_fields": [
+      "topology_id",
+      "status",
+      "target_boundary",
+      "connection_mode",
+      "transport_path",
+      "relay_mode",
+      "peer_discovery",
+      "nat_traversal",
+      "distributed_execution",
+      "artifact_paths"
+    ],
+    "supported_topologies": [
+      {
+        "topology_id": "local-iroh-two-peer-agent-rpc-no-relay",
+        "status": "ready",
+        "relay_mode": "disabled",
+        "nat_traversal": "not-exercised",
+        "distributed_execution": false
+      }
+    ],
+    "unsupported_topologies": [
+      "relay-backed-public-peers",
+      "nat-traversal-public-internet",
+      "public-peer-discovery",
+      "distributed-execution"
+    ]
+  }
+}

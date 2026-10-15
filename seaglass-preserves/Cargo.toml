@@ -1,0 +1,13 @@
+[package]
+name = "seaglass-preserves"
+version = "0.1.0"
+edition = "2021"
+description = "Bounded Preserves interchange core for Seaglass"
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kamacite-core = { git = "ssh://git@github.com/OnixResearch/kamacite.git", rev = "b21732a7458b660367f7281c717a5acc3f8c8190" }
+serde = { workspace = true }

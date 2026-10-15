@@ -1,0 +1,16 @@
+[package]
+license.workspace = true
+name = "seaglass-plugin-host"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal host shell for admitted Seaglass external plugin runtimes"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+extism-runtime = []
+
+[dependencies]
+seaglass-registry-model = { path = "../seaglass-registry-model" }

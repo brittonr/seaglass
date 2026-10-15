@@ -1,0 +1,8 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: names
+---
+[
+    "status",
+    "category",
+]

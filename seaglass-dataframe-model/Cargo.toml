@@ -1,0 +1,18 @@
+[package]
+license.workspace = true
+name = "seaglass-dataframe-model"
+version = "0.1.0"
+edition = "2021"
+description = "Polars-backed DataFrame model and collection boundary for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { workspace = true }
+polars = { workspace = true, features = ["fmt_no_tty", "serde", "lazy", "strings", "temporal", "dtype-struct"] }
+polars-core = { workspace = true }
+polars-io = { workspace = true, features = ["csv"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

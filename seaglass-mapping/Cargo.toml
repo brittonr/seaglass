@@ -1,0 +1,25 @@
+[package]
+license.workspace = true
+name = "seaglass-mapping"
+version = "0.1.0"
+edition = "2021"
+description = "Field-to-field data mapping engine for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+polars = { workspace = true, features = ["fmt_no_tty", "serde", "lazy", "strings"] }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-mapping-core = { path = "../seaglass-mapping-core" }
+seaglass-mapping-runtime = { path = "../seaglass-mapping-runtime" }
+seaglass-preserves = { path = "../seaglass-preserves" }
+seaglass-transform-polars = { path = "../seaglass-transform-polars" }
+seaglass-transformations = { path = "../seaglass-transformations" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CSS Loading Test</title>
+    <meta charset="UTF-8">
+    <!-- Test the exact same paths as in main.rs -->
+    <link rel="stylesheet" href="assets/utilities.css">
+    <link rel="stylesheet" href="assets/component-styles.css">
+    <link rel="stylesheet" href="assets/dioxus-bridge.css">
+    <link rel="stylesheet" href="assets/menu-bar.css">
+    <link rel="stylesheet" href="assets/terminal-theme.css">
+    
+    <!-- Test primitive CSS -->
+    <link rel="stylesheet" href="assets/primitives/terminal_button.css">
+    <link rel="stylesheet" href="assets/primitives/terminal_input.css">
+    <link rel="stylesheet" href="assets/primitives/terminal_select.css">
+    <link rel="stylesheet" href="assets/primitives/terminal_table.css">
+    <link rel="stylesheet" href="assets/primitives/terminal_textarea.css">
+    <link rel="stylesheet" href="assets/primitives/checkbox.css">
+    <link rel="stylesheet" href="assets/primitives/dialog.css">
+    <link rel="stylesheet" href="assets/primitives/select.css">
+    
+    <style>
+        .test-container {
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .test-status {
+            margin: 20px 0;
+            padding: 10px;
+            border: 1px solid #ccc;
+        }
+        .loaded { background: #d4edda; }
+        .failed { background: #f8d7da; }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>CSS Loading Test</h1>
+        <div id="status"></div>
+        
+        <!-- Test terminal theme classes -->
+        <div class="terminal-card">
+            <h2>Terminal Card Test</h2>
+            <p>This should be styled with terminal theme</p>
+        </div>
+        
+        <!-- Test button styles -->
+        <button class="terminal-button">Terminal Button</button>
+        
+        <!-- Test input styles -->
+        <input type="text" class="terminal-input" placeholder="Terminal Input">
+        
+        <script>
+            // Check which stylesheets loaded
+            const status = document.getElementById('status');
+            const sheets = document.styleSheets;
+            let html = '<h2>Loaded Stylesheets:</h2><ul>';
+            
+            for (let sheet of sheets) {
+                if (sheet.href) {
+                    const filename = sheet.href.split('/').pop();
+                    const loaded = sheet.cssRules ? 'loaded' : 'may be blocked';
+                    html += `<li>${filename} - ${loaded}</li>`;
+                }
+            }
+            html += '</ul>';
+            
+            // Check for CSS variables
+            const computedStyle = getComputedStyle(document.documentElement);
+            const hasTerminalTheme = computedStyle.getPropertyValue('--color-bg-primary');
+            
+            html += `<h2>Terminal Theme Variables: ${hasTerminalTheme ? 'Loaded' : 'Not Found'}</h2>`;
+            
+            if (hasTerminalTheme) {
+                html += '<p>--color-bg-primary: ' + hasTerminalTheme + '</p>';
+            }
+            
+            status.innerHTML = html;
+        </script>
+    </div>
+</body>
+</html>

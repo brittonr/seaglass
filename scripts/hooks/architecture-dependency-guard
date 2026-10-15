@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+unset CDPATH
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$REPO_ROOT"
+
+export RUSTC_WRAPPER=
+export CARGO_BUILD_RUSTC_WRAPPER=
+export CARGO_INCREMENTAL=0
+
+cargo run -q -p seaglass-script-tools --bin check-architecture-dependency-guard -- --check --check-selected
+exec cargo run -q -p seaglass-script-tools --bin check-transform-registry-connector-boundary

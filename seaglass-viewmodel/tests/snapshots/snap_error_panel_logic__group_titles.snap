@@ -1,0 +1,9 @@
+---
+source: seaglass-viewmodel/tests/snap_error_panel_logic.rs
+expression: group_titles
+---
+[
+    "Execution Errors",
+    "Validation Errors",
+    "Type Conversion Errors",
+]

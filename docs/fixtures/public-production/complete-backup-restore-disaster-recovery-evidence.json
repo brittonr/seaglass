@@ -1,0 +1,27 @@
+{
+  "profile": "public-production",
+  "family_id": "backup-restore-disaster-recovery",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "artifact_paths": [
+    "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md",
+    "evidence/public-production/backup-restore-disaster-recovery/evidence.json"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging restore drills, synthetic backup fixtures, and local persistence tests do not substitute.",
+  "captured_at": "2026-05-20T23:00:28Z",
+  "necessary_but_not_sufficient": true,
+  "redaction_boundary": "redacted-or-hash-only; credentials, tokens, private keys, encryption keys, private backup locations, restoration secrets, raw customer data, customer exports, third-party backup/DR account exports, and unredacted authority material are forbidden",
+  "backup_restore_disaster_recovery_artifacts": {
+    "backup_scope": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#backup-scope",
+    "restore_drills": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#restore-drills",
+    "recovery_point_objectives": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#recovery-point-objectives",
+    "recovery_time_objectives": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#recovery-time-objectives",
+    "disaster_recovery_ownership": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#disaster-recovery-ownership",
+    "redaction_boundary": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#redaction-boundary",
+    "owner_environment_scope": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#owner-and-environment-scope",
+    "rollback_context": "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md#rollback-context"
+  },
+  "family_status": "ready",
+  "status": "passing",
+  "owner": "synthetic-backup-restore-dr-owner"
+}

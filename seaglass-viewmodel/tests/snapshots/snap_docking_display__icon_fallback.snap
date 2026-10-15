@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_docking_display.rs
+expression: "get_panel_icon(\"data_table\", &layout)"
+---
+"📊"

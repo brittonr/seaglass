@@ -1,0 +1,7 @@
+{
+  "kind": "PermissionDenied",
+  "message": "denied",
+  "path": "action",
+  "entity": "node-a",
+  "retryable": false
+}

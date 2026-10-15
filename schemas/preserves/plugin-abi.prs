@@ -1,0 +1,143 @@
+version 1 .
+
+PluginManifest = <plugin-manifest
+  @abiVersion @"Current ABI version" "seaglass.plugin-abi.v1"
+  @provider ProviderMetadata
+  @operations [OperationMetadata ...]
+  @sources [EndpointMetadata ...]
+  @sinks [EndpointMetadata ...]
+> .
+
+ProviderMetadata = <provider
+  @name string
+  @version string
+  @displayName string
+  @description string
+  @adapter ProviderAdapterKind
+  @capabilities [ProviderCapability ...]
+> .
+
+ProviderAdapterKind =
+/ @staticNative =static_native
+/ @process =process
+/ @wasm =wasm
+/ @remote =remote
+/ @inProcessTestDouble =in_process_test_double
+.
+
+ProviderCapability =
+/ @pureTransformPlan =pure_transform_plan
+/ @filesystemRead =filesystem_read
+/ @filesystemWrite =filesystem_write
+/ @network =network
+/ @processSpawn =process_spawn
+/ @clock =clock
+/ @randomness =randomness
+/ @secretAccess =secret_access
+.
+
+OperationMetadata = <operation
+  @name string
+  @displayName string
+  @description string
+  @parameterSchema ParameterSchema
+  @inputSchema TableSchemaRef
+  @outputSchema TableSchemaRef
+  @capabilities [ProviderCapability ...]
+  @deterministic bool
+> .
+
+EndpointMetadata = <endpoint
+  @name string
+  @displayName string
+  @description string
+  @mode EndpointMode
+  @endpoint string
+  @parameterSchema ParameterSchema
+  @tableSchema TableSchemaRef
+  @capabilities [ProviderCapability ...]
+  @sinkDeclaration OptionalPluginSinkDeclaration
+> .
+
+EndpointMode = @batch =batch / @streaming =streaming / @both =both .
+
+ParameterSchema = <parameter-schema
+  @fields [ParameterField ...]
+  @allowExtra bool
+> .
+
+ParameterField = <parameter-field
+  @name string
+  @valueType ParameterValueType
+  @required bool
+  @defaultValue OptionalAbiValue
+  @description string
+> .
+
+ParameterValueType =
+/ @bool =bool
+/ @i64 =i64
+/ @f64 =f64
+/ @string =string
+/ <enum @values [string ...]>
+/ <list @item ParameterValueType>
+/ <object @fields [ParameterField ...] @allowExtra bool>
+.
+
+TableSchemaRef =
+/ @any =any
+/ @sameAsInput =same_as_input
+/ <inline @columns [ColumnSchema ...] @allowExtra bool>
+/ <named @name string>
+.
+
+ColumnSchema = <column
+  @name string
+  @dataType AbiDataType
+  @nullable bool
+> .
+
+AbiDataType =
+/ @boolean =boolean
+/ @int64 =int64
+/ @float64 =float64
+/ @utf8 =utf8
+/ @binary =binary
+/ @date =date
+/ @datetime =datetime
+/ @json =json
+/ <list @item AbiDataType>
+/ <struct @fields [ColumnSchema ...]>
+.
+
+PluginSinkDeclaration = <sink-declaration
+  @mode PluginSinkWriteMode
+  @supportsDryRun bool
+  @requiresIdempotencyKey bool
+  @supportsRetry bool
+  @retryContract string
+  @rollbackContract OptionalString
+  @compensationContract OptionalString
+> .
+
+PluginSinkWriteMode =
+/ @dryRunOnly =dry_run_only
+/ @createOrOverwrite =create_or_overwrite
+/ @idempotentUpsert =idempotent_upsert
+/ @appendWithIdempotencyKey =append_with_idempotency_key
+/ @nonIdempotent =non_idempotent
+.
+
+AbiValue =
+/ @null <null>
+/ <bool @value bool>
+/ <i64 @value int>
+/ <f64 @value double>
+/ <string @value string>
+/ <array @value [AbiValue ...]>
+/ <object @value {string: AbiValue ...:...}>
+.
+
+OptionalAbiValue = @absent #f / @present AbiValue .
+OptionalPluginSinkDeclaration = @absent #f / @present PluginSinkDeclaration .
+OptionalString = @absent #f / @present string .

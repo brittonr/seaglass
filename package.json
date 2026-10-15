@@ -1,0 +1,24 @@
+{
+  "name": "seaglass",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A data transformation pipeline application built with Rust and Dioxus. Provides a visual interface for creating and executing data processing pipelines with support for CSV, JSON, Parquet, and XML formats.",
+  "directories": {
+    "doc": "docs",
+    "example": "examples"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brittonr/seaglass.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "AGPL-3.0-or-later",
+  "bugs": {
+    "url": "https://github.com/brittonr/seaglass/issues"
+  },
+  "homepage": "https://github.com/brittonr/seaglass#readme",
+  "devDependencies": {
+    "@antithesishq/bombadil": "^0.6.1"
+  }
+}

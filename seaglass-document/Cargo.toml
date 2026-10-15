@@ -1,0 +1,22 @@
+[package]
+license.workspace = true
+name = "seaglass-document"
+version = "0.1.0"
+edition = "2021"
+description = "Automerge CRDT document layer for Seaglass pipeline, graph, rule, and mapping state"
+
+[dependencies]
+automerge = "0.5"
+seaglass-types = { path = "../seaglass-types" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+seaglass-test-time = { path = "../test-support/seaglass-test-time" }
+
+[lints]
+workspace = true

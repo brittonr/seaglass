@@ -1,0 +1,18 @@
+[target.wasm32-unknown-unknown]
+rustflags = [
+    # Enable all target features for better SIMD usage
+    "-C", "target-feature=+simd128",
+    # Enable getrandom wasm_js backend (required for getrandom 0.3+)
+    "--cfg", "getrandom_backend=\"wasm_js\"",
+]
+
+# The sparse protocol is now the default in newer Cargo versions
+# [build]
+# protocol = "sparse"
+
+[env]
+# Enable logging for development
+RUST_LOG = "info,seaglass=debug,dioxus=debug,dioxus_cli=trace,tower_http=debug,tower=debug"
+
+[net]
+git-fetch-with-cli = true

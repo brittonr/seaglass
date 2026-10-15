@@ -1,0 +1,8 @@
+//! HTTP route handlers for the daemon API.
+
+pub mod health;
+pub mod pipeline;
+pub mod process;
+pub(crate) mod process_core;
+pub(crate) mod process_data_plane;
+pub(crate) mod process_runtime;

@@ -1,0 +1,199 @@
+{
+  "schema_version": "s3-production-promotion-evidence/v1",
+  "connector_id": "s3-object-store",
+  "required_openspec": "promote-s3-object-store-to-production",
+  "target": {
+    "revision": "s3-promotion-fixture-revision-redacted",
+    "environment": "synthetic-non-production-fixture",
+    "owner": "seaglass-connectors",
+    "captured_at": "2026-05-18T03:52:50Z"
+  },
+  "state": {
+    "production_supported": false,
+    "eligible_for_promotion": true,
+    "non_promoting": false
+  },
+  "production_supported": false,
+  "eligible_for_promotion": true,
+  "non_promoting": false,
+  "expected_result": {
+    "class": "complete-synthetic-redacted",
+    "outcome": "accepted"
+  },
+  "required_artifacts": {
+    "schema-discovery": {
+      "family_id": "schema-discovery",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:schema-discovery-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "credential-handling": {
+      "family_id": "credential-handling",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:credential-handling-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "network-policy": {
+      "family_id": "network-policy",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:network-policy-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "retry-timeout-idempotency": {
+      "family_id": "retry-timeout-idempotency",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:retry-timeout-idempotency-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "incremental-read-semantics": {
+      "family_id": "incremental-read-semantics",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:incremental-read-semantics-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "write-transaction-semantics": {
+      "family_id": "write-transaction-semantics",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:write-transaction-semantics-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "receipt-redaction": {
+      "family_id": "receipt-redaction",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:receipt-redaction-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "observability": {
+      "family_id": "observability",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:observability-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "negative-fail-closed": {
+      "family_id": "negative-fail-closed",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:negative-fail-closed-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "live-evidence": {
+      "family_id": "live-evidence",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:live-evidence-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "release-policy": {
+      "family_id": "release-policy",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:release-policy-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "rollback-plan": {
+      "family_id": "rollback-plan",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:rollback-plan-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "support-owner": {
+      "family_id": "support-owner",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "hash:b3:support-owner-redacted"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connectors",
+      "captured_at": "2026-05-18T03:52:50Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    }
+  },
+  "assembler": {
+    "schema_version": "connector-production-evidence-assembler-input/v1",
+    "source_class": "synthetic-redacted",
+    "promotion_signal": "checker-result-only"
+  }
+}

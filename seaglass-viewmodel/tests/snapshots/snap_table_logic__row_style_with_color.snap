@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_table_logic.rs
+expression: style
+---
+"background-color: rgba(255, 87, 51, 0.15); height: 40px;"

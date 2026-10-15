@@ -1,0 +1,26 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: layout.target_positions
+---
+[
+    FieldPosition {
+        name: "ID",
+        y: 8.0,
+        is_mapped: true,
+    },
+    FieldPosition {
+        name: "full_name",
+        y: 40.0,
+        is_mapped: false,
+    },
+    FieldPosition {
+        name: "status",
+        y: 72.0,
+        is_mapped: false,
+    },
+    FieldPosition {
+        name: "extra",
+        y: 104.0,
+        is_mapped: false,
+    },
+]

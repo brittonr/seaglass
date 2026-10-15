@@ -1,0 +1,16 @@
+{
+  "blocked_gates": [],
+  "blocked_gates_count": 0,
+  "failed_gates": [
+    "Whitespace",
+    "Generated artifact drift"
+  ],
+  "logs": "<per-gate log directory>",
+  "optional_expensive_not_run": [
+    "Booted VM/app matrix"
+  ],
+  "report": "<generated Markdown report>",
+  "required_gates_failed": 2,
+  "scope": "internal dogfood readiness only; not public production readiness",
+  "status": "fail"
+}

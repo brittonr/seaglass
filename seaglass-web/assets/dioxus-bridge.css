@@ -1,0 +1,408 @@
+/* Dioxus Components and Primitives Bridge for Seaglass Terminal Theme */
+
+/* ==================== VARIABLE BRIDGE ==================== */
+/* Only spacing aliases remain — terminal-theme uses --space-*, components use --spacing-* */
+/* Color/text/bg aliases removed: Rust constants and CSS now reference terminal-theme names directly */
+:root {
+  /* Spacing Bridge */
+  --spacing-xs: var(--space-xs);
+  --spacing-sm: var(--space-sm);
+  --spacing-md: var(--space-md);
+  --spacing-lg: var(--space-lg);
+  --spacing-xl: var(--space-xl);
+  --spacing-2xl: var(--space-2xl);
+
+  /* Typography Bridge */
+  --font-family: var(--font-mono);
+  --text-xs: var(--font-size-xs);
+  --text-sm: var(--font-size-sm);
+  --text-base: var(--font-size-base);
+  --text-lg: var(--font-size-lg);
+  --text-xl: var(--font-size-xl);
+  --text-2xl: var(--font-size-2xl);
+
+  /* Dioxus primitive compatibility */
+  --primary-color: var(--color-bg-primary);
+  --primary-color-2: var(--color-bg-elevated);
+  --primary-color-3: var(--color-bg-secondary);
+  --primary-foreground: var(--color-text-primary);
+  --muted-color: var(--color-bg-secondary);
+  --muted-foreground: var(--color-text-muted);
+  --destructive-color: var(--color-error);
+  --destructive-foreground: var(--color-text-inverse);
+  --accent-color: var(--color-accent-primary);
+  --accent-foreground: var(--color-text-inverse);
+
+  /* Layout */
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+}
+
+/* ==================== DIOXUS BUTTON PATTERNS ==================== */
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-weight: 500;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 150ms ease;
+    outline: none;
+    text-decoration: none;
+    user-select: none;
+    white-space: nowrap;
+    gap: var(--spacing-xs);
+    text-transform: uppercase;
+}
+
+.button[data-size="small"] {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: var(--text-xs);
+}
+
+.button[data-size="medium"] {
+    padding: var(--spacing-sm) var(--spacing-md);
+    font-size: var(--text-sm);
+}
+
+.button[data-size="large"] {
+    padding: var(--spacing-md) var(--spacing-lg);
+    font-size: var(--text-base);
+}
+
+.button[data-style="primary"] {
+    background: var(--color-accent-primary);
+    color: var(--color-text-inverse);
+    border-color: var(--color-accent-primary);
+}
+
+.button[data-style="primary"]:hover:not(:disabled) {
+    background: var(--color-accent-secondary);
+    border-color: var(--color-accent-secondary);
+}
+
+.button[data-style="secondary"] {
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+    border-color: var(--color-border-primary);
+}
+
+.button[data-style="secondary"]:hover:not(:disabled) {
+    background: var(--color-bg-tertiary);
+}
+
+.button[data-style="outline"] {
+    background: transparent;
+    color: var(--color-text-primary);
+    border-color: var(--color-border-primary);
+}
+
+.button[data-style="outline"]:hover:not(:disabled) {
+    background: var(--color-bg-secondary);
+}
+
+.button[data-style="ghost"] {
+    background: transparent;
+    color: var(--color-text-primary);
+    border-color: transparent;
+}
+
+.button[data-style="ghost"]:hover:not(:disabled) {
+    background: var(--color-bg-secondary);
+}
+
+.button[data-style="link"] {
+    background: transparent;
+    color: var(--color-accent-primary);
+    border-color: transparent;
+    text-decoration: underline;
+    padding: 0;
+}
+
+.button[data-style="destructive"] {
+    background: var(--color-error);
+    color: var(--color-text-inverse);
+    border-color: var(--color-error);
+}
+
+.button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* ==================== DIOXUS INPUT PATTERNS ==================== */
+.input {
+    font-family: var(--font-mono);
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-primary);
+    transition: all 150ms ease;
+    outline: none;
+    width: 100%;
+}
+
+.input[data-size="small"] {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: var(--text-xs);
+}
+
+.input[data-size="medium"] {
+    padding: var(--spacing-sm);
+    font-size: var(--text-sm);
+}
+
+.input[data-size="large"] {
+    padding: var(--spacing-md);
+    font-size: var(--text-base);
+}
+
+.input:focus {
+    border-color: var(--color-accent-primary);
+}
+
+.input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: var(--color-bg-secondary);
+}
+
+.input[data-error="true"] {
+    border-color: var(--color-error);
+}
+
+.input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 0.7;
+}
+
+/* Textarea */
+.textarea {
+    font-family: var(--font-mono);
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-primary);
+    padding: var(--spacing-sm);
+    font-size: var(--text-sm);
+    transition: all 150ms ease;
+    outline: none;
+    resize: vertical;
+    min-height: 80px;
+    width: 100%;
+}
+
+.textarea:focus {
+    border-color: var(--color-accent-primary);
+}
+
+.textarea:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: var(--color-bg-secondary);
+}
+
+/* ==================== DIOXUS CARD PATTERNS ==================== */
+.card {
+    background: var(--color-bg-primary);
+    border: 1px solid var(--color-border-primary);
+}
+
+.card-header {
+    padding: var(--spacing-md);
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+    border-bottom: 2px solid var(--color-border-primary);
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: var(--text-sm);
+    letter-spacing: var(--letter-spacing-wide);
+}
+
+.card-content {
+    padding: var(--spacing-md);
+}
+
+.card-footer {
+    padding: var(--spacing-md);
+    background: var(--color-bg-secondary);
+    border-top: 1px solid var(--color-border-primary);
+}
+
+/* ==================== DIOXUS DIALOG PATTERNS ==================== */
+.dialog-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.dialog {
+    background: var(--color-bg-primary);
+    border: 2px solid var(--color-border-primary);
+    max-width: 90vw;
+    max-height: 90vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.dialog-header {
+    padding: var(--spacing-md);
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+    border-bottom: 2px solid var(--color-border-primary);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: var(--letter-spacing-wide);
+}
+
+.dialog-content {
+    padding: var(--spacing-lg);
+    flex: 1;
+    overflow-y: auto;
+}
+
+.dialog-footer {
+    padding: var(--spacing-md);
+    background: var(--color-bg-secondary);
+    border-top: 1px solid var(--color-border-primary);
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--spacing-sm);
+}
+
+/* ==================== DIOXUS SELECT PATTERNS ==================== */
+.select {
+    font-family: var(--font-mono);
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border-primary);
+    padding: var(--spacing-sm);
+    font-size: var(--text-sm);
+    cursor: pointer;
+    transition: all 150ms ease;
+    outline: none;
+    width: 100%;
+    appearance: none;
+    background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2714%27%20height%3D%278%27%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%3E%3Cpath%20d%3D%27M2%200l5%205%205-5%27%20fill%3D%27none%27%20stroke%3D%27%23000%27%20stroke-width%3D%272%27%2F%3E%3C%2Fsvg%3E");
+    background-repeat: no-repeat;
+    background-position: right var(--spacing-sm) center;
+    padding-right: calc(var(--spacing-sm) * 4);
+}
+
+.select:focus {
+    border-color: var(--color-accent-primary);
+}
+
+.select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: var(--color-bg-secondary);
+}
+
+/* ==================== DIOXUS CHECKBOX PATTERNS ==================== */
+.checkbox {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-bg-primary);
+    cursor: pointer;
+    position: relative;
+    transition: all 150ms ease;
+}
+
+.checkbox:checked {
+    background: var(--color-accent-primary);
+    border-color: var(--color-accent-primary);
+}
+
+.checkbox:checked::after {
+    content: '✓';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: var(--color-text-inverse);
+    font-size: var(--font-size-sm);
+    font-weight: bold;
+}
+
+.checkbox:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* ==================== DIOXUS RADIO PATTERNS ==================== */
+.radio {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 50%;
+    background: var(--color-bg-primary);
+    cursor: pointer;
+    position: relative;
+    transition: all 150ms ease;
+}
+
+.radio:checked {
+    border-color: var(--color-accent-primary);
+}
+
+.radio:checked::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-accent-primary);
+}
+
+.radio:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* ==================== DIOXUS SWITCH PATTERNS ==================== */
+.switch {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 20px;
+    background: var(--color-bg-secondary);
+    border: 1px solid var(--color-border-primary);
+    cursor: pointer;
+    transition: all 150ms ease;
+}
+
+.switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    background: var(--color-text-primary);
+    transition: all 150ms ease;
+}
+
+.switch[data-checked="true"] {
+    background: var(--color-accent-primary);
+}
+
+.switch[data-checked="true"] .switch-thumb {
+    transform: translateX(20px);
+    background: var(--color-text-inverse);
+}
+
+.switch:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

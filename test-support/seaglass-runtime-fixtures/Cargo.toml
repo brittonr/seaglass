@@ -1,0 +1,14 @@
+[package]
+license.workspace = true
+name = "seaglass-runtime-fixtures"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

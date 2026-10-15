@@ -1,0 +1,16 @@
+[package]
+license.workspace = true
+name = "seaglass-kernel"
+version = "0.1.0"
+edition = "2021"
+description = "Alloc-only functional core for Seaglass editor and pipeline-spec logic"
+
+[lints]
+workspace = true
+
+[dependencies]
+libm = "0.2"
+serde = { version = "1.0", default-features = false, features = ["alloc", "derive"] }
+
+[dev-dependencies]
+serde_json = "1.0"

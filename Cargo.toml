@@ -1,0 +1,254 @@
+[workspace]
+members = [
+    "tiered-cache",
+    "seaglass-constants",
+    "seaglass-kernel",
+    "seaglass-pipeline-runtime-state",
+    "seaglass-ui-model",
+    "seaglass-registry-model",
+    "seaglass-content-identity",
+    "seaglass-preserves",
+    "seaglass-plugin-sdk",
+    "seaglass-plugin-host",
+    "seaglass-transform-registry",
+    "seaglass-connector-local-file",
+    "seaglass-connector-duckdb",
+    "seaglass-connector-s3",
+    "seaglass-connector-postgres",
+    "seaglass-connector-http-webhook",
+    "seaglass-provider-extism",
+    "test-support/seaglass-connector-component-tests",
+    "seaglass-transform-polars",
+    "seaglass-dataframe-model",
+    "seaglass-types",
+    "seaglass-transformations",
+    "seaglass-data-io",
+    "seaglass-pipeline-io",
+    "seaglass-fileio",
+    "seaglass-mapping-core",
+    "seaglass-mapping-runtime",
+    "seaglass-mapping",
+    "seaglass-command-model",
+    "seaglass-agent-session",
+    "seaglass-display-model",
+    "seaglass-validation-core",
+    "seaglass-validation-polars",
+    "seaglass-validation-document",
+    "seaglass-validation-io",
+    "seaglass-validation-viewmodel",
+    "seaglass-cli",
+    "seaglass-web",
+    "seaglass-ui",
+    "seaglass-sql",
+    "seaglass-pipeline",
+    "seaglass-viewmodel",
+    "seaglass-platform-core",
+    "seaglass-platform",
+    "seaglass-validation",
+    "seaglass-nickel-eval",
+    "seaglass-config-nickel",
+    "seaglass-nickel-codegen",
+    "seaglass-nickel",
+    "seaglass-dataframe-display-adapter",
+    "seaglass-sample-data-provider",
+    "seaglass-document",
+    "seaglass-document-state-adapter",
+    "seaglass-test-harness",
+    "seaglass-script-tools",
+    "vendor/h3-iroh",
+    "seaglass-daemon",
+    "seaglass-h3-proxy",
+    "seaglass-runtime",
+    "seaglass-steel",
+]
+resolver = "2"
+
+[workspace.package]
+license = "AGPL-3.0-or-later"
+
+[workspace.metadata.octet]
+default_scope = ["--workspace"]
+cargo_check_args = ["--all-targets", "--all-features"]
+
+[workspace.lints.rust]
+# The fail-closed Clippy rail currently focuses on semantic/code-shape issues.
+# Workspace-wide public API documentation is still being paid down separately.
+missing_docs = "allow"
+# Allow custom cfg for macro tests that are disabled due to hygiene issues
+# and for cfg-gated Tiger Style allow attributes used under dylint-driven replays.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(macro_tests_never_enabled)', 'cfg(dylint)', 'cfg(dylint_lib, values("tigerstyle"))'] }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+module_name_repetitions = "allow"
+# Generated or builder-heavy code makes these documentation/style lints too noisy
+# for the fail-closed rail right now; keep the rail focused on behavioral issues.
+doc_markdown = "allow"
+must_use_candidate = "allow"
+return_self_not_must_use = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# Numeric and call-shape lints here are widespread in UI/layout code and are
+# better handled in targeted cleanup passes than by blocking the whole workspace.
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_lossless = "allow"
+trivially_copy_pass_by_ref = "allow"
+match_wildcard_for_single_variants = "allow"
+# Workspace-wide fail-closed Clippy is intentionally focused on semantic bugs and
+# API hazards. These style-heavy lints still matter, but the current repo-wide
+# backlog is better handled in targeted cleanup waves than as a single blocking rail.
+redundant_closure = "allow"
+redundant_closure_for_method_calls = "allow"
+match_same_arms = "allow"
+format_push_string = "allow"
+map_unwrap_or = "allow"
+unused_self = "allow"
+unnecessary_wraps = "allow"
+clone_on_copy = "allow"
+unused_async = "allow"
+needless_pass_by_value = "allow"
+manual_let_else = "allow"
+implicit_hasher = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+struct_excessive_bools = "allow"
+manual_string_new = "allow"
+if_not_else = "allow"
+if_same_then_else = "allow"
+unnested_or_patterns = "allow"
+struct_field_names = "allow"
+ref_option = "allow"
+ref_as_ptr = "allow"
+single_match_else = "allow"
+assigning_clones = "allow"
+byte_char_slices = "allow"
+case_sensitive_file_extension_comparisons = "allow"
+collapsible_if = "allow"
+default_trait_access = "allow"
+duration_suboptimal_units = "allow"
+enum_glob_use = "allow"
+items_after_statements = "allow"
+manual_is_multiple_of = "allow"
+range_plus_one = "allow"
+redundant_static_lifetimes = "allow"
+single_char_pattern = "allow"
+wrong_self_convention = "allow"
+needless_continue = "allow"
+needless_return = "allow"
+needless_raw_string_hashes = "allow"
+collapsible_match = "allow"
+cloned_instead_of_copied = "allow"
+too_many_arguments = "allow"
+too_many_lines = "allow"
+implicit_clone = "allow"
+explicit_iter_loop = "allow"
+bool_assert_comparison = "allow"
+bool_to_int_with_if = "allow"
+float_cmp = "allow"
+assertions_on_constants = "allow"
+ignored_unit_patterns = "allow"
+manual_unwrap_or = "allow"
+manual_unwrap_or_default = "allow"
+similar_names = "allow"
+suspicious_else_formatting = "allow"
+unreadable_literal = "allow"
+wildcard_imports = "allow"
+module_inception = "allow"
+enum_variant_names = "allow"
+field_reassign_with_default = "allow"
+fn_params_excessive_bools = "allow"
+stable_sort_primitive = "allow"
+uninlined_format_args = "allow"
+type_complexity = "allow"
+# Allow empty lines after doc comments - widespread in codebase
+empty_line_after_doc_comments = "allow"
+# Allow crate references in macros - expected behavior
+crate_in_macro_def = "allow"
+# Allow approximate constants in tests - 3.14 is test data, not PI
+approx_constant = "allow"
+
+# Share dependencies across workspace to reduce build times
+[workspace.dependencies]
+docking-layout = { git = "https://seed.radicle.garden/z347fpCB9McpQfpThvw5fjndcYbjq.git", rev = "8b60a86589081bfa28de137e9223922fd2715c19" }
+serde = { version = "1.0.197", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+serde_path_to_error = "0.1"
+# Pin below 2.0.18: that release's build probe enables
+# `error_generic_member_access` on stable Rust 1.95, then trips E0554.
+thiserror = "=2.0.17"
+tracing = "0.1.40"
+polars = { version = "=0.55.2", default-features = false, features = ["timezones", "dtype-array", "dtype-i128", "round_series"] }
+polars-core = { version = "=0.55.2", default-features = false }
+polars-io = { version = "=0.55.2", default-features = false }
+polars-lazy = { version = "=0.55.2", default-features = false }
+chrono = { version = "0.4.41", features = ["serde", "wasmbind"] }
+glob = "0.3"
+web-time = { version = "1.1.0", features = ["serde"] }
+calamine = "0.26.1"
+
+regex = "1.11.1"
+
+# Patch the Polars 0.55.2 family for wasm32-unknown-unknown.
+# polars-plan enables polars-io/async, while polars-core now owns the async
+# runtime through polars-async. Native Tokio features, mmap, and C compression
+# libraries remain invalid on this wasm target. Keep every workspace Polars
+# dependency at default-features = false. See polars issue #22231 and
+# .cairn/archive/2026-09-02-polars-2-vendor-rebase/evidence/patch-classification-0.55.2.md.
+[patch.crates-io]
+polars-async = { path = "patches/polars-async" }
+polars-plan = { path = "patches/polars-plan" }
+polars-io = { path = "patches/polars-io" }
+polars-core = { path = "patches/polars-core" }
+polars-utils = { path = "patches/polars-utils" }
+polars-expr = { path = "patches/polars-expr" }
+polars-lazy = { path = "patches/polars-lazy" }
+polars-mem-engine = { path = "patches/polars-mem-engine" }
+
+[profile]
+
+# Quick development build for WASM with size optimization
+[profile.wasm-dev]
+inherits = "dev"
+opt-level = 2       # Moderate optimization (faster than z)
+strip = "debuginfo" # Strip debug info only
+lto = "thin"        # Thin LTO for faster builds
+codegen-units = 16  # More parallel compilation
+
+[profile.server-dev]
+inherits = "dev"
+
+[profile.android-dev]
+inherits = "dev"
+
+# Native release profile; web builds use the separate wasm-release profile.
+[profile.release]
+opt-level = 3
+lto = true          # Enable Link Time Optimization
+codegen-units = 1   # Single codegen unit for maximum optimization
+strip = true        # Strip all symbols
+panic = "abort"     # Smaller panic handler
+
+# Special profile for WASM release builds with extreme size optimization
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"     # Size optimization
+lto = "fat"         # Full LTO for maximum size reduction
+codegen-units = 1   # Single codegen unit
+strip = true        # Strip everything
+panic = "abort"     # Smallest panic handler
+
+# Note: The original single-crate Cargo.toml has been replaced with a workspace.
+# Each crate now has its own Cargo.toml with appropriate dependencies.
+#
+# To migrate existing code:
+# 2. seaglass-cli: Contains the CLI binary
+# 3. seaglass-web: Contains the Dioxus web application
+#
+# This separation provides:
+# - Smaller CLI binary (50-100MB vs 1.3GB)
+# - Faster compilation times
+# - Better separation of concerns
+# - Independent versioning capability

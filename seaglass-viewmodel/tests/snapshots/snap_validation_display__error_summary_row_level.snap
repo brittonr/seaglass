@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_validation_display.rs
+expression: format_error_summary(&error)
+---
+"• [age] Age must be positive"

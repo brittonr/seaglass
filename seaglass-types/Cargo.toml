@@ -1,0 +1,43 @@
+[package]
+license.workspace = true
+name = "seaglass-types"
+version = "0.1.0"
+edition = "2021"
+description = "Shared type definitions for the Seaglass workspace"
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3 = "1"
+chrono = { version = "0.4", features = ["serde"] }
+seaglass-kernel = { path = "../seaglass-kernel" }
+seaglass-execution-graph = { package = "execution-graph-core", git = "https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git", rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+seaglass-preserves = { path = "../seaglass-preserves" }
+seaglass-pipeline-runtime-state = { path = "../seaglass-pipeline-runtime-state" }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
+seaglass-ui-model = { path = "../seaglass-ui-model" }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+# Format features (csv, json) go on polars-io/polars-lazy directly to avoid
+# polars' new_streaming → tokio/mio chain that breaks wasm32 (polars #22231)
+polars = { workspace = true, features = ["fmt_no_tty", "serde", "lazy", "strings", "dtype-struct"] }
+polars-io = { workspace = true, features = ["csv", "json"] }
+polars-lazy = { workspace = true, features = ["csv", "json"] }
+seaglass-constants = { path = "../seaglass-constants" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+regex = "1.11.1"
+web-time = { workspace = true }
+
+[dev-dependencies]
+hegeltest = "0.3.4"
+proptest = "1"
+
+[features]
+default = []
+debug = []
+cli-debug = []

@@ -1,0 +1,38 @@
+{
+  "id": "node-uppercase-positive",
+  "version": 1,
+  "node": {
+    "id": "node-uppercase",
+    "label": "Uppercase name",
+    "operation": {
+      "UppercaseColumn": {
+        "column": "name"
+      }
+    }
+  },
+  "primary_input": {
+    "columns": ["name", "status"],
+    "rows": [
+      [{ "Text": "alice" }, { "Text": "new" }],
+      [{ "Text": "bob" }, { "Text": "ready" }]
+    ]
+  },
+  "secondary_input": null,
+  "options": {
+    "timestamp": "2026-07-02T00:00:00Z",
+    "forbid_shell_effects": true,
+    "timeout_millis": 1
+  },
+  "expectation": {
+    "Positive": {
+      "output": {
+        "columns": ["name", "status"],
+        "rows": [
+          [{ "Text": "ALICE" }, { "Text": "new" }],
+          [{ "Text": "BOB" }, { "Text": "ready" }]
+        ]
+      },
+      "diagnostics": []
+    }
+  }
+}

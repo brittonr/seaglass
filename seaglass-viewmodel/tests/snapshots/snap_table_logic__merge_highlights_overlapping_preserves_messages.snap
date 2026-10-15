@@ -1,0 +1,40 @@
+---
+source: seaglass-viewmodel/tests/snap_table_logic.rs
+expression: sorted
+---
+[
+    (
+        2,
+        (
+            [
+                "Value out of range",
+                "Duplicate detected",
+            ],
+            Some(
+                "#ff0000",
+            ),
+        ),
+    ),
+    (
+        5,
+        (
+            [
+                "Missing value",
+            ],
+            Some(
+                "#00ff00",
+            ),
+        ),
+    ),
+    (
+        9,
+        (
+            [
+                "Dynamically highlighted",
+            ],
+            Some(
+                "#cccccc",
+            ),
+        ),
+    ),
+]

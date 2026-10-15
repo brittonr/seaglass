@@ -1,0 +1,16 @@
+[package]
+license.workspace = true
+name = "seaglass-mapping-core"
+version = "0.1.0"
+edition = "2021"
+description = "Pipeline-free mapping schema parsing and validation core for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-types = { path = "../seaglass-types" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

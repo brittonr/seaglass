@@ -1,0 +1,19 @@
+[package]
+license.workspace = true
+name = "seaglass-sample-data-provider"
+version = "0.1.0"
+edition = "2021"
+description = "Bounded deterministic synthetic data generation for Seaglass pipelines"
+
+[lints]
+workspace = true
+
+[dependencies]
+seaglass-types = { path = "../seaglass-types" }
+
+serde = { workspace = true }
+chrono = { workspace = true }
+csv = "1.3.0"
+regex = { workspace = true }
+thiserror = { workspace = true }
+

@@ -1,0 +1,122 @@
+/* Dialog Component Styles — USGC flat, sharp, high-contrast */
+
+.dialog__overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 9998;
+}
+
+.dialog__content {
+    position: fixed;
+    background: var(--color-bg-primary);
+    border: 2px solid var(--color-border-primary);
+    z-index: 9999;
+    font-family: var(--font-mono);
+    color: var(--color-text-primary);
+
+    /* Default centering */
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+}
+
+/* Size variants */
+.dialog--small {
+    width: 90%;
+    max-width: 400px;
+}
+
+.dialog--medium {
+    width: 90%;
+    max-width: 600px;
+}
+
+.dialog--large {
+    width: 90%;
+    max-width: 800px;
+}
+
+.dialog--xl {
+    width: 90%;
+    max-width: 1200px;
+}
+
+.dialog--full {
+    width: calc(100% - 2rem);
+    height: calc(100% - 2rem);
+    max-width: none;
+}
+
+/* Dialog sections */
+.dialog__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--space-md) var(--space-lg);
+    border-bottom: 2px solid var(--color-border-primary);
+    background: var(--color-bg-secondary);
+}
+
+.dialog__title {
+    font-size: var(--font-size-lg);
+    font-weight: 600;
+    color: var(--color-text-primary);
+    text-transform: uppercase;
+    letter-spacing: var(--letter-spacing-wide);
+    margin: 0;
+}
+
+.dialog__close {
+    background: none;
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-lg);
+    line-height: 1;
+    cursor: pointer;
+    padding: var(--space-xs) var(--space-sm);
+    transition: background var(--transition-fast);
+    font-family: var(--font-mono);
+}
+
+.dialog__close:hover {
+    background: var(--color-bg-tertiary);
+}
+
+.dialog__description {
+    padding: var(--space-sm) var(--space-lg) 0;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+.dialog__body {
+    padding: var(--space-lg);
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.dialog__footer {
+    padding: var(--space-md) var(--space-lg);
+    border-top: 1px solid var(--color-border-primary);
+    display: flex;
+    gap: var(--space-sm);
+    justify-content: flex-end;
+    background: var(--color-bg-secondary);
+}
+
+/* Scrollbar */
+.dialog__body::-webkit-scrollbar {
+    width: 6px;
+}
+
+.dialog__body::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.dialog__body::-webkit-scrollbar-thumb {
+    background: var(--color-border-secondary);
+}
+
+.dialog__body::-webkit-scrollbar-thumb:hover {
+    background: var(--color-text-tertiary);
+}

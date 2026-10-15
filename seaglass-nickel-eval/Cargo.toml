@@ -1,0 +1,18 @@
+[package]
+name = "seaglass-nickel-eval"
+version = "0.1.0"
+edition = "2021"
+description = "Seaglass compatibility alias for canonical Radicle Nickel evaluation"
+license.workspace = true
+
+[dependencies]
+radicle-nickel-eval = { package = "nickel-eval", git = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git", rev = "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+nickel-lang = "=2.1.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"

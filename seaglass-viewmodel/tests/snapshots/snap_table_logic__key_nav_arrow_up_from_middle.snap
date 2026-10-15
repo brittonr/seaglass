@@ -1,0 +1,10 @@
+---
+source: seaglass-viewmodel/tests/snap_table_logic.rs
+expression: result
+---
+Some(
+    KeyNavResult {
+        new_row: 49,
+        new_scroll: 1960.0,
+    },
+)

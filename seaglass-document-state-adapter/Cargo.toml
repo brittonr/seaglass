@@ -1,0 +1,15 @@
+[package]
+license.workspace = true
+name = "seaglass-document-state-adapter"
+version = "0.1.0"
+edition = "2021"
+description = "Automerge-backed command state adapter for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+seaglass-command-model = { path = "../seaglass-command-model" }
+seaglass-document = { path = "../seaglass-document" }
+seaglass-types = { path = "../seaglass-types" }
+thiserror = { workspace = true }

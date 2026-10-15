@@ -1,0 +1,25 @@
+---
+source: seaglass-viewmodel/tests/snap_pipeline_run_logic.rs
+expression: "format!(\"{progress:#?}\")"
+---
+[
+    StepProgress {
+        index: 0,
+        name: "Import",
+        status: Complete {
+            duration_ms: 0,
+        },
+    },
+    StepProgress {
+        index: 1,
+        name: "Transform",
+        status: Failed {
+            error: "bad column",
+        },
+    },
+    StepProgress {
+        index: 2,
+        name: "Export",
+        status: Pending,
+    },
+]

@@ -1,0 +1,14 @@
+---
+source: seaglass-viewmodel/tests/snap_transformation_params_logic.rs
+expression: sorted
+---
+[
+    (
+        "from",
+        "NULL",
+    ),
+    (
+        "to",
+        "N/A",
+    ),
+]

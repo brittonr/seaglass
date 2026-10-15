@@ -1,0 +1,63 @@
+# Cargo build output
+target/
+
+# Dioxus
+dist/
+.dioxus/
+
+# Nix
+result
+result-*
+.direnv/
+
+# Rustfmt backups
+**/*.rs.bk
+
+# Cache directories
+.seaglass_cache/
+.demo_cache/
+
+# Debug binaries
+test_debug
+**/test_debug
+
+# Secrets
+gitlab-ci-key*
+# Local environment credentials (keep explicit templates trackable)
+.env
+.env.*
+!.env.example
+!.env.sample
+# Per-machine agent settings and scratch/build logs
+/.claude/settings.local.json
+/.claude_hooks/*.log
+/.tmp/
+/.pi
+.pi/
+tests/e2e/screenshots/
+tests/visual/captures/
+tests/visual/diffs/
+*.snap.new
+node_modules/
+target/bombadil-results/
+package-lock.json
+.hegel/
+tests/visual/captures/
+seaglass-test-harness/tests/visual/captures/failure_*
+seaglass-test-harness/tests/visual/captures/nonexistent_*
+
+# Dev artifacts — root-level logs, scratch CSVs, one-off scripts
+/*.log
+/*.csv
+/debug_*.rs
+/analyze_*.sh
+/fix_*.sh
+/fix_*.py
+
+# CLI/runtime test scratch under output-path policy root
+.seaglass-test-tmp/
+
+# Local agent review telemetry
+.agent/review-metrics.jsonl
+
+.pi/

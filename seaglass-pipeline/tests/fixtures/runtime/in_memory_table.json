@@ -1,0 +1,4 @@
+{
+  "columns": ["name"],
+  "rows": [["alice"], ["bob"]]
+}

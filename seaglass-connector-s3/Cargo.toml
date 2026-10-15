@@ -1,0 +1,23 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-s3"
+version = "0.1.0"
+edition = "2021"
+description = "S3 connector policy and object-store adapter for Seaglass"
+
+[lints]
+workspace = true
+
+[features]
+default = ["object-store-s3-adapter"]
+object-store-s3-adapter = ["dep:futures", "dep:object_store", "dep:tokio", "dep:chrono"]
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+futures = { version = "0.3", optional = true }
+object_store = { version = "0.13.2", features = ["aws"], optional = true }
+tokio = { version = "1.40", features = ["rt-multi-thread"], optional = true }
+chrono = { workspace = true, optional = true }

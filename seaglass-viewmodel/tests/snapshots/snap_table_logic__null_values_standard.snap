@@ -1,0 +1,10 @@
+---
+source: seaglass-viewmodel/tests/snap_table_logic.rs
+expression: result
+---
+[
+    "",
+    "NULL",
+    "NA",
+    "N/A",
+]

@@ -1,0 +1,59 @@
+[package]
+name = "seaglass-daemon"
+version = "0.1.0"
+edition = "2021"
+description = "Long-running pipeline processing daemon served over iroh P2P QUIC"
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Workspace crates
+seaglass-agent-session = { path = "../seaglass-agent-session" }
+seaglass-nickel = { path = "../seaglass-nickel" }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-transformations = { path = "../seaglass-transformations" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-runtime = { path = "../seaglass-runtime" }
+
+# HTTP/3 over iroh
+iroh = "0.98"
+h3-iroh = { path = "../vendor/h3-iroh", features = ["axum"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+# HTTP framework
+axum = "0.8"
+
+# Runtime
+tokio = { version = "1", features = ["full"] }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+polars = { workspace = true }
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Logging
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Time
+chrono = { workspace = true }
+web-time = { workspace = true }
+
+[dev-dependencies]
+http-body-util = "0.1"
+seaglass-test-time = { path = "../test-support/seaglass-test-time" }
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"
+
+[[bin]]
+name = "seaglass-daemon"
+path = "src/main.rs"
+# force nix src rehash

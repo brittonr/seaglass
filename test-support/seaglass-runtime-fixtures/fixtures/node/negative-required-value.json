@@ -1,0 +1,38 @@
+{
+  "id": "node-required-value-negative",
+  "version": 1,
+  "node": {
+    "id": "node-validation",
+    "label": "Require status",
+    "operation": {
+      "RequireNonNull": {
+        "column": "status"
+      }
+    }
+  },
+  "primary_input": {
+    "columns": ["id", "status"],
+    "rows": [
+      [{ "Integer": 1 }, { "Text": "new" }],
+      [{ "Integer": 2 }, "Null"]
+    ]
+  },
+  "secondary_input": null,
+  "options": {
+    "timestamp": "2026-07-02T00:00:00Z",
+    "forbid_shell_effects": true,
+    "timeout_millis": 1
+  },
+  "expectation": {
+    "Negative": {
+      "error_label": "required-value-missing",
+      "diagnostics": [
+        {
+          "code": "required-value-missing",
+          "severity": "Error",
+          "message": "column `status` contains a missing required value"
+        }
+      ]
+    }
+  }
+}

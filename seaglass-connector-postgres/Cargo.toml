@@ -1,0 +1,22 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-postgres"
+version = "0.1.0"
+edition = "2021"
+description = "PostgreSQL connector policy and network adapter for Seaglass"
+
+[lints]
+workspace = true
+
+[features]
+default = ["postgres-rust-adapter"]
+postgres-rust-adapter = ["dep:native-tls", "dep:postgres", "dep:postgres-native-tls"]
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+native-tls = { version = "0.2", optional = true }
+postgres = { version = "0.19", optional = true }
+postgres-native-tls = { version = "0.5", optional = true }

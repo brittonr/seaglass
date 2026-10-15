@@ -1,0 +1,8 @@
+---
+source: seaglass-viewmodel/tests/snap_validation_display.rs
+expression: error_msgs
+---
+[
+    "err1",
+    "crit1",
+]

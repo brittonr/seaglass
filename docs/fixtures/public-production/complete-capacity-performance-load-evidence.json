@@ -1,0 +1,27 @@
+{
+  "profile": "public-production",
+  "family_id": "capacity-performance-load",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "artifact_paths": [
+    "evidence/public-production/capacity-performance-load/capacity-performance-load.md",
+    "evidence/public-production/capacity-performance-load/evidence.json"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging load tests, synthetic performance fixtures, browser smoke timings, and local VM performance receipts do not substitute.",
+  "captured_at": "2026-05-21T23:16:32Z",
+  "necessary_but_not_sufficient": true,
+  "redaction_boundary": "redacted-or-hash-only; credentials, tokens, private keys, raw customer data, raw production load logs, raw performance traces, customer exports, third-party account exports, unredacted telemetry, and unredacted authority material are forbidden",
+  "capacity_performance_load_artifacts": {
+    "capacity_model": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#capacity-model",
+    "load_performance_targets": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#load-performance-targets",
+    "saturation_behavior": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#saturation-behavior",
+    "resource_cost_limits": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#resource-cost-limits",
+    "failure_criteria": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#failure-criteria",
+    "redaction_boundary": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#redaction-boundary",
+    "owner_environment_scope": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#owner-and-environment-scope",
+    "rollback_context": "evidence/public-production/capacity-performance-load/capacity-performance-load.md#rollback-context"
+  },
+  "family_status": "ready",
+  "status": "passing",
+  "owner": "synthetic-capacity-performance-load-owner"
+}

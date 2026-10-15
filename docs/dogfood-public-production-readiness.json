@@ -1,0 +1,283 @@
+{
+  "profile": "public-production",
+  "status": "unsupported-fail-closed",
+  "scope": "Public production/SLA/customer-release readiness is not inferred from dogfood readiness.",
+  "non_promoting": true,
+  "required_evidence_status": "not-ready",
+  "receipt_requirements": [
+    "revision",
+    "environment",
+    "owner",
+    "artifact_paths",
+    "rollback_context"
+  ],
+  "evidence_families": [
+    {
+      "id": "sla-support-policy",
+      "status": "not-ready",
+      "description": "blocked on externally supplied reviewed support/SLA policy; does not unlock public-production alone",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:support-policy-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/sla-support-policy/support-policy.md",
+        "evidence/public-production/sla-support-policy/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, connector-production, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "deployment-topology",
+      "status": "not-ready",
+      "description": "blocked on reviewed production topology, domains, TLS/cert renewal, environment separation, deployment ownership, review sign-off, reviewed artifact hashes, target-revision freshness, and rollback authorities",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:deployment-topology-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/deployment-topology/topology.md",
+        "evidence/public-production/deployment-topology/evidence.json",
+        "evidence/public-production/deployment-topology/owner-intake.md",
+        "evidence/public-production/deployment-topology/owner-intake.ncl"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at plus target_revision_freshness must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "trust-boundaries",
+      "status": "not-ready",
+      "description": "blocked on reviewed production data-flow boundaries, authority boundaries, identity/authorization responsibilities, and third-party service assumptions",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:trust-boundaries-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/trust-boundaries/trust-boundaries.md",
+        "evidence/public-production/trust-boundaries/evidence.json",
+        "evidence/public-production/trust-boundaries/owner-intake.md",
+        "evidence/public-production/trust-boundaries/owner-intake.ncl"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "security-privacy-review",
+      "status": "not-ready",
+      "description": "blocked on reviewed threat model, secret handling, data retention/privacy review, dependency/advisory posture, and vulnerability response ownership",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:security-privacy-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/security-privacy-review/security-privacy-review.md",
+        "evidence/public-production/security-privacy-review/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, dependency scans, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "observability",
+      "status": "not-ready",
+      "description": "blocked on reviewed production logs/metrics/traces, alert thresholds, dashboard ownership, and customer-impact reporting",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:observability-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/observability/observability.md",
+        "evidence/public-production/observability/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, local logs, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "incident-ownership",
+      "status": "not-ready",
+      "description": "blocked on reviewed on-call routing, incident playbooks, escalation ownership, severity definitions, and response drills",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:incident-ownership-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/incident-ownership/incident-ownership.md",
+        "evidence/public-production/incident-ownership/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "backup-restore-disaster-recovery",
+      "status": "not-ready",
+      "description": "blocked on reviewed backup scope, restore drills, recovery-point objectives, recovery-time objectives, and disaster recovery ownership",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:backup-restore-dr-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md",
+        "evidence/public-production/backup-restore-disaster-recovery/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, local/container, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "rollback-upgrade-migrations",
+      "status": "not-ready",
+      "description": "blocked on reviewed rollback plans, upgrade compatibility, migration rehearsal evidence, and failure-mode coverage",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:rollback-upgrade-migrations-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md",
+        "evidence/public-production/rollback-upgrade-migrations/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, local persistence, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "capacity-performance-load",
+      "status": "not-ready",
+      "description": "blocked on reviewed capacity model, load/performance targets, saturation behavior, resource/cost limits, and failure criteria",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:capacity-performance-load-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/capacity-performance-load/capacity-performance-load.md",
+        "evidence/public-production/capacity-performance-load/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, browser smoke timings, local VM receipts, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "release-criteria",
+      "status": "not-ready",
+      "description": "blocked on reviewed release checklist, go/no-go criteria, acceptance sign-off, and post-release monitoring window",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:release-criteria-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/release-criteria/release-criteria.md",
+        "evidence/public-production/release-criteria/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, default-local, optional-expensive, connector-production, staging, and synthetic evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    },
+    {
+      "id": "customer-support-handoff",
+      "status": "not-ready",
+      "description": "blocked on reviewed customer-facing known issues, support routing, escalation contacts, and handoff materials",
+      "required_artifact_fields": [
+        "family_id",
+        "status",
+        "revision",
+        "environment",
+        "owner",
+        "artifact_paths",
+        "rollback_context",
+        "captured_at"
+      ],
+      "owner": "required-before-promotion:customer-support-handoff-owner",
+      "environment": "public-production",
+      "artifact_paths": [
+        "evidence/public-production/customer-support-handoff/customer-support-handoff.md",
+        "evidence/public-production/customer-support-handoff/evidence.json"
+      ],
+      "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, support-bundle, connector-production, synthetic, and assembler-only evidence does not substitute.",
+      "freshness_policy": "captured_at must be within the production promotion window for the same target revision"
+    }
+  ],
+  "required_artifact_fields": [
+    "family_id",
+    "status",
+    "revision",
+    "environment",
+    "owner",
+    "artifact_paths",
+    "rollback_context",
+    "captured_at"
+  ]
+}

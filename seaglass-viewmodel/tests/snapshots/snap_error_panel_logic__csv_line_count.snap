@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_error_panel_logic.rs
+expression: lines.len()
+---
+5

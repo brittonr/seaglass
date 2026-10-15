@@ -1,0 +1,9 @@
+---
+source: seaglass-viewmodel/tests/snap_error_panel_logic.rs
+expression: "error_suggestions(&ErrorType::TypeConversion)"
+---
+[
+    "Check the source data type",
+    "Use appropriate type conversion transformations",
+    "Handle null values before conversion",
+]

@@ -1,0 +1,29 @@
+[package]
+name = "seaglass-script-tools"
+version = "0.1.0"
+edition = "2021"
+description = "Rust support layer and migration gates for Seaglass repository scripts"
+license.workspace = true
+
+[dependencies]
+blake3 = "1"
+chrono = { workspace = true }
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date", "dtype-struct"] }
+polars-io = { workspace = true, features = ["parquet"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-nickel-eval = { path = "../seaglass-nickel-eval" }
+seaglass-pipeline = { path = "../seaglass-pipeline" }
+seaglass-test-harness = { path = "../seaglass-test-harness" }
+seaglass-types = { path = "../seaglass-types" }
+syn = { version = "2", features = ["full"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

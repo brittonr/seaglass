@@ -1,0 +1,16 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: lines
+---
+[
+    ConnectionLine {
+        source: "id",
+        target: "ID",
+        path_data: "M 120,24 C 184,24 216,24 280,24",
+    },
+    ConnectionLine {
+        source: "status",
+        target: "status",
+        path_data: "M 120,88 C 184,88 216,88 280,88",
+    },
+]

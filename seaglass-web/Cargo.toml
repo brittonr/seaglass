@@ -1,0 +1,120 @@
+[package]
+license.workspace = true
+name = "seaglass-web"
+version = "0.1.0"
+authors = ["brittonr <b@robitzs.ch>"]
+edition = "2021"
+description = "Web interface for Seaglass data transformation pipelines"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "seaglass-web"
+path = "src/main.rs"
+
+[dependencies]
+# Core functionality
+docking-layout = { workspace = true }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-constants = { path = "../seaglass-constants" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-dataframe-display-adapter = { path = "../seaglass-dataframe-display-adapter" }
+seaglass-fileio = { path = "../seaglass-fileio" }
+seaglass-kernel = { path = "../seaglass-kernel" }
+seaglass-runtime = { path = "../seaglass-runtime" }
+seaglass-sql = { path = "../seaglass-sql" }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-display-model = { path = "../seaglass-display-model" }
+seaglass-ui-model = { path = "../seaglass-ui-model" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-nickel = { path = "../seaglass-nickel", features = ["registry-contracts"] }
+seaglass-pipeline-io = { path = "../seaglass-pipeline-io" }
+seaglass-platform = { path = "../seaglass-platform" }
+seaglass-validation-core = { path = "../seaglass-validation-core" }
+seaglass-validation-io = { path = "../seaglass-validation-io" }
+seaglass-validation-viewmodel = { path = "../seaglass-validation-viewmodel" }
+seaglass-viewmodel = { path = "../seaglass-viewmodel" }
+seaglass-agent-session = { path = "../seaglass-agent-session" }
+# UI component library
+seaglass-ui = { path = "../seaglass-ui" }
+
+# Logging
+tracing = "0.1.40"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Date/Time
+chrono = { version = "0.4", features = ["serde", "wasmbind"] }
+
+# Error handling
+thiserror = "1.0"
+uuid = { version = "1.0", features = ["v4", "serde"] }
+
+# Utilities
+dirs = "5.0"
+regex = "1.0"
+anyhow = "1.0"
+
+# UI Framework
+dioxus = { version = "0.7.6", features = ["web", "router", "html", "asset"] }
+dioxus-core = { version = "0.7.6" }
+dioxus-signals = { version = "0.7.6" }
+dioxus-hooks = { version = "0.7.6" }
+dioxus-document = { version = "0.7.6" }
+dioxus-radio = "0.7.0"
+dioxus-sdk = { version = "0.7.0", features = ["storage"] }
+
+# Web platform
+wasm-bindgen = { version = "=0.2.121", features = ["serde"] }
+futures-channel = "0.3"
+futures-util = "0.3"
+wasm-bindgen-futures = "=0.4.71"
+web-sys = { version = "=0.3.98", features = [
+    "Blob", "Url", "Window", "Document", "HtmlElement",
+    "IdbDatabase", "IdbRequest", "IdbObjectStore", "IdbTransaction",
+    "IdbTransactionMode", "IdbKeyRange", "IdbCursorWithValue",
+    "IdbOpenDbRequest", "IdbVersionChangeEvent", "IdbFactory",
+    "DomStringList", "FileReader", "HtmlInputElement", "File",
+    "FileList", "Event", "HtmlAnchorElement", "BlobPropertyBag",
+    "Response", "CssStyleDeclaration", "Storage", "Performance",
+    "Navigator", "Clipboard", "Element", "EventTarget", "console",
+    # Error handling: global error + unhandled rejection capture
+    "ErrorEvent", "PromiseRejectionEvent",
+    # Global keyboard listener for shortcuts (bypasses Dioxus event delegation)
+    "KeyboardEvent",
+    # Fetch API for URL imports
+    "Request", "RequestInit", "RequestMode", "Headers"
+] }
+js-sys = "0.3.77"
+
+# Web utilities
+gloo-timers = { version = "0.3.0", features = ["futures"] }
+gloo-file = { version = "0.3.0", features = ["futures"] }
+
+# WASM specific
+# NOTE: console_error_panic_hook and tracing-wasm are NOT needed here.
+# dioxus-web devtools (default feature) provides:
+#   - panic hook with console.error + toast (devtools.rs hook_impl)
+#   - console.* monkey-patch → WebSocket → dx serve (patch_console.ts)
+# dioxus-logger pulls in tracing-wasm for the tracing → console bridge.
+getrandom = { version = "0.3", features = ["wasm_js"] }
+
+# Utilities
+web-time = { version = "1.1.0", features = ["serde"] }
+petgraph = "0.6.5"
+
+[features]
+default = []
+debug = []
+
+[dev-dependencies]
+wasm-bindgen-test = "=0.3.71"
+# DataFrame construction is used only by the web shell's tests.
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date", "dtype-struct"] }
+
+[build-dependencies]
+lazy-js-bundle = "0.6.2"

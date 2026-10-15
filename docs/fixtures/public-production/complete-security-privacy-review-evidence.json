@@ -1,0 +1,27 @@
+{
+  "profile": "public-production",
+  "family_id": "security-privacy-review",
+  "family_status": "ready",
+  "status": "passing",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "owner": "synthetic-security-privacy-owner",
+  "artifact_paths": [
+    "evidence/public-production/security-privacy-review/security-privacy-review.md",
+    "evidence/public-production/security-privacy-review/evidence.json"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging, dependency scans, and synthetic receipts do not substitute.",
+  "captured_at": "2026-05-20T16:30:57Z",
+  "necessary_but_not_sufficient": true,
+  "redaction_boundary": "redacted-or-hash-only; raw credentials, private keys, customer data, exploit payloads, and unredacted authority material are forbidden",
+  "security_privacy_artifacts": {
+    "threat_model_scope": "evidence/public-production/security-privacy-review/security-privacy-review.md#threat-model-scope",
+    "secret_handling": "evidence/public-production/security-privacy-review/security-privacy-review.md#secret-handling",
+    "data_retention_privacy_review": "evidence/public-production/security-privacy-review/security-privacy-review.md#data-retention-and-privacy-review",
+    "dependency_advisory_posture": "evidence/public-production/security-privacy-review/security-privacy-review.md#dependency-and-advisory-posture",
+    "vulnerability_response_ownership": "evidence/public-production/security-privacy-review/security-privacy-review.md#vulnerability-response-ownership",
+    "redaction_boundary": "evidence/public-production/security-privacy-review/security-privacy-review.md#redaction-boundary",
+    "owner_environment_scope": "evidence/public-production/security-privacy-review/security-privacy-review.md#owner-and-environment-scope",
+    "rollback_context": "evidence/public-production/security-privacy-review/security-privacy-review.md#rollback-context"
+  }
+}

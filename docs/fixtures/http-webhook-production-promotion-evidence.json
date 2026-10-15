@@ -1,0 +1,125 @@
+{
+  "authority_policy": {
+    "allow_arbitrary_url": false,
+    "allow_broad_internet_egress": false,
+    "allow_public_inbound_webhook_server": false,
+    "allow_scraping": false,
+    "credential_ref_hash": "hash:b3:credential-redacted",
+    "network_policy_hash": "hash:b3:network-redacted",
+    "request_template_hash": "hash:b3:template-redacted"
+  },
+  "connector_id": "http-webhook",
+  "eligible_for_promotion": true,
+  "expected_result": {
+    "class": "complete-synthetic-redacted",
+    "outcome": "accepted"
+  },
+  "fixture_id": "complete-synthetic-redacted",
+  "non_promoting": false,
+  "production_supported": false,
+  "receipts": {
+    "negative_fail_closed": "hash:b3:negative-redacted",
+    "source_read": "hash:b3:source-receipt-redacted",
+    "webhook_delivery": "hash:b3:delivery-receipt-redacted"
+  },
+  "required_artifacts": {
+    "credential-handling": {
+      "artifact_ref": "hash:b3:credential-handling-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "credential-handling",
+      "status": "complete-synthetic-redacted"
+    },
+    "incremental-read-semantics": {
+      "artifact_ref": "hash:b3:incremental-read-semantics-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "incremental-read-semantics",
+      "status": "complete-synthetic-redacted"
+    },
+    "negative-fail-closed": {
+      "artifact_ref": "hash:b3:negative-fail-closed-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "negative-fail-closed",
+      "status": "complete-synthetic-redacted"
+    },
+    "network-policy": {
+      "artifact_ref": "hash:b3:network-policy-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "network-policy",
+      "status": "complete-synthetic-redacted"
+    },
+    "observability": {
+      "artifact_ref": "hash:b3:observability-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "observability",
+      "status": "complete-synthetic-redacted"
+    },
+    "receipt-redaction": {
+      "artifact_ref": "hash:b3:receipt-redaction-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "receipt-redaction",
+      "status": "complete-synthetic-redacted"
+    },
+    "retry-timeout-idempotency": {
+      "artifact_ref": "hash:b3:retry-timeout-idempotency-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "retry-timeout-idempotency",
+      "status": "complete-synthetic-redacted"
+    },
+    "schema-discovery": {
+      "artifact_ref": "hash:b3:schema-discovery-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "schema-discovery",
+      "status": "complete-synthetic-redacted"
+    },
+    "write-transaction-semantics": {
+      "artifact_ref": "hash:b3:write-transaction-semantics-redacted",
+      "captured_at": "2026-05-18T00:00:00Z",
+      "family_id": "write-transaction-semantics",
+      "status": "complete-synthetic-redacted"
+    }
+  },
+  "response_contracts": [
+    {
+      "captured_at": "2026-05-18T00:00:00Z",
+      "content_type": "application/json",
+      "contract_id": "customers-contract-v1",
+      "drift_policy": "fail_closed_redacted_receipt",
+      "endpoint_id": "internal-api",
+      "envelope": "json_array",
+      "max_rows": 8,
+      "max_shaped_bytes": 1024,
+      "observed_content_type": "application/json",
+      "observed_envelope": "json_array",
+      "observed_pagination_mode": "none",
+      "observed_rows": 2,
+      "observed_schema_hash": "hash:b3:customer-schema-redacted",
+      "observed_shaped_bytes": 256,
+      "observed_status_class": "2xx",
+      "owner": "seaglass-connectors",
+      "pagination_mode": "none",
+      "response_shape_id": "customers-json-v1",
+      "schema_hash": "hash:b3:customer-schema-redacted",
+      "status_policy": "2xx",
+      "template_id": "customers-export"
+    }
+  ],
+  "schema_version": "http-webhook-production-promotion-evidence/v1",
+  "state": {
+    "eligible_for_promotion": true,
+    "non_promoting": false,
+    "production_supported": false
+  },
+  "target": {
+    "captured_at": "2026-05-18T00:00:00Z",
+    "environment": "synthetic-non-production-fixture",
+    "environment_id_hash": "hash:b3:http-env-redacted",
+    "release_policy_id": "http-webhook-release-policy-redacted",
+    "revision": "http-webhook-promotion-fixture-revision-redacted"
+  },
+  "unsupported_boundaries": [
+    "arbitrary-url-denied",
+    "broad-egress-denied",
+    "public-inbound-webhook-server-denied",
+    "exactly-once-denied"
+  ]
+}

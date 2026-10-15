@@ -1,0 +1,12 @@
+[package]
+license.workspace = true
+name = "seaglass-test-time"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dylint)', 'cfg(dylint_lib, values("tigerstyle"))'] }

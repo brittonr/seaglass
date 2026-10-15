@@ -1,0 +1,196 @@
+{
+  "profiles": {
+    "default-local": {
+      "status": "supported",
+      "required_by_default": true,
+      "description": "Bounded local dogfood readiness for the currently supported internal surface.",
+      "surfaces": [
+        "headless-seaglass-run",
+        "audit-receipts",
+        "output-path-authority",
+        "generated-artifacts",
+        "full-test-harness-matrix",
+        "browser-ui-smoke",
+        "wasm-shell-helpers",
+        "supported-surface-matrix",
+        "tiger-style-smoke"
+      ],
+      "gate": "scripts/dogfood-release-readiness.sh"
+    },
+    "optional-expensive": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "Expensive aggregate runs only for promotion when child evidence directories are supplied.",
+      "evidence_freshness": "P30D",
+      "description": "Optional expensive aggregate over VM boot/app HTTP and configured OMP browser-matrix child profiles; both require current captured evidence and neither is default-local.",
+      "surfaces": [
+        "booted-vm-app-matrix",
+        "broad-browser-matrix"
+      ],
+      "gate": "scripts/check-dogfood-optional-expensive.sh"
+    },
+    "browser-matrix": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "Browser/device coverage promotes only when captured target evidence is fresh.",
+      "evidence_freshness": "P30D",
+      "description": "Optional configured browser/device matrix profile for captured per-target DOM, screenshot, log, and visual-editor evidence. Current supported target is desktop-omp-1280x800 as defined in dogfood-browser-matrix-readiness.json; it does not imply unlisted devices.",
+      "surfaces": [
+        "broad-browser-matrix"
+      ],
+      "gate": "scripts/check-dogfood-browser-matrix.sh",
+      "capture_gate": "scripts/capture-dogfood-browser-matrix.sh"
+    },
+    "browser-visual-editor": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "Visual-editor readiness depends on explicit OMP browser evidence and baseline review.",
+      "evidence_freshness": "P30D",
+      "description": "Bounded browser visual-editor profile covering OMP-backed pipeline interactions and visual regression baselines.",
+      "surfaces": [
+        "browser-visual-editor"
+      ],
+      "gate": "scripts/check-dogfood-browser-visual-editor.sh"
+    },
+    "vm-app-matrix": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "VM boot and served-app HTTP readiness are expensive and require captured VM evidence before promotion.",
+      "evidence_freshness": "P30D",
+      "description": "Optional bounded NixOS VM boot plus served Seaglass app HTTP smoke. Browser DOM and screenshot evidence belongs to the separate OMP browser rails.",
+      "surfaces": [
+        "booted-vm-app-matrix"
+      ],
+      "gate": "scripts/check-dogfood-vm-app-matrix.sh",
+      "capture_gate": "scripts/capture-dogfood-vm-app-matrix.sh"
+    },
+    "file-format-matrix": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "Format compatibility evidence is promotion-gated because fixture coverage expands beyond default CSV dogfood.",
+      "evidence_freshness": "P30D",
+      "description": "JSON, Parquet, XML, and compatibility .json/.sg fixture matrix for headless promotion.",
+      "surfaces": [
+        "json-format",
+        "parquet-format",
+        "xml-format",
+        "compat-json-sg-format"
+      ],
+      "gate": "scripts/check-dogfood-file-format-matrix.sh"
+    },
+    "cache-regression": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "Cache behavior can regress silently, so promotion requires fresh profile evidence.",
+      "evidence_freshness": "P30D",
+      "description": "Fresh-cache, cache-hit, invalidation, disabled-cache fallback, and skip-unchanged regression profile.",
+      "surfaces": [
+        "cache-acceleration",
+        "skip-unchanged"
+      ],
+      "gate": "scripts/check-dogfood-cache-regression.sh"
+    },
+    "native-cli-subcommands": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "Native CLI subcommands are promoted separately from the default headless run path.",
+      "evidence_freshness": "P30D",
+      "description": "Bounded native CLI subcommand profile covering new, validate, list aliases, contracts, and stdin/stdout convert.",
+      "surfaces": [
+        "native-cli-subcommands"
+      ],
+      "gate": "scripts/check-dogfood-native-cli-subcommands.sh"
+    },
+    "native-rpc": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "Native RPC coverage requires explicit daemon/MCP lifecycle evidence and is not default-local.",
+      "evidence_freshness": "P30D",
+      "description": "Bounded local daemon, MCP/native bridge, and agent-session RPC lifecycle readiness over local Iroh/no-relay tests. It does not promote broad P2P/relay networking.",
+      "surfaces": [
+        "daemon",
+        "mcp-native-bridge",
+        "agent-session-rpc"
+      ],
+      "gate": "scripts/check-dogfood-native-rpc.sh"
+    },
+    "public-production": {
+      "status": "unsupported-fail-closed",
+      "required_by_default": false,
+      "description": "Public production/SLA/customer-release readiness remains unsupported and requires external owner-provided evidence that is not shipped. It is never inferred from default dogfood readiness.",
+      "surfaces": [
+        "public-production-sla"
+      ],
+      "gate": null,
+      "blocker_gate": "scripts/check-dogfood-public-production-boundary.sh",
+      "blocker_artifacts": [
+        "docs/dogfood-public-production-readiness.md",
+        "docs/dogfood-public-production-readiness.json",
+        "docs/dogfood-public-production-receipt.schema.json",
+        "docs/fixtures/public-production/complete-receipts.json",
+        "evidence/public-production/sla-support-policy/support-policy.md",
+        "evidence/public-production/sla-support-policy/evidence.json",
+        "evidence/public-production/deployment-topology/topology.md",
+        "evidence/public-production/deployment-topology/evidence.json",
+        "evidence/public-production/deployment-topology/owner-intake.md",
+        "evidence/public-production/deployment-topology/owner-intake.ncl",
+        "evidence/public-production/trust-boundaries/trust-boundaries.md",
+        "evidence/public-production/trust-boundaries/evidence.json",
+        "evidence/public-production/trust-boundaries/owner-intake.md",
+        "evidence/public-production/trust-boundaries/owner-intake.ncl",
+        "evidence/public-production/security-privacy-review/security-privacy-review.md",
+        "evidence/public-production/security-privacy-review/evidence.json",
+        "evidence/public-production/observability/observability.md",
+        "evidence/public-production/observability/evidence.json",
+        "evidence/public-production/incident-ownership/incident-ownership.md",
+        "evidence/public-production/incident-ownership/evidence.json",
+        "evidence/public-production/backup-restore-disaster-recovery/backup-restore-disaster-recovery.md",
+        "evidence/public-production/backup-restore-disaster-recovery/evidence.json",
+        "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md",
+        "evidence/public-production/rollback-upgrade-migrations/evidence.json",
+        "evidence/public-production/capacity-performance-load/capacity-performance-load.md",
+        "evidence/public-production/capacity-performance-load/evidence.json",
+        "evidence/public-production/release-criteria/release-criteria.md",
+        "evidence/public-production/release-criteria/evidence.json",
+        "evidence/public-production/customer-support-handoff/customer-support-handoff.md",
+        "evidence/public-production/customer-support-handoff/evidence.json"
+      ]
+    },
+    "p2p-networking": {
+      "status": "supported",
+      "required_by_default": false,
+      "classification": "promotion-gated",
+      "owner": "seaglass maintainers",
+      "rationale": "P2P readiness is bounded to the two-peer no-relay target and requires fresh capture evidence.",
+      "evidence_freshness": "P30D",
+      "description": "Optional bounded P2P promotion profile for the local two-peer iroh agent-RPC no-relay target. It is not part of default-local and does not imply public relay/NAT traversal, unlisted P2P modes, or public production readiness.",
+      "surfaces": [
+        "p2p-networking"
+      ],
+      "gate": "scripts/check-dogfood-p2p-networking-harness.sh",
+      "capture_gate": "scripts/capture-dogfood-p2p-networking.sh"
+    }
+  },
+  "support_claim_rules": {
+    "supported_requires_executable_gate": true,
+    "unsupported_profiles_must_fail_closed": true,
+    "blocked_profiles_must_not_pass_as_promotion_evidence": true,
+    "public_production_must_not_be_inferred_from_dogfood": true
+  }
+}

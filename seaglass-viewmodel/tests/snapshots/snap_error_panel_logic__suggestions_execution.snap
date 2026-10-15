@@ -1,0 +1,9 @@
+---
+source: seaglass-viewmodel/tests/snap_error_panel_logic.rs
+expression: "error_suggestions(&ErrorType::Execution)"
+---
+[
+    "Check if the column names are correct",
+    "Verify the transformation parameters",
+    "Ensure input data has the required columns",
+]

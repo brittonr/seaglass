@@ -1,0 +1,22 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: tgt_mapped
+---
+[
+    (
+        "ID",
+        true,
+    ),
+    (
+        "full_name",
+        false,
+    ),
+    (
+        "status",
+        true,
+    ),
+    (
+        "extra",
+        false,
+    ),
+]

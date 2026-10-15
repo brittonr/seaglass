@@ -1,0 +1,34 @@
+{
+  "profile": "public-production",
+  "family_id": "deployment-topology",
+  "family_status": "ready",
+  "status": "passing",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "owner": "synthetic-deployment-topology-owner",
+  "artifact_paths": [
+    "evidence/public-production/deployment-topology/topology.md",
+    "evidence/public-production/deployment-topology/evidence.json",
+    "evidence/public-production/deployment-topology/owner-intake.md",
+    "evidence/public-production/deployment-topology/owner-intake.ncl"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, and synthetic receipts do not substitute.",
+  "review_status": "synthetic-reviewed-redacted-topology-signoff",
+  "reviewed_artifact_hashes": "b3:synthetic-redacted-topology-artifact-hash-bundle",
+  "target_revision_freshness": "synthetic revision reviewed inside public-production promotion window",
+  "captured_at": "2026-05-20T03:33:48Z",
+  "redaction_boundary": "redacted-or-hash-only; raw domains, endpoints, callback URLs, admin URLs, IPs, credentials, secrets, certificate private material, operator identities, customer identifiers, private contacts, and private operational material forbidden",
+  "necessary_but_not_sufficient": true,
+  "owner_intake_artifacts": {
+    "handoff": "evidence/public-production/deployment-topology/owner-intake.md",
+    "contract": "evidence/public-production/deployment-topology/owner-intake.ncl"
+  },
+  "topology_artifacts": {
+    "production_topology": "evidence/public-production/deployment-topology/topology.md#production-topology",
+    "production_domains": "evidence/public-production/deployment-topology/topology.md#production-domains",
+    "tls_certificate_renewal_ownership": "evidence/public-production/deployment-topology/topology.md#tls-and-certificate-renewal-ownership",
+    "environment_separation": "evidence/public-production/deployment-topology/topology.md#environment-separation",
+    "deployment_ownership": "evidence/public-production/deployment-topology/topology.md#deployment-ownership",
+    "rollback_context": "evidence/public-production/deployment-topology/topology.md#rollback-context"
+  }
+}

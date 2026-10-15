@@ -1,0 +1,27 @@
+[package]
+name = "seaglass-web-wasm-shell-harness"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[lib]
+path = "src/lib.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dylint)', 'cfg(dylint_lib, values("tigerstyle"))'] }
+
+[dependencies]
+wasm-bindgen = { version = "=0.2.121", features = ["serde"] }
+wasm-bindgen-futures = "=0.4.71"
+web-sys = { version = "=0.3.98", features = [
+    "Clipboard",
+    "Element",
+    "Storage",
+    "Window"
+] }
+
+[dev-dependencies]
+wasm-bindgen-test = "=0.3.71"
+
+[workspace]

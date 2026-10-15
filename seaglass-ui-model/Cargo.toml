@@ -1,0 +1,22 @@
+[package]
+license.workspace = true
+name = "seaglass-ui-model"
+version = "0.1.0"
+edition = "2021"
+description = "UI vocabulary model types for the Seaglass workspace"
+
+[[test]]
+name = "ui-model"
+path = "tests/ui/model.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+docking-layout = { workspace = true }
+petgraph = "0.6.5"
+seaglass-constants = { path = "../seaglass-constants" }
+seaglass-kernel = { path = "../seaglass-kernel" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

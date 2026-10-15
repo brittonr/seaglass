@@ -1,0 +1,26 @@
+{
+  "profile": "public-production",
+  "family_id": "rollback-upgrade-migrations",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "artifact_paths": [
+    "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md",
+    "evidence/public-production/rollback-upgrade-migrations/evidence.json"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging upgrade rehearsals, synthetic migration fixtures, and local persistence tests do not substitute.",
+  "captured_at": "2026-05-21T00:02:04Z",
+  "necessary_but_not_sufficient": true,
+  "redaction_boundary": "redacted-or-hash-only; credentials, tokens, private keys, rollback secrets, raw customer data, customer exports, private migration logs, unredacted migration exports, third-party account exports, and unredacted authority material are forbidden",
+  "rollback_upgrade_migrations_artifacts": {
+    "rollback_plans": "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md#rollback-plans",
+    "upgrade_compatibility": "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md#upgrade-compatibility",
+    "migration_rehearsal_evidence": "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md#migration-rehearsal-evidence",
+    "failure_mode_coverage": "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md#failure-mode-coverage",
+    "redaction_boundary": "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md#redaction-boundary",
+    "owner_environment_scope": "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md#owner-and-environment-scope",
+    "rollback_context": "evidence/public-production/rollback-upgrade-migrations/rollback-upgrade-migrations.md#rollback-context"
+  },
+  "family_status": "ready",
+  "status": "passing",
+  "owner": "synthetic-rollback-upgrade-migrations-owner"
+}

@@ -1,0 +1,28 @@
+[package]
+name = "seaglass-config-nickel"
+version = "0.1.0"
+edition = "2021"
+description = "Seaglass-specific Nickel contracts, stdlib, typed evaluators, and config helpers"
+license.workspace = true
+
+[[bin]]
+name = "rust_derived_contracts"
+path = "src/bin/rustderivedcontracts.rs"
+
+[features]
+default = []
+registry-contracts = ["dep:regex", "dep:seaglass-registry-model", "dep:seaglass-types"]
+
+[dependencies]
+regex = { workspace = true, optional = true }
+seaglass-nickel-eval = { path = "../seaglass-nickel-eval" }
+seaglass-registry-model = { path = "../seaglass-registry-model", optional = true }
+seaglass-types = { path = "../seaglass-types", optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

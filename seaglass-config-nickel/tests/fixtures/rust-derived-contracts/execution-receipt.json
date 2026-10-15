@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "run_id": "run-1",
+  "execution_timestamp": "2026-05-06T00:00:00Z",
+  "pipeline_digest": { "algorithm": "blake3-256", "hex": "0000000000000000000000000000000000000000000000000000000000000000" },
+  "output_digest": { "algorithm": "blake3-256", "hex": "1111111111111111111111111111111111111111111111111111111111111111" },
+  "options": {},
+  "facts": {
+    "first_input_file_size_source": "explicit",
+    "streaming_chunk_estimate": { "kind": "unknown", "reason": "not supplied" }
+  },
+  "plan": {},
+  "nodes": [],
+  "cache_hits": 0,
+  "cache_misses": 0,
+  "diagnostics": []
+}

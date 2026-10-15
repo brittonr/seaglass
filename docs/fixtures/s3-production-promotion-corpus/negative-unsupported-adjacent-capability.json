@@ -1,0 +1,255 @@
+{
+  "schema_version": "s3-production-promotion-evidence/v1",
+  "connector_id": "s3-object-store",
+  "required_openspec": "promote-s3-object-store-to-production",
+  "target": {
+    "revision": "s3-promotion-fixture-revision-redacted",
+    "environment": "synthetic-non-production-fixture",
+    "owner": "seaglass-connector-readiness-fixture-owner",
+    "captured_at": "2026-05-16T00:00:00Z"
+  },
+  "state": {
+    "production_supported": false,
+    "eligible_for_promotion": false,
+    "non_promoting": true,
+    "reason": "required artifact families still contain incomplete and missing production evidence"
+  },
+  "production_supported": false,
+  "eligible_for_promotion": false,
+  "non_promoting": true,
+  "required_artifacts": {
+    "schema-discovery": {
+      "family_id": "schema-discovery",
+      "status": "present-experimental",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/schema-discovery.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "schema_hash",
+        "run_hash"
+      ]
+    },
+    "credential-handling": {
+      "family_id": "credential-handling",
+      "status": "present-experimental",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/credential-handling.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "credential_ref_hash",
+        "endpoint_hash",
+        "run_hash"
+      ]
+    },
+    "network-policy": {
+      "family_id": "network-policy",
+      "status": "present-experimental",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/network-policy.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "endpoint_hash",
+        "bucket_hash",
+        "prefix_hash",
+        "run_hash"
+      ]
+    },
+    "retry-timeout-idempotency": {
+      "family_id": "retry-timeout-idempotency",
+      "status": "incomplete-production-retry-observability",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/retry-timeout-idempotency.redacted.json"
+      ],
+      "blockers": [
+        "production retry/backoff observability artifact set is incomplete"
+      ],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "idempotency_hash",
+        "run_hash"
+      ]
+    },
+    "incremental-read-semantics": {
+      "family_id": "incremental-read-semantics",
+      "status": "incomplete-production-bookmark-evidence",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/incremental-read-semantics.redacted.json"
+      ],
+      "blockers": [
+        "production incremental object-read bookmark evidence is incomplete"
+      ],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "bookmark_hash",
+        "object_identity_hash",
+        "run_hash"
+      ]
+    },
+    "write-transaction-semantics": {
+      "family_id": "write-transaction-semantics",
+      "status": "present-experimental",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/write-transaction-semantics.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "object_identity_hash",
+        "idempotency_hash",
+        "run_hash"
+      ]
+    },
+    "receipt-redaction": {
+      "family_id": "receipt-redaction",
+      "status": "present-experimental",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/receipt-redaction.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "payload_hash",
+        "credential_ref_hash",
+        "run_hash"
+      ]
+    },
+    "observability": {
+      "family_id": "observability",
+      "status": "incomplete-production-observability",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/observability.redacted.json"
+      ],
+      "blockers": [
+        "production metric/log/trace receipts are not complete"
+      ],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "negative-fail-closed": {
+      "family_id": "negative-fail-closed",
+      "status": "present-experimental",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/negative-fail-closed.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "live-evidence": {
+      "family_id": "live-evidence",
+      "status": "incomplete-default-off-smoke-only",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/live-evidence.redacted.json"
+      ],
+      "blockers": [
+        "live evidence remains default-off smoke only"
+      ],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "endpoint_hash",
+        "bucket_hash",
+        "prefix_hash",
+        "run_hash"
+      ]
+    },
+    "release-policy": {
+      "family_id": "release-policy",
+      "status": "missing",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/release-policy.redacted.json"
+      ],
+      "blockers": [
+        "release policy artifact is missing"
+      ],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "rollback-plan": {
+      "family_id": "rollback-plan",
+      "status": "missing",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/rollback-plan.redacted.json"
+      ],
+      "blockers": [
+        "rollback plan artifact is missing"
+      ],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "support-owner": {
+      "family_id": "support-owner",
+      "status": "missing",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion/support-owner.redacted.json"
+      ],
+      "blockers": [
+        "support owner artifact is missing"
+      ],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    }
+  },
+  "redacted_identities": {
+    "endpoint_hash": "redacted:endpoint:s3-endpoint-hash-fixture",
+    "bucket_hash": "redacted:bucket:s3-bucket-hash-fixture",
+    "prefix_hash": "redacted:prefix:s3-prefix-hash-fixture",
+    "credential_ref_hash": "redacted:credential-ref:s3-credential-ref-hash-fixture",
+    "object_identity_hash": "redacted:object:s3-object-identity-hash-fixture",
+    "bookmark_hash": "redacted:bookmark:s3-bookmark-hash-fixture",
+    "idempotency_hash": "redacted:idempotency:s3-idempotency-hash-fixture",
+    "payload_hash": "redacted:payload:s3-payload-hash-fixture",
+    "schema_hash": "redacted:schema:s3-schema-hash-fixture",
+    "run_hash": "redacted:run:s3-run-hash-fixture"
+  },
+  "forbidden_claims": [
+    "production support claim",
+    "default live cloud smoke",
+    "unrestricted listing/root scans",
+    "arbitrary object keys",
+    "raw credential material",
+    "data lake catalog integration"
+  ],
+  "fixture_id": "unsupported-adjacent-capability",
+  "corpus_role": "negative",
+  "expected_result": {
+    "outcome": "rejected",
+    "class": "unsupported-adjacent-capability",
+    "diagnostic": "rejects unsupported-adjacent-capability without echoing sensitive fixture fields"
+  },
+  "negative_mutation": {
+    "type": "unsupported-adjacent-capability",
+    "claim": "data_lake_catalog_integration_sentinel"
+  },
+  "unsupported_adjacent_capabilities": [
+    "data_lake_catalog_integration_sentinel"
+  ]
+}

@@ -1,0 +1,158 @@
+[package]
+name = "seaglass-test-harness"
+version = "0.1.0"
+edition = "2021"
+description = "Browser driver trait and E2E test harness for Seaglass"
+license.workspace = true
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+reqwest = { version = "0.12", features = ["json"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+seaglass-runtime-fixtures = { path = "../test-support/seaglass-runtime-fixtures" }
+seaglass-test-time = { path = "../test-support/seaglass-test-time" }
+thiserror = { workspace = true }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+insta = { version = "1", features = ["glob"] }
+tempfile = "3"
+tracing-subscriber = "0.3"
+
+[lints]
+workspace = true
+
+[[test]]
+name = "dogfood_ui_parity"
+path = "tests/dogfooduiparity.rs"
+
+[[test]]
+name = "harness_unit"
+path = "tests/harnessunit.rs"
+
+[[test]]
+name = "interaction_agent_session"
+path = "tests/interactionagentsession.rs"
+
+[[test]]
+name = "postgres_live"
+path = "tests/postgreslive.rs"
+
+[[test]]
+name = "reset_state_unit"
+path = "tests/resetstateunit.rs"
+
+[[test]]
+name = "smoke_text"
+path = "tests/smoketext.rs"
+
+[[test]]
+name = "test_command_palette"
+path = "tests/testcommandpalette.rs"
+
+[[test]]
+name = "test_file_menu"
+path = "tests/testfilemenu.rs"
+
+[[test]]
+name = "test_flow_canvas_extended"
+path = "tests/testflowcanvasextended.rs"
+
+[[test]]
+name = "test_keyboard"
+path = "tests/testkeyboard.rs"
+
+[[test]]
+name = "test_mapping_editor"
+path = "tests/testmappingeditor.rs"
+
+[[test]]
+name = "test_multi_transform"
+path = "tests/testmultitransform.rs"
+
+[[test]]
+name = "test_pipeline_persistence"
+path = "tests/testpipelinepersistence.rs"
+
+[[test]]
+name = "test_scroll"
+path = "tests/testscroll.rs"
+
+[[test]]
+name = "test_undo_redo"
+path = "tests/testundoredo.rs"
+
+[[test]]
+name = "test_validation_interaction"
+path = "tests/testvalidationinteraction.rs"
+
+[[test]]
+name = "artifact_owner_boundary"
+path = "tests/artifactownerboundary.rs"
+
+[[test]]
+name = "interaction_file"
+path = "tests/interactionfile.rs"
+
+[[test]]
+name = "interaction_pipeline"
+path = "tests/interactionpipeline.rs"
+
+[[test]]
+name = "s3_live"
+path = "tests/s3live.rs"
+
+[[test]]
+name = "smoke_interaction"
+path = "tests/smokeinteraction.rs"
+
+[[test]]
+name = "test_execution_status"
+path = "tests/testexecutionstatus.rs"
+
+[[test]]
+name = "test_node_selector"
+path = "tests/testnodeselector.rs"
+
+[[test]]
+name = "test_status_bar"
+path = "tests/teststatusbar.rs"
+
+[[test]]
+name = "http_webhook_live"
+path = "tests/httpwebhooklive.rs"
+
+[[test]]
+name = "test_error_states"
+path = "tests/testerrorstates.rs"
+
+[[test]]
+name = "test_menus"
+path = "tests/testmenus.rs"
+
+[[test]]
+name = "test_table_interaction"
+path = "tests/testtableinteraction.rs"
+
+[[test]]
+name = "test_flow_canvas"
+path = "tests/testflowcanvas.rs"
+
+[[test]]
+name = "test_performance"
+path = "tests/testperformance.rs"
+
+[[test]]
+name = "test_pipeline_workflow"
+path = "tests/testpipelineworkflow.rs"
+
+[[test]]
+name = "test_validation_workflow"
+path = "tests/testvalidationworkflow.rs"

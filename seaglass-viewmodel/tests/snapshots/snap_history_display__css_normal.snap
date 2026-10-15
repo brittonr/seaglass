@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_history_display.rs
+expression: "entry_css_class(false, false)"
+---
+"history-entry"

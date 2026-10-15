@@ -1,0 +1,452 @@
+{
+  "schema_version": 1,
+  "scripts": [
+    {
+      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_changed_paths.py",
+      "status": "non-runtime-exception",
+      "category": "archived-note"
+    },
+    {
+      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_evidence_metadata.py",
+      "status": "non-runtime-exception",
+      "category": "archived-note"
+    },
+    {
+      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_kernel_allowlist.py",
+      "status": "non-runtime-exception",
+      "category": "archived-note"
+    },
+    {
+      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_rollout_note.py",
+      "status": "non-runtime-exception",
+      "category": "archived-note"
+    },
+    {
+      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_verification_summary.py",
+      "status": "non-runtime-exception",
+      "category": "archived-note"
+    },
+    {
+      "path": "plugin-templates/python/plugin.py",
+      "status": "non-runtime-exception",
+      "category": "language-template"
+    },
+    {
+      "path": "scripts/serve-app.sh",
+      "status": "compatibility-launcher",
+      "category": "capture",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/serve-app.rs"
+    },
+    {
+      "path": "scripts/assemble-connector-production-evidence.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/assemble-connector-production-evidence.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/build-wasm-optimized.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/build-wasm-optimized.rs"
+    },
+    {
+      "path": "scripts/capture-dogfood-browser-matrix.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/capture-dogfood-browser-matrix.rs"
+    },
+    {
+      "path": "scripts/capture-dogfood-p2p-networking.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/capture-dogfood-p2p-networking.rs"
+    },
+    {
+      "path": "scripts/capture-dogfood-vm-app-matrix.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/capture-dogfood-vm-app-matrix.rs"
+    },
+    {
+      "path": "scripts/check-cairn-sync-archive-hygiene.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-cairn-sync-archive-hygiene.rs"
+    },
+    {
+      "path": "scripts/check-connector-readiness-matrix.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-connector-readiness-matrix.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-connector-readiness-summary.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-connector-readiness-summary.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-connector-readiness.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-connector-readiness.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-connector-support-artifacts.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-connector-support-artifacts.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-dogfood-browser-matrix.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-browser-matrix.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-browser-visual-editor.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-browser-visual-editor.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-cache-regression.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-cache-regression.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-file-format-matrix.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-file-format-matrix.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-native-cli-subcommands.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-native-cli-subcommands.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-native-rpc.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-native-rpc.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-optional-expensive.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-optional-expensive.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-p2p-networking-boundary.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-p2p-networking-boundary.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-p2p-networking-harness.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-p2p-networking-harness.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-public-production-boundary.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-public-production-boundary.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-readiness-profile.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness-profile",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-readiness-profile.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-supported-surface.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness-profile",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-supported-surface.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-ui-accessibility-keyboard.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-ui-accessibility-keyboard.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-ui-journey-matrix.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-ui-journey-matrix.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-ui-negative-fail-closed.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-ui-negative-fail-closed.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-ui-parity-smoke.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-ui-parity-smoke.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-ui-persistence-migration.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-ui-persistence-migration.rs"
+    },
+    {
+      "path": "scripts/check-dogfood-vm-app-matrix.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-vm-app-matrix.rs"
+    },
+    {
+      "path": "scripts/check-duckdb-runtime-split.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-duckdb-runtime-split.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-generated-artifacts.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-generated-artifacts.rs"
+    },
+    {
+      "path": "scripts/check-http-webhook-live-smoke.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-http-webhook-live-smoke.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-http-webhook-live-integration-harness.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-test-harness/tests/httpwebhooklive.rs",
+      "category": "connector-readiness",
+      "notes": "Shell wrapper selects default-off or ignored live nextest rails; Rust owns receipt validation and live command assertions."
+    },
+    {
+      "path": "scripts/check-http-webhook-production-promotion-evidence.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-http-webhook-production-promotion-evidence.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-openspec-lifecycle.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-openspec-lifecycle.rs"
+    },
+    {
+      "path": "scripts/check-output-path-authority.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-output-path-authority.rs"
+    },
+    {
+      "path": "scripts/check-postgres-incremental-strategy.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-postgres-incremental-strategy.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-postgres-live-smoke.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-postgres-live-smoke.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-postgres-tpch-live.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-postgres-tpch-live.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-postgres-live-integration-harness.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-test-harness/tests/postgreslive.rs",
+      "category": "connector-readiness",
+      "notes": "Shell wrapper selects default-off or ignored live nextest rails; Rust owns receipt validation and live command assertions."
+    },
+    {
+      "path": "scripts/check-postgres-nix-container-live-smoke.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-postgres-nix-container-live-smoke.rs",
+      "category": "connector-readiness",
+      "notes": "Default-off Nix Docker Postgres rail; Rust owns image assembly, local TLS service orchestration, redacted receipts, and non-promotion gates."
+    },
+    {
+      "path": "scripts/check-postgres-production-promotion-evidence.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-postgres-production-promotion-evidence.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-postgres-rust-adapter-smoke.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-postgres-rust-adapter-smoke.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-production-connector-catalog-fixture.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-production-connector-catalog-fixture.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-s3-live-smoke.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-s3-live-smoke.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-s3-nyc-tlc-live.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-s3-nyc-tlc-live.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-s3-live-integration-harness.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-test-harness/tests/s3live.rs",
+      "category": "connector-readiness",
+      "notes": "Shell wrapper selects default-off or ignored live nextest rails; Rust owns receipt validation and live command assertions."
+    },
+    {
+      "path": "scripts/check-s3-production-evidence-capture.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-s3-production-evidence-capture.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-s3-production-promotion-evidence.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-s3-production-promotion-evidence.rs",
+      "category": "connector-readiness"
+    },
+    {
+      "path": "scripts/check-supported-wasm.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-supported-wasm.rs"
+    },
+    {
+      "path": "scripts/check-synthetic-data-generator.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-synthetic-data-generator.rs"
+    },
+    {
+      "path": "scripts/check-synthetic-data-owner-boundary.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-synthetic-data-owner-boundary.rs"
+    },
+    {
+      "path": "scripts/check-synthetic-readiness-evidence.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-synthetic-readiness-evidence.rs"
+    },
+    {
+      "path": "scripts/check-test-harness-failure-bundles.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-test-harness-failure-bundles.rs"
+    },
+    {
+      "path": "scripts/check-ui-visual-region-regression.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-ui-visual-region-regression.rs"
+    },
+    {
+      "path": "scripts/check-wasm-shell-harness.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-wasm-shell-harness.rs"
+    },
+    {
+      "path": "scripts/check_component_purity.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-component-purity.rs"
+    },
+    {
+      "path": "scripts/check_css_assets.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-css-assets.rs"
+    },
+    {
+      "path": "scripts/check_wasm_time.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-wasm-time.rs"
+    },
+    {
+      "path": "scripts/dogfood-release-readiness.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "rust_implementation": "seaglass-script-tools/src/bin/dogfood-release-readiness.rs"
+    },
+    {
+      "path": "scripts/generate_constants.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/generate-constants.rs"
+    },
+    {
+      "path": "scripts/replace_inline_styles.py",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/replace-inline-styles.rs"
+    },
+    {
+      "path": "scripts/run_bombadil.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/run-bombadil.rs"
+    },
+    {
+      "path": "scripts/test-openspec-lifecycle.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "rust_implementation": "seaglass-script-tools/src/bin/test-openspec-lifecycle.rs"
+    },
+    {
+      "path": "scripts/octet-check.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/octet-check.rs"
+    },
+    {
+      "path": "scripts/update_visual_baselines.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/update-visual-baselines.rs"
+    },
+    {
+      "path": "scripts/visual_regression.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/visual-regression.rs"
+    }
+  ]
+}

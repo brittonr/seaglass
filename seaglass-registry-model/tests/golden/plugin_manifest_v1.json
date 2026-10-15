@@ -1,0 +1,86 @@
+{
+  "abi_version": "seaglass.plugin-abi.v1",
+  "provider": {
+    "name": "builtin",
+    "version": "1.0.0",
+    "display_name": "Built-ins",
+    "description": "Static built-in transformations",
+    "adapter": "static_native",
+    "capabilities": [
+      "pure_transform_plan"
+    ]
+  },
+  "operations": [
+    {
+      "name": "rename_column",
+      "display_name": "Rename column",
+      "description": "Rename one column",
+      "parameter_schema": {
+        "fields": [
+          {
+            "name": "from",
+            "value_type": {
+              "type": "column"
+            },
+            "required": true,
+            "description": "Source column",
+            "default_value": null
+          },
+          {
+            "name": "to",
+            "value_type": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "Destination column",
+            "default_value": {
+              "type": "string",
+              "value": "renamed"
+            }
+          }
+        ],
+        "allow_extra": false
+      },
+      "input_schema": {
+        "type": "any"
+      },
+      "output_schema": {
+        "type": "same_as_input"
+      },
+      "capabilities": [
+        "pure_transform_plan"
+      ],
+      "deterministic": true
+    }
+  ],
+  "source_endpoints": [
+    {
+      "name": "local_parquet",
+      "mode": "source",
+      "display_name": "Local Parquet",
+      "description": "Read a host-approved Parquet artifact",
+      "parameter_schema": {
+        "fields": [
+          {
+            "name": "artifact_ref",
+            "value_type": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "Host-approved artifact reference",
+            "default_value": null
+          }
+        ],
+        "allow_extra": false
+      },
+      "table_schema": {
+        "type": "host_ref",
+        "value": "input"
+      },
+      "capabilities": [
+        "source_read"
+      ]
+    }
+  ],
+  "sink_endpoints": []
+}

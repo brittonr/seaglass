@@ -1,0 +1,62 @@
+{
+  "version": "0.1.0",
+  "metadata": {
+    "created_at": "2026-04-25T00:00:00Z",
+    "description": "Basic uppercase runtime fixture pipeline",
+    "author": "runtime matrix fixture",
+    "tags": []
+  },
+  "io": {
+    "input_files": [],
+    "output_file": null,
+    "input_format": "csv",
+    "output_format": "csv",
+    "delimiter": ",",
+    "excel_sheet_name": null,
+    "has_header": true
+  },
+  "execution": {
+    "parallel": false,
+    "batch_size_rows": 0,
+    "log_level": "",
+    "materialized_results_enabled": false,
+    "memory_limit_mb": 0,
+    "timeout_secs": 0,
+    "validate_input": false,
+    "validate_output": false,
+    "enable_type_inference": false
+  },
+  "validation": {
+    "enabled": false,
+    "stop_on_error": false,
+    "max_errors_count": 0,
+    "max_warnings_count": 0,
+    "validate_types": false,
+    "validate_ranges": false,
+    "validate_formats": false,
+    "validate_business_rules": false,
+    "validate_references": false
+  },
+  "pipeline": [
+    {
+      "id": "uppercase_name",
+      "name": "Uppercase name",
+      "input_source": "Original",
+      "position": null,
+      "validations": [],
+      "transformations": [
+        {
+          "type": "UpperCase",
+          "column": "name",
+          "description": "Convert name to uppercase",
+          "enabled": true,
+          "params": null,
+          "where_clause": null,
+          "validate": null,
+          "output_mode": "replace",
+          "order": 0
+        }
+      ]
+    }
+  ]
+}

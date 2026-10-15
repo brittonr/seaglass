@@ -1,0 +1,14 @@
+{
+  "output": {
+    "columns": ["name"],
+    "rows": [["ALICE"], ["BOB"]]
+  },
+  "validation": {
+    "warnings": 0,
+    "failures": 0
+  },
+  "plan": {
+    "supported": true,
+    "downgrade_reason": null
+  }
+}

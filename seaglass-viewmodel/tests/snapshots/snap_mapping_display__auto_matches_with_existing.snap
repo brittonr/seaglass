@@ -1,0 +1,10 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: matches
+---
+[
+    (
+        "id",
+        "ID",
+    ),
+]

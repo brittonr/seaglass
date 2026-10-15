@@ -1,0 +1,7 @@
+---
+source: seaglass-viewmodel/tests/snap_transformation_params_logic.rs
+expression: result
+---
+{
+    "value": "some_value",
+}

@@ -1,0 +1,13 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-local-file"
+version = "0.1.0"
+edition = "2021"
+description = "Local-file connector policy and filesystem adapter for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }

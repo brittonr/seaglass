@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_export_logic.rs
+expression: result
+---
+"customer_orders_v2_export.xml"

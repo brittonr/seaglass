@@ -1,0 +1,41 @@
+{
+  "session": {
+    "session_id": "session-1",
+    "revision": "rev-1",
+    "command_watermark": "cmd-1",
+    "dirty": false,
+    "summary": "ready",
+    "omitted": { "artifacts": 0, "audit_events": 0, "bytes": 0, "graph_nodes": 0 }
+  },
+  "project": { "id": "project-1", "name": "Demo", "revision": "rev-1" },
+  "selected_node_id": "node-a",
+  "selected_node": {
+    "node": { "id": "node-a", "name": "Input", "kind": "source", "transformation_count": 0, "validation_count": 0 },
+    "input_artifacts": [],
+    "output_artifacts": ["artifact-a"],
+    "upstream_node_ids": [],
+    "downstream_node_ids": [],
+    "latest_execution_state": "Succeeded"
+  },
+  "graph": {
+    "edge_count": 0,
+    "node_count": 1,
+    "nodes": [{ "id": "node-a", "name": "Input", "kind": "source", "transformation_count": 0, "validation_count": 0 }]
+  },
+  "pipeline": { "dirty_node_count": 0, "has_input_data": true, "node_count": 1, "summary": "one node" },
+  "latest_validation": { "status": "Passed", "error_count": 0, "warning_count": 0, "summary": "ok" },
+  "latest_run": {
+    "artifact_count": 1,
+    "artifacts": [{ "handle": "artifact-a", "kind": "dataframe", "summary": "rows", "node_id": "node-a", "mime_type": "application/json", "row_count": 1, "byte_count": 2 }],
+    "progress": { "completed_nodes": 1, "current_node_id": "node-a", "total_nodes": 1 },
+    "run_id": "run-1",
+    "scope": { "scope": "full_pipeline" },
+    "status": "Succeeded",
+    "summary": "done"
+  },
+  "available_actions": [{ "description": "observe", "kind": "Observe", "permission": "Read" }],
+  "denied_actions": [{ "kind": "RunPipeline", "permission": "Edit", "reason": "read-only", "trust_profile": "ReadOnly" }],
+  "policy": { "allowed_actions": [], "trust_mode": "Prompt", "trust_profile": "ReadOnly" },
+  "audit": { "has_more": false, "recent_events": [{ "kind": { "type": "observe" }, "message": "observed" }] },
+  "event_cursor": { "next_sequence": 2, "has_more": false }
+}

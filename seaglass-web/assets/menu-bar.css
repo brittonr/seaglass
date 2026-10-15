@@ -1,0 +1,108 @@
+/* Menu Bar Styles - Proper CSS classes instead of inline styles */
+
+/* Menu bar container - already defined in main.css */
+.menu-bar-container {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    padding: 0 var(--space-sm);
+    background: var(--color-bg-primary);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    flex-shrink: 0;
+    z-index: 1000;
+}
+
+/* Menu buttons — USGC bordered rectangle style */
+.menu-button {
+    padding: 2px var(--space-md);
+    margin-right: var(--space-sm);
+    background: var(--color-bg-primary);
+    border: var(--border-width) solid var(--color-border-primary);
+    color: var(--color-text-primary);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: inherit;
+    text-transform: uppercase;
+    letter-spacing: var(--letter-spacing-wide);
+    transition: background var(--transition-fast);
+}
+
+.menu-button:last-child {
+    margin-right: 0;
+}
+
+/* Push command palette button to the right */
+.menu-button.command-palette-btn {
+    margin-left: auto;
+}
+
+.menu-button:hover {
+    background: var(--color-bg-secondary);
+}
+
+.menu-button.active {
+    font-weight: 600;
+    background: var(--color-bg-secondary);
+}
+
+.menu-button:focus {
+    outline: 2px solid var(--color-accent-primary);
+    outline-offset: -2px;
+}
+
+/* Dark theme adjustments */
+@media (prefers-color-scheme: dark) {
+    .menu-button:hover {
+        background-color: var(--color-bg-hover);
+    }
+    
+    .menu-button.active {
+        background-color: var(--color-bg-elevated);
+    }
+}
+
+/* Menu submenu styles */
+.menu-submenu {
+    position: relative;
+}
+
+.menu-item-submenu {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.menu-submenu-arrow {
+    margin-left: auto;
+    padding-left: var(--space-md);
+    font-size: var(--font-size-xs);
+}
+
+.menu-submenu-content {
+    display: none;
+    position: absolute;
+    left: 100%;
+    top: 0;
+    background: var(--color-bg-primary);
+    border: var(--border-width) solid var(--color-border-primary);
+    min-width: 180px;
+    z-index: 1001;
+}
+
+.menu-submenu:hover .menu-submenu-content {
+    display: block;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .menu-bar-container {
+        padding: 0 var(--space-xs);
+    }
+    
+    .menu-button {
+        padding: var(--space-xs);
+        margin-right: var(--space-xs);
+        font-size: var(--font-size-xs);
+    }
+}

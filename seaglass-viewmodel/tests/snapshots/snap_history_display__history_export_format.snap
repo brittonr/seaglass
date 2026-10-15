@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_history_display.rs
+expression: export
+---
+"Command History Export\n=====================\n\n1: 10:30:00 - Loaded customers.csv (FileLoaded)\n   Affected Node: node_1\n\n2: 10:30:00 - Added Trim transformation (TransformationAdded)\n   Affected Node: node_1\n\n3: 10:30:00 - Connected Input → Transform (ConnectionCreated)\n\n4: 10:30:00 - Removed duplicate node (NodeRemoved)\n   Affected Node: node_3\n\n"

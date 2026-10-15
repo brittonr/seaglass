@@ -1,0 +1,167 @@
+{
+  "schema": "seaglass.benchmark-fixture-manifest.v2",
+  "source": "hf-sources-curated-20260903",
+  "converter": "polars==1.32.0",
+  "files": [
+    {
+      "path": "pii-finance/English_train-00000-of-00001.parquet",
+      "role": "pii-finance-parquet",
+      "bytes": 24403359,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "a54c847c86072076272ef2a50c4f3de097d9bc39434034e673cc08f53d911538"
+    },
+    {
+      "path": "pii-finance/English_test-00000-of-00001.parquet",
+      "role": "pii-finance-parquet",
+      "bytes": 2720729,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "e5afde566c1bcadb5e69b5f7a0b56a7e917fbb49bce0ab3df5cae5f995cd2639"
+    },
+    {
+      "path": "sql-eval/customers.csv",
+      "role": "sql-eval-table",
+      "bytes": 45687,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "d865ceaffc1dad69ffb51d7f91b4fac129ecd88ad5cdf7b0ba4e524b7d433585"
+    },
+    {
+      "path": "sql-eval/orders.csv",
+      "role": "sql-eval-table",
+      "bytes": 775979,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "6bdb69146687e0970ced93ada3fd6ec9e6cba22f5870ba90aa4ea76a5fcf8ee0"
+    },
+    {
+      "path": "sql-eval/questions.jsonl",
+      "role": "sql-eval-questions",
+      "bytes": 28058,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "73ec7662fba549540d0fbca7b99d5cb7c68fc772371ee901a5a5041aa92fc68a"
+    },
+    {
+      "path": "sql-eval/upstream-manifest.json",
+      "role": "sql-eval-manifest",
+      "bytes": 5888,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "9b4014634d4fabb8d6120065398a3be2ba4b1c79f83a1d9e01b69e1466941d99"
+    },
+    {
+      "path": "sql-eval/schema.misata.yaml",
+      "role": "sql-eval-schema",
+      "bytes": 1943,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "050f617fd8d3275a0cb9dcae1ecf20f0eb4f0856beda9cadc3498a169572657f"
+    },
+    {
+      "path": "bank-us/companies.csv",
+      "role": "bank-us-table",
+      "bytes": 428,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "1043486c90df0005cf52795b7d703a1079df5de0ec3e2dc133a81bf63ecf0478"
+    },
+    {
+      "path": "bank-us/bank_accounts.csv",
+      "role": "bank-us-table",
+      "bytes": 453,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ff37373910c677642d4e427b0ef6585d5adb6b31ad01186d95952bfb7877d1e4"
+    },
+    {
+      "path": "bank-us/bank_statements.csv",
+      "role": "bank-us-table",
+      "bytes": 3738,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "3e3509f8d9bad27ec3340db496566f5a6eb0a7f71a530a63f6f077cc2853215c"
+    },
+    {
+      "path": "bank-us/bank_transactions.csv",
+      "role": "bank-us-table",
+      "bytes": 718353,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "c45909701cb270eaac015bc28abaf25012d398dc51740fa59fb2c0988e9e1370"
+    },
+    {
+      "path": "bank-us/bank_reconciliations.csv",
+      "role": "bank-us-table",
+      "bytes": 92,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "5a4924b110ba8554d063f582dae2ab11ecb6d826bfdebc3d315a54c0a9603fc4"
+    },
+    {
+      "path": "symptom-diagnosis/train.jsonl",
+      "role": "symptom-jsonl",
+      "bytes": 170994,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "b08b194ac07e13e1843d4a93e3a34ab7b1fa9744a392cf31ed41a66601d574fa"
+    },
+    {
+      "path": "symptom-diagnosis/test.jsonl",
+      "role": "symptom-jsonl",
+      "bytes": 42506,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "e14869e3947170d01f7bc177d6e202fa12d8d62d013d0eef57325e45da943613"
+    },
+    {
+      "path": "store-sales/train.csv",
+      "role": "store-sales-table",
+      "bytes": 121800373,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "cc9a3ce92af5c45c275cb1700c14b8e2173e8d710ff3fa56314f5fb8517859ff"
+    },
+    {
+      "path": "store-sales/oil.csv",
+      "role": "store-sales-table",
+      "bytes": 20580,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ffeb97020ff59dc928b6d459a6cd2cb18f78f1fc5bb689388337b93c7097b61e"
+    },
+    {
+      "path": "store-sales/stores.csv",
+      "role": "store-sales-table",
+      "bytes": 1387,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "cbb038570d0cfc3890f2a2224357dff58c1f911a3cf8d9fc26fa2391fe9449ed"
+    },
+    {
+      "path": "store-sales/holidays_events.csv",
+      "role": "store-sales-table",
+      "bytes": 22309,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "84c174c325cae56276fd8bb3f1529da666f37b580db0525e53a50209b27e1678"
+    },
+    {
+      "path": "store-sales/transactions.csv",
+      "role": "store-sales-table",
+      "bytes": 1552637,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "8b960f49f47ec0455c27ebb6ec1156ceee6ab9f1434c85e2285367475cd7bd4d"
+    },
+    {
+      "path": "store-sales/test.csv",
+      "role": "store-sales-table",
+      "bytes": 1022269,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "0eec1cb3a444d0f2ae37936ee6668d33de1f2183b482eb1a7a639ca157531bbb"
+    }
+  ]
+}

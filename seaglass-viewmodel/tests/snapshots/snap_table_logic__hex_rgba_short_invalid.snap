@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_table_logic.rs
+expression: result
+---
+"rgba(255, 87, 51, 0.5)"

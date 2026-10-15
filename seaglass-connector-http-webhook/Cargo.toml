@@ -1,0 +1,18 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-http-webhook"
+version = "0.1.0"
+edition = "2021"
+description = "HTTP webhook connector policy and client adapter seam for Seaglass"
+
+[lints]
+workspace = true
+
+[features]
+default = ["http-webhook-adapter"]
+http-webhook-adapter = []
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+serde_json = { workspace = true }

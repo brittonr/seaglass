@@ -1,0 +1,7 @@
+{
+  "kind": "Observed",
+  "message": "observed session",
+  "affected_entities": [{ "entity_type": "node", "entity_id": "node-a", "change": "read" }],
+  "sequence": 1,
+  "revision": "rev-1"
+}

@@ -1,0 +1,69 @@
+[package]
+license.workspace = true
+name = "seaglass-data-io"
+version = "0.1.0"
+edition = "2021"
+description = "Data file I/O operations for Seaglass"
+authors = ["brittonr <b@robitzs.ch>"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# Core data processing
+polars = { workspace = true, features = ["fmt_no_tty", "serde", "lazy", "strings", "dtype-datetime", "dtype-date", "temporal"] }
+polars-io = { workspace = true, features = ["csv", "json", "parquet"] }
+polars-lazy = { workspace = true, features = ["strings"] }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Utilities
+glob = { workspace = true }
+web-time = { workspace = true }
+tracing = { workspace = true }
+regex = { workspace = true }
+
+# File formats
+calamine = { workspace = true }
+quick-xml = "0.37"
+rust_xlsxwriter = { version = "=0.98.2", features = ["polars", "wasm"] }
+
+[dev-dependencies]
+tempfile = "3"
+proptest = "1"
+serde_json = { workspace = true }
+hegeltest = "0.3.4"
+
+[[test]]
+name = "csv-roundtrip"
+path = "tests/cases/roundtrip.rs"
+
+[[test]]
+name = "data-io-split"
+path = "tests/cases/split.rs"
+
+[[test]]
+name = "file-io"
+path = "tests/io/ops.rs"
+
+[[test]]
+name = "file-validation"
+path = "tests/validation/core.rs"
+
+[[test]]
+name = "path-utils"
+path = "tests/security/ops.rs"
+
+[[test]]
+name = "prop-file-formats"
+path = "tests/prop/formats.rs"
+
+[[test]]
+name = "prop-path-utils"
+path = "tests/prop/security.rs"

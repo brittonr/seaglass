@@ -1,0 +1,26 @@
+---
+source: seaglass-viewmodel/tests/snap_table_logic.rs
+expression: sorted
+---
+[
+    (
+        3,
+        (
+            [
+                "Dynamically highlighted",
+            ],
+            Some(
+                "#ff0000",
+            ),
+        ),
+    ),
+    (
+        7,
+        (
+            [
+                "Dynamically highlighted",
+            ],
+            None,
+        ),
+    ),
+]

@@ -1,0 +1,19 @@
+[package]
+license.workspace = true
+name = "seaglass-plugin-sdk"
+version = "0.1.0"
+edition = "2021"
+description = "Author-facing plugin SDK helpers derived from Seaglass registry ABI models"
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3 = "1"
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[test]]
+name = "plugin_conformance_cli"
+path = "tests/pluginconformancecli.rs"

@@ -1,0 +1,35 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-component-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Cross-component compatibility tests for Seaglass connector owners"
+
+[lints]
+workspace = true
+
+[features]
+default = [
+    "duckdb-adapter",
+    "extism-wasm-adapter",
+    "http-webhook-adapter",
+    "local-file-adapter",
+]
+duckdb-adapter = []
+extism-wasm-adapter = []
+http-webhook-adapter = []
+local-file-adapter = []
+
+[dependencies]
+seaglass-transform-registry = { path = "../../seaglass-transform-registry" }
+seaglass-connector-local-file = { path = "../../seaglass-connector-local-file" }
+seaglass-connector-duckdb = { path = "../../seaglass-connector-duckdb" }
+seaglass-connector-s3 = { path = "../../seaglass-connector-s3" }
+seaglass-connector-postgres = { path = "../../seaglass-connector-postgres" }
+seaglass-connector-http-webhook = { path = "../../seaglass-connector-http-webhook" }
+seaglass-provider-extism = { path = "../../seaglass-provider-extism" }
+seaglass-registry-model = { path = "../../seaglass-registry-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+duckdb = { version = "1.10502.0", features = ["bundled"] }

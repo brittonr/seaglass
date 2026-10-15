@@ -1,0 +1,117 @@
+version 1 .
+
+ValidationRuleExport = <validation-rule-export
+  @metadata ExportMetadata
+  @rules [AdvancedValidationRule ...]
+  @collections {string: [string ...] ...:...}
+  @dependencies {string: [string ...] ...:...}
+> .
+
+ExportMetadata = <export-metadata
+  @version @"Current export version" "1.0.0"
+  @createdAt string
+  @seaglassVersion string
+  @description OptionalString
+  @tags [string ...]
+  @source OptionalString
+  @author OptionalString
+  @ruleCount int
+  @ruleTypes {string: int ...:...}
+  @checksum OptionalString
+> .
+
+AdvancedValidationRule = <validation-rule
+  @id string
+  @name string
+  @description string
+  @ruleType RuleCategory
+  @severity Severity
+  @enabled bool
+  @createdAt string
+  @updatedAt string
+  @author OptionalString
+  @tags [string ...]
+  @customExpression OptionalValidationExpression
+  @dataQualityRule OptionalDataQualityRule
+  @crossPipelineRule OptionalCrossPipelineRule
+  @appliesToNodes [string ...]
+  @appliesToColumns [string ...]
+  @executionContext ExecutionContext
+> .
+
+RuleCategory =
+/ @custom =Custom
+/ @dataQuality =DataQuality
+/ @crossPipeline =CrossPipeline
+/ @schema =Schema
+/ @businessLogic =BusinessLogic
+.
+
+Severity = @critical =Critical / @error =Error / @warning =Warning / @info =Info .
+ExecutionContext =
+/ @preExecution =PreExecution
+/ @postNode =PostNode
+/ @postExecution =PostExecution
+/ @onDataChange =OnDataChange
+.
+
+ValidationExpression =
+/ <column @name string>
+/ <literal @value ValidationValue>
+/ <function @name string @args [ValidationExpression ...]>
+/ <binaryOp @left ValidationExpression @operator string @right ValidationExpression>
+/ <unaryOp @operator string @operand ValidationExpression>
+/ <conditional @condition ValidationExpression @ifTrue ValidationExpression @ifFalse ValidationExpression>
+.
+
+ValidationValue =
+/ <string @value string>
+/ <integer @value int>
+/ <float @value double>
+/ <boolean @value bool>
+/ @null <null>
+.
+
+DataQualityRule = <data-quality-rule
+  @column string
+  @minCompleteness OptionalDouble
+  @maxNullRate OptionalDouble
+  @minUniqueRate OptionalDouble
+  @maxOutlierRate OptionalDouble
+  @valueRange OptionalDoubleRange
+  @allowedValues OptionalStringList
+  @pattern OptionalString
+  @statisticalBounds OptionalStatisticalBounds
+> .
+
+StatisticalBounds = <statistical-bounds
+  @zScoreThreshold OptionalDouble
+  @iqrMultiplier OptionalDouble
+  @percentileBounds OptionalDoubleRange
+> .
+
+CrossPipelineRule = <cross-pipeline-rule
+  @sourcePipeline string
+  @sourceColumn string
+  @targetPipeline string
+  @targetColumn string
+  @validationType CrossPipelineValidationType
+  @tolerance OptionalDouble
+> .
+
+CrossPipelineValidationType =
+/ @exactMatch =ExactMatch
+/ @fuzzyMatch =FuzzyMatch
+/ @rangeCheck =RangeCheck
+/ @rowCount =RowCount
+/ @aggregation =Aggregation
+.
+
+OptionalString = @absent #f / @present string .
+OptionalDouble = @absent #f / @present double .
+OptionalDoubleRange = @absent #f / @present [double double] .
+OptionalStringList = @absent #f / @present [string ...] .
+OptionalValidationExpression = @absent #f / @present ValidationExpression .
+OptionalDataQualityRule = @absent #f / @present DataQualityRule .
+OptionalCrossPipelineRule = @absent #f / @present CrossPipelineRule .
+OptionalStatisticalBounds = @absent #f / @present StatisticalBounds .

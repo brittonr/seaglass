@@ -1,0 +1,16 @@
+[package]
+name = "seaglass-constants"
+version = "0.1.0"
+edition = "2021"
+description = "Pure constants for the Seaglass data transformation pipeline"
+license.workspace = true
+
+[dependencies]
+# Zero dependencies — pure constant values only
+
+[lints]
+workspace = true
+
+[[test]]
+name = "constants-public-contract"
+path = "tests/constants/public/contract.rs"

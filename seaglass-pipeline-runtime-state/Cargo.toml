@@ -1,0 +1,9 @@
+[package]
+license.workspace = true
+name = "seaglass-pipeline-runtime-state"
+version = "0.1.0"
+edition = "2021"
+description = "Backend-neutral pipeline runtime state contracts for Seaglass"
+
+[lints]
+workspace = true

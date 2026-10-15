@@ -1,0 +1,496 @@
+{
+  "schema": "seaglass.benchmark-fixture-manifest.v2",
+  "source": "hf-datasets-kunishou-tpch-tables-scale-1",
+  "revision": "9c4692152388c198138a865af044a1b3e86e07db",
+  "converter": "polars==1.32.0",
+  "files": [
+    {
+      "path": "upstream/customer.parquet",
+      "role": "upstream-table",
+      "bytes": 8365850,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "421286e14bf08e47a02ab8953173d4ce479ffe9a364a94cfa85702887de4557c"
+    },
+    {
+      "path": "tables/customer.parquet",
+      "role": "table",
+      "bytes": 12499559,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "3028c78d61dd04334ed0861255a6e9aea70b30030ab5a4ed84d216a29d36f611",
+      "converted_from": "upstream/customer.parquet"
+    },
+    {
+      "path": "upstream/lineitem.parquet",
+      "role": "upstream-table",
+      "bytes": 182755280,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "01e719ae7ac1294d22fa006f0307c992faa876f3919c4a95595678a2b22c3f91"
+    },
+    {
+      "path": "tables/lineitem.parquet",
+      "role": "table",
+      "bytes": 231857727,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "7c7329d28afae26ab4a4c11d456a8933e89330eb2b17753e21ab6c12e7393d31",
+      "converted_from": "upstream/lineitem.parquet"
+    },
+    {
+      "path": "upstream/nation.parquet",
+      "role": "upstream-table",
+      "bytes": 3478,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "da7245caad5d7a657502556184920d5cc673c4fbeeff043b42976b78304fb55c"
+    },
+    {
+      "path": "tables/nation.parquet",
+      "role": "table",
+      "bytes": 3877,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "e4e27aae991f99e304d7d2ab037c08e13ccbb09748d152ad31dfb0384da11631",
+      "converted_from": "upstream/nation.parquet"
+    },
+    {
+      "path": "upstream/orders.parquet",
+      "role": "upstream-table",
+      "bytes": 40034698,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "8d8247f1b363f3b36278ae9e5e7196e5de0adc51f219dee0e43351c6d71b4bdc"
+    },
+    {
+      "path": "tables/orders.parquet",
+      "role": "table",
+      "bytes": 55399453,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ff945f6b8a9556e4ec4528e20ce2507d9af70aacd95449e0345c9d86b60c9260",
+      "converted_from": "upstream/orders.parquet"
+    },
+    {
+      "path": "upstream/part.parquet",
+      "role": "upstream-table",
+      "bytes": 4249308,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "7f7c490c1ff29e17bf92cf58ae051a51b2784dd0bc0143e55bacedfcf0e52bb1"
+    },
+    {
+      "path": "tables/part.parquet",
+      "role": "table",
+      "bytes": 6171541,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "86d49e13bbb88a93965bd0d6478dbc02fb5c838fe4a93aaab6a6865b44f81ac5",
+      "converted_from": "upstream/part.parquet"
+    },
+    {
+      "path": "upstream/partsupp.parquet",
+      "role": "upstream-table",
+      "bytes": 30964392,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "33cf9d1b1dbb42555d357a7026cb783e6a1f5bcb59a23f83008129ca5a8a6a5a"
+    },
+    {
+      "path": "tables/partsupp.parquet",
+      "role": "table",
+      "bytes": 43316219,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "acf8b55087e8dc1407993885a08dc1f85c9381e4db2bfb7f931cc2623c34185d",
+      "converted_from": "upstream/partsupp.parquet"
+    },
+    {
+      "path": "upstream/region.parquet",
+      "role": "upstream-table",
+      "bytes": 2235,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "516f856326118443a24b9fd0d72aa8172c7b4d3f6824dd2214b743dd121379fb"
+    },
+    {
+      "path": "tables/region.parquet",
+      "role": "table",
+      "bytes": 2273,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "b0c6f197e49d2ab0f2ca94ac52177916bcf52bbc8d00e22e3e9052f595aa2d71",
+      "converted_from": "upstream/region.parquet"
+    },
+    {
+      "path": "upstream/supplier.parquet",
+      "role": "upstream-table",
+      "bytes": 568149,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "1c506e4f3197f500ae9c6bdf7e974da47cf3b950723804326e70b5043cc087c5"
+    },
+    {
+      "path": "tables/supplier.parquet",
+      "role": "table",
+      "bytes": 802470,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "781f3f81fb3ceda770e722e23063dab6b7a407bbeb96f18db6d0bb55ec3706b5",
+      "converted_from": "upstream/supplier.parquet"
+    },
+    {
+      "path": "queries/1.sql",
+      "role": "query",
+      "bytes": 638,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "05330e698c75205f17e62807b135a2625738d565ca7f9cc25e9c3845a637f0f6"
+    },
+    {
+      "path": "answers/q1.out",
+      "role": "answer",
+      "bytes": 669,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "95bab9712e294caef2059e5bdd4739d3629cc22fabfdccb4e2a9de574d926723"
+    },
+    {
+      "path": "queries/2.sql",
+      "role": "query",
+      "bytes": 765,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "7ff447b91140e42c8094fb56ec2928f0444f85f593ea71c6ba1374bf99e83049"
+    },
+    {
+      "path": "answers/q2.out",
+      "role": "answer",
+      "bytes": 26873,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "a8600ad126328f569a3ec01f8a5773efb2acdec6607f0af624a4bbd19236046d"
+    },
+    {
+      "path": "queries/3.sql",
+      "role": "query",
+      "bytes": 489,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "5394aeb3c96c82bfc757a591e87b7fed8d5d2c6a5e1dea20d466d01cf822bb71"
+    },
+    {
+      "path": "answers/q3.out",
+      "role": "answer",
+      "bytes": 742,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "f177e80b2f20b5cbb9fc793ba2d9a598c187f36e54465bfe6ce57d953f16466e"
+    },
+    {
+      "path": "queries/4.sql",
+      "role": "query",
+      "bytes": 446,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "42a2c58c7790f9d57aaa142e6bcb20740ed5ff4bf463cf605d174a9d06709604"
+    },
+    {
+      "path": "answers/q4.out",
+      "role": "answer",
+      "bytes": 234,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "002d4d33fd9e8f13e5a81d197ccc5c8733841264c807ca66cd837fd39915fb76"
+    },
+    {
+      "path": "queries/5.sql",
+      "role": "query",
+      "bytes": 574,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "2ba04288e20e4c8d7fe76bcb21a1c23033e432653bed09e63d7635878ebd1309"
+    },
+    {
+      "path": "answers/q5.out",
+      "role": "answer",
+      "bytes": 258,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "496725476d3fd9ff5b45e92e9a8134b34f1a0b830b9f646607a4986aef30f868"
+    },
+    {
+      "path": "queries/6.sql",
+      "role": "query",
+      "bytes": 347,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "6462f596ee948d70bb3591d7ba1dc00ff95511f25cae8bbae5f4242b417c5de9"
+    },
+    {
+      "path": "answers/q6.out",
+      "role": "answer",
+      "bytes": 55,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "dc30e0ff44b75ec4b92e883529914f6653dc6ca1070e95e0bc6f56f818671d5a"
+    },
+    {
+      "path": "queries/7.sql",
+      "role": "query",
+      "bytes": 880,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "3e0a76330c313a0d047ad26d95a442fdc21179280f20a66ec94cd799e1d32e53"
+    },
+    {
+      "path": "answers/q7.out",
+      "role": "answer",
+      "bytes": 455,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "a12e76ae25882d23bae5e49c88f19de2f789291971e1a38a097604f510491ece"
+    },
+    {
+      "path": "queries/8.sql",
+      "role": "query",
+      "bytes": 856,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "53117c18ac5692b91ff55474f2c17a57b98bdd69795a95c95db920dbca39558d"
+    },
+    {
+      "path": "answers/q8.out",
+      "role": "answer",
+      "bytes": 115,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "56a325a7012ff1238c8d68251e8a9a823043385bfd850f7e905abc0ce7c4e100"
+    },
+    {
+      "path": "queries/9.sql",
+      "role": "query",
+      "bytes": 702,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "9a535558731716bba1eb98c0a21858144e6781c2a8fe782b2805519c3fb2be66"
+    },
+    {
+      "path": "answers/q9.out",
+      "role": "answer",
+      "bytes": 10414,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "7aed07bb7e8677a5c776cd30d504d2fca8e21d80cbd33730d59afcd271472b9e"
+    },
+    {
+      "path": "queries/10.sql",
+      "role": "query",
+      "bytes": 608,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "6044d1652e6e46ac7a2841b3824f89da1caa853d33580a392ff52aef8851deb2"
+    },
+    {
+      "path": "answers/q10.out",
+      "role": "answer",
+      "bytes": 5622,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "a6e1b0a53d7c9a9535f75a9943f32cbb194b6a5398ce124fcd89fab14d63ce84"
+    },
+    {
+      "path": "queries/11.sql",
+      "role": "query",
+      "bytes": 597,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ce9c08523b2de3847880ff70b50fd248cd063c0851f65930cebb10d968ac7ce6"
+    },
+    {
+      "path": "answers/q11.out",
+      "role": "answer",
+      "bytes": 33759,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ae7fcc79a89c33fe3636a111f92d47e33bad243b74a6806a94cc7b3245d03846"
+    },
+    {
+      "path": "queries/12.sql",
+      "role": "query",
+      "bytes": 685,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "9bea1c3881cb61a4f9918159471c528b438692d19223fea4c43e0bfa44baeb2a"
+    },
+    {
+      "path": "answers/q12.out",
+      "role": "answer",
+      "bytes": 171,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "de339009dd68980ad8d917bd4ef9e6c9c5983ff9284c9adc6add66a372530961"
+    },
+    {
+      "path": "queries/13.sql",
+      "role": "query",
+      "bytes": 443,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ebae77c6e35af190b98d1ed585c61bbebfd6cc474215fb074b9fd4903fc90dff"
+    },
+    {
+      "path": "answers/q13.out",
+      "role": "answer",
+      "bytes": 1978,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "3f5f02833b7905afdecceaa25c2e04f72185a94c7c5399e595eefbdee4cd6918"
+    },
+    {
+      "path": "queries/14.sql",
+      "role": "query",
+      "bytes": 422,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "fca42eda955a1458c0a46c4f113db180090a4bfec31115e025a7ec62b469969d"
+    },
+    {
+      "path": "answers/q14.out",
+      "role": "answer",
+      "bytes": 48,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "f55de668ea3fcfc3cb5281d74c33a3dfe833d7a845908558ec7891957cddbb05"
+    },
+    {
+      "path": "queries/15.sql",
+      "role": "query",
+      "bytes": 601,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "cfe4bf5eb92cfaefb840b15d08f063c8a90992cedf81d97f4faf680b19a4aa8e"
+    },
+    {
+      "path": "answers/q15.out",
+      "role": "answer",
+      "bytes": 261,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "1e20a47948102751f9eb933c4869a9917cfb55a226954048a6765a3d91c11ec1"
+    },
+    {
+      "path": "queries/16.sql",
+      "role": "query",
+      "bytes": 572,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "efa5bca61b050bae83e9d646ff503d25a82355726fdd6628c2d79f702ac50bc1"
+    },
+    {
+      "path": "answers/q16.out",
+      "role": "answer",
+      "bytes": 1483515,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "098219dd6a1a41a6c6cf35852a41f6c9a39ffdb8f283461d29145be5501e4293"
+    },
+    {
+      "path": "queries/17.sql",
+      "role": "query",
+      "bytes": 387,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "b5eb3b3abb5adb594b1d5d1640da401d594b4cdd907f9c0abe767cc8c70253d3"
+    },
+    {
+      "path": "answers/q17.out",
+      "role": "answer",
+      "bytes": 52,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "b771386f2b3214b1642d7671df2070dd1666067f2177f1eab3260d47a640c7de"
+    },
+    {
+      "path": "queries/18.sql",
+      "role": "query",
+      "bytes": 542,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "d662790be95a05d9399f8680faf4a4536e7c9440ae254242b6d5eb3a236e0bc3"
+    },
+    {
+      "path": "answers/q18.out",
+      "role": "answer",
+      "bytes": 5724,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "0a3fafa367449c7dc77f07f4310e9b40e7f8f2c5f7b65c88c4f7dd87e2c98197"
+    },
+    {
+      "path": "queries/19.sql",
+      "role": "query",
+      "bytes": 1048,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "c25396ad2d902b70e6b451e09e2335eb4931f34d20ede9f9cf776c6a73ca7217"
+    },
+    {
+      "path": "answers/q19.out",
+      "role": "answer",
+      "bytes": 53,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "e7397b9fe4f91604a9bce8b0c05c3007fe4e841e8146dbd390f171b34b3ca4d2"
+    },
+    {
+      "path": "queries/20.sql",
+      "role": "query",
+      "bytes": 667,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "27957110d69ae11a10bbec7373809fff71eb85cdb2d30262c7bf60236e703559"
+    },
+    {
+      "path": "answers/q20.out",
+      "role": "answer",
+      "bytes": 12529,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "95033e0ca2be6f7a033c2405489ac1f6bc53508d61771fffd4dea19f27d65cb1"
+    },
+    {
+      "path": "queries/21.sql",
+      "role": "query",
+      "bytes": 758,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "e7c903502925ec9381ff23b45c5e9da8919804ac81893a466905d5e22a94991a"
+    },
+    {
+      "path": "answers/q21.out",
+      "role": "answer",
+      "bytes": 4949,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ac18c430aef79710819c12066e5d42ae7a0206d10697cfc500c74892fae23636"
+    },
+    {
+      "path": "queries/22.sql",
+      "role": "query",
+      "bytes": 753,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "ea670b3c05fdae1ffad33709dbfe21ee82c40759e9838594f366a3493b6f83e9"
+    },
+    {
+      "path": "answers/q22.out",
+      "role": "answer",
+      "bytes": 431,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "86347fcfcc2bc09ec5d14c67e638d529ea35ddef8850c8323878ff5cc3f40dc9"
+    }
+  ]
+}

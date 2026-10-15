@@ -1,0 +1,36 @@
+let contracts = import "contracts/nickel_artifact_customs.ncl" in
+{
+  purpose = "Customs intake policy for selected Nickel artifacts before promotion",
+  selected_slice = "schema-catalog-and-export-manifest",
+  checker = "scripts/check-nickel-artifact-customs.sh",
+  candidates = [
+    {
+      id = "schema-catalog-index",
+      class = "generated-contract",
+      artifact_path = "seaglass-config-nickel/src/contracts/generated/schema-catalog.ncl",
+      owner = "seaglass-config-nickel schema catalog",
+      support_label = "metadata-only",
+      contract_family = "schema-catalog",
+      allowed_import_scope = "none",
+      positive_examples = ["seaglass-config-nickel/tests/fixtures/rust-derived-contracts/execution-receipt.json"],
+      negative_examples = ["seaglass-config-nickel/src/nickel_export_artifacts.rs"],
+      evidence = ["seaglass-config-nickel/tests/fixtures/rust-derived-contracts/execution-receipt.json"],
+      runtime_support_boundary = "Passing customs admits generated metadata only and does not imply external plugin runtime support.",
+      failure_handoff = "Run scripts/check-nickel-artifact-customs.sh and inspect schema-catalog evidence before promotion.",
+    },
+    {
+      id = "nickel-export-manifest",
+      class = "rail-manifest",
+      artifact_path = "docs/nickel-export-artifacts.ncl",
+      owner = "nickel export artifact rail",
+      support_label = "default-local",
+      contract_family = "nickel-export-artifacts",
+      allowed_import_scope = "repo-relative",
+      positive_examples = ["docs/nickel-export-artifacts.ncl"],
+      negative_examples = ["docs/fixtures/nickel-export-artifacts/negative/unsupported-format.ncl"],
+      evidence = ["docs/nickel-export-artifacts.ncl", "docs/fixtures/nickel-export-artifacts/negative/unsupported-format.ncl"],
+      runtime_support_boundary = "Passing customs validates local metadata and freshness only; no public plugin hosting or live connector support is claimed.",
+      failure_handoff = "Run scripts/check-nickel-export-artifacts.sh before promotion.",
+    },
+  ],
+} | contracts.CustomsPolicy

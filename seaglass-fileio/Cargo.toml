@@ -1,0 +1,21 @@
+[package]
+license.workspace = true
+name = "seaglass-fileio"
+version = "0.1.0"
+edition = "2021"
+description = "Compatibility facade for Seaglass data and pipeline file I/O"
+authors = ["brittonr <b@robitzs.ch>"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# Compatibility facade
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-pipeline-io = { path = "../seaglass-pipeline-io" }
+
+[dev-dependencies]
+tempfile = "3"
+proptest = "1"
+serde_json = { workspace = true }
+hegeltest = "0.3.4"

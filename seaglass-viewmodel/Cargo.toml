@@ -1,0 +1,45 @@
+[package]
+license.workspace = true
+name = "seaglass-viewmodel"
+version = "0.1.0"
+edition = "2021"
+description = "Framework-agnostic UI logic for Seaglass data transformation pipelines"
+
+[dependencies]
+seaglass-agent-session = { path = "../seaglass-agent-session" }
+seaglass-kernel = { path = "../seaglass-kernel" }
+seaglass-types = { path = "../seaglass-types" }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-ui-model = { path = "../seaglass-ui-model" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-runtime = { path = "../seaglass-runtime" }
+seaglass-constants = { path = "../seaglass-constants" }
+seaglass-command-model = { path = "../seaglass-command-model" }
+seaglass-display-model = { path = "../seaglass-display-model" }
+seaglass-validation-viewmodel = { path = "../seaglass-validation-viewmodel" }
+seaglass-validation-core = { path = "../seaglass-validation-core" }
+seaglass-sql = { path = "../seaglass-sql" }
+sqlparser = "0.39"
+seaglass-transform-polars = { path = "../seaglass-transform-polars" }
+seaglass-transformations = { path = "../seaglass-transformations" }
+seaglass-mapping = { path = "../seaglass-mapping" }
+seaglass-document-state-adapter = { path = "../seaglass-document-state-adapter" }
+docking-layout = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = "0.1.40"
+web-time = { workspace = true }
+regex = { workspace = true }
+blake3 = "1"
+
+[dev-dependencies]
+hegeltest = "0.2"
+polars = { workspace = true }
+insta = { version = "1.42", features = ["yaml"] }
+seaglass-test-time = { path = "../test-support/seaglass-test-time" }
+
+[lints]
+workspace = true

@@ -1,0 +1,49 @@
+{
+  "policy_version": "s3-production-evidence-capture-policy/v1",
+  "connector_id": "s3-object-store",
+  "target": {
+    "revision": "s3-promotion-fixture-revision-redacted",
+    "environment": "synthetic-non-production-fixture",
+    "owner": "connector-readiness"
+  },
+  "authority": {
+    "credential_ref_id": "credential-ref-redacted-synthetic-fixture",
+    "endpoint_class": "s3-compatible-fixture",
+    "region_label": "region-redacted-synthetic-fixture"
+  },
+  "namespace_policy": {
+    "bucket_identity_hash": "hash:b3:bucket-redacted-synthetic-fixture",
+    "prefix_identity_hash": "hash:b3:prefix-redacted-synthetic-fixture",
+    "approved_prefix_scope": "bounded-fixture-prefix",
+    "allow_root_scan": false,
+    "allow_unrestricted_listing": false,
+    "allow_arbitrary_prefixes": false,
+    "allow_object_payload_capture": false
+  },
+  "capture_bounds": {
+    "max_objects": 8,
+    "max_bytes": 4096,
+    "timeout_seconds": 30,
+    "retry_attempts": 1,
+    "allowed_families": [
+      "schema-discovery",
+      "receipt-redaction"
+    ]
+  },
+  "redaction_policy": {
+    "hash_algorithm": "blake3",
+    "forbidden_field_classes": [
+      "credential",
+      "endpoint-url",
+      "bucket-name",
+      "prefix-name",
+      "object-key",
+      "payload"
+    ]
+  },
+  "approvals": {
+    "host_approval_id": "approval-redacted-synthetic-fixture",
+    "approver": "operator-redacted",
+    "approved_at": "2026-05-17T00:00:00Z"
+  }
+}

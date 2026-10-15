@@ -1,0 +1,104 @@
+# Seaglass Octet/Tiger Style rollout config.
+#
+# Keep this file consumer-owned. Octet defaults stay in the lint crate;
+# workspace-specific thresholds and allowlists live here when Seaglass needs
+# measured rollout tuning.
+#
+# For every non-default value, record three things in docs/tigerstyle-rollout.md:
+#   1. why Seaglass differs from the default
+#   2. which crates currently need the override
+#   3. what cleanup would let us remove it later
+
+[octet]
+
+# Threshold overrides
+# Keep only fields Seaglass actively tunes. Delete the rest.
+
+# function_length_max = 90
+# Octet 0.1.0 reports the Rust sysroot core/src directory while linting
+# Seaglass. Keep module_file_count as deny, but set the threshold at the
+# direct rustlib/core/src file count observed in the smoke toolchain.
+module_file_count_max = 37
+# nesting_max_depth = 4
+# assertion_density_min_lines = 30
+# assertion_density_min_assertions = 2
+
+# Narrow allowlists
+# Keep these explicit and domain-specific.
+
+# acronym_allowlist = ["IO"]
+
+[octet.lint_levels]
+# Enforce every shipped Octet/Tiger Style lint as an error.
+compound_assertion = "deny"
+function_length = "deny"
+acronym_style = "deny"
+numeric_units = "deny"
+magic_number = "deny"
+excessive_file_length = "deny"
+module_file_count = "deny"
+underscore_in_module_filename = "deny"
+non_trait_imports = "deny"
+renamed_imports = "deny"
+path_segment_repetition = "deny"
+unbounded_loop = "deny"
+compound_condition = "deny"
+verified_purity = "deny"
+unjustified_allow = "deny"
+nested_conditionals = "deny"
+assertion_density = "deny"
+multi_lock_ordering = "deny"
+explicit_defaults = "deny"
+unbounded_channel = "deny"
+unbounded_collection_growth = "deny"
+sentinel_fallback = "deny"
+usize_in_public_api = "deny"
+borrowed_argument_types = "deny"
+deref_polymorphism = "deny"
+clone_then_borrow = "deny"
+too_many_parameters = "deny"
+negated_predicate = "deny"
+bool_naming = "deny"
+ignored_result = "deny"
+drop_must_use = "deny"
+fallible_int_fallback = "deny"
+unchecked_narrowing = "deny"
+unchecked_division = "deny"
+contradictory_time = "deny"
+ambient_clock = "deny"
+catch_all_on_enum = "deny"
+platform_dependent_cast = "deny"
+float_for_currency = "deny"
+ambiguous_params = "deny"
+raw_arithmetic_overflow = "deny"
+no_unwrap = "deny"
+no_panic = "deny"
+public_unsafe_api = "deny"
+no_todo = "deny"
+unjustified_no_todo_allow = "deny"
+no_recursion = "deny"
+foreign_enum_catch_all = "deny"
+fragile_exhaustive_enum_match = "deny"
+state_machine_exhaustiveness = "deny"
+defaulting_trait_method = "deny"
+allocation_in_loop = "deny"
+fat_trait = "deny"
+concrete_construction_in_core = "deny"
+type_accumulation = "deny"
+primitive_domain_alias = "deny"
+raw_domain_value = "deny"
+newtype_invariant_bypass = "deny"
+ambient_env = "deny"
+ambient_random = "deny"
+global_state_in_core = "deny"
+impure_call_in_core = "deny"
+interior_mutability_in_core = "deny"
+logging_in_core = "deny"
+missing_const_fn = "deny"
+mutating_input_in_pure = "deny"
+nondeterministic_output = "deny"
+pure_attr_contract = "deny"
+resource_return_from_core = "deny"
+spawn_in_core = "deny"
+zero_alloc_attr_contract = "deny"
+ignored_join_handle = "deny"

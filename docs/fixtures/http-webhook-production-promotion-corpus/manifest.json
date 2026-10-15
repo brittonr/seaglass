@@ -1,0 +1,51 @@
+{
+  "fixtures": [
+    {
+      "expected_class": "complete-synthetic-redacted",
+      "fixture_id": "complete.synthetic-redacted",
+      "path": "docs/fixtures/http-webhook-production-promotion-corpus/complete.synthetic-redacted.json"
+    },
+    {
+      "expected_class": "missing-response-contract",
+      "fixture_id": "missing-response-contract",
+      "path": "docs/fixtures/http-webhook-production-promotion-corpus/missing-response-contract.json"
+    },
+    {
+      "expected_class": "response-contract-drift",
+      "fixture_id": "response-contract-drift",
+      "path": "docs/fixtures/http-webhook-production-promotion-corpus/response-contract-drift.json"
+    },
+    {
+      "expected_class": "raw-authority-material",
+      "fixture_id": "raw-authority-material",
+      "path": "docs/fixtures/http-webhook-production-promotion-corpus/raw-authority-material.json"
+    },
+    {
+      "expected_class": "unsupported-surface-claim",
+      "fixture_id": "unsupported-surface-claim",
+      "path": "docs/fixtures/http-webhook-production-promotion-corpus/unsupported-surface-claim.json"
+    },
+    {
+      "expected_class": "unsupported-pagination-or-streaming",
+      "fixture_id": "unsupported-pagination-or-streaming",
+      "path": "docs/fixtures/http-webhook-production-promotion-corpus/unsupported-pagination-or-streaming.json"
+    },
+    {
+      "expected_class": "premature-support-fields",
+      "fixture_id": "premature-support-fields",
+      "path": "docs/fixtures/http-webhook-production-promotion-corpus/premature-support-fields.json"
+    }
+  ],
+  "required_artifact_families": [
+    "schema-discovery",
+    "credential-handling",
+    "network-policy",
+    "retry-timeout-idempotency",
+    "incremental-read-semantics",
+    "write-transaction-semantics",
+    "receipt-redaction",
+    "observability",
+    "negative-fail-closed"
+  ],
+  "schema_version": "http-webhook-production-promotion-fixture-corpus/v1"
+}

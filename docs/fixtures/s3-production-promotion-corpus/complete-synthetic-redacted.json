@@ -1,0 +1,235 @@
+{
+  "schema_version": "s3-production-promotion-evidence/v1",
+  "connector_id": "s3-object-store",
+  "required_openspec": "promote-s3-object-store-to-production",
+  "target": {
+    "revision": "s3-promotion-fixture-revision-redacted",
+    "environment": "synthetic-non-production-fixture",
+    "owner": "seaglass-connector-readiness-fixture-owner",
+    "captured_at": "2026-05-16T00:00:00Z"
+  },
+  "state": {
+    "production_supported": false,
+    "eligible_for_promotion": true,
+    "non_promoting": false,
+    "synthetic_evidence_complete": true,
+    "reason": "synthetic local fixture is complete for checker tests but does not claim live production support"
+  },
+  "production_supported": false,
+  "eligible_for_promotion": true,
+  "non_promoting": false,
+  "required_artifacts": {
+    "schema-discovery": {
+      "family_id": "schema-discovery",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/schema-discovery.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "schema_hash",
+        "run_hash"
+      ]
+    },
+    "credential-handling": {
+      "family_id": "credential-handling",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/credential-handling.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "credential_ref_hash",
+        "endpoint_hash",
+        "run_hash"
+      ]
+    },
+    "network-policy": {
+      "family_id": "network-policy",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/network-policy.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "endpoint_hash",
+        "bucket_hash",
+        "prefix_hash",
+        "run_hash"
+      ]
+    },
+    "retry-timeout-idempotency": {
+      "family_id": "retry-timeout-idempotency",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/retry-timeout-idempotency.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "idempotency_hash",
+        "run_hash"
+      ]
+    },
+    "incremental-read-semantics": {
+      "family_id": "incremental-read-semantics",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/incremental-read-semantics.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "bookmark_hash",
+        "object_identity_hash",
+        "run_hash"
+      ]
+    },
+    "write-transaction-semantics": {
+      "family_id": "write-transaction-semantics",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/write-transaction-semantics.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "object_identity_hash",
+        "idempotency_hash",
+        "run_hash"
+      ]
+    },
+    "receipt-redaction": {
+      "family_id": "receipt-redaction",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/receipt-redaction.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "payload_hash",
+        "credential_ref_hash",
+        "run_hash"
+      ]
+    },
+    "observability": {
+      "family_id": "observability",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/observability.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "negative-fail-closed": {
+      "family_id": "negative-fail-closed",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/negative-fail-closed.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "live-evidence": {
+      "family_id": "live-evidence",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/live-evidence.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "endpoint_hash",
+        "bucket_hash",
+        "prefix_hash",
+        "run_hash"
+      ]
+    },
+    "release-policy": {
+      "family_id": "release-policy",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/release-policy.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "rollback-plan": {
+      "family_id": "rollback-plan",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/rollback-plan.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    },
+    "support-owner": {
+      "family_id": "support-owner",
+      "status": "complete-synthetic-redacted",
+      "receipt_paths": [
+        "docs/fixtures/s3-production-promotion-corpus/receipts/support-owner.redacted.json"
+      ],
+      "blockers": [],
+      "owner": "seaglass-connector-readiness-fixture-owner",
+      "captured_at": "2026-05-16T00:00:00Z",
+      "redacted_identity_refs": [
+        "run_hash"
+      ]
+    }
+  },
+  "redacted_identities": {
+    "endpoint_hash": "redacted:endpoint:s3-endpoint-hash-fixture",
+    "bucket_hash": "redacted:bucket:s3-bucket-hash-fixture",
+    "prefix_hash": "redacted:prefix:s3-prefix-hash-fixture",
+    "credential_ref_hash": "redacted:credential-ref:s3-credential-ref-hash-fixture",
+    "object_identity_hash": "redacted:object:s3-object-identity-hash-fixture",
+    "bookmark_hash": "redacted:bookmark:s3-bookmark-hash-fixture",
+    "idempotency_hash": "redacted:idempotency:s3-idempotency-hash-fixture",
+    "payload_hash": "redacted:payload:s3-payload-hash-fixture",
+    "schema_hash": "redacted:schema:s3-schema-hash-fixture",
+    "run_hash": "redacted:run:s3-run-hash-fixture"
+  },
+  "forbidden_claims": [
+    "production support claim",
+    "default live cloud smoke",
+    "unrestricted listing/root scans",
+    "arbitrary object keys",
+    "raw credential material",
+    "data lake catalog integration"
+  ],
+  "fixture_id": "complete-synthetic-redacted",
+  "corpus_role": "positive",
+  "expected_result": {
+    "outcome": "accepted",
+    "class": "complete-synthetic-redacted",
+    "diagnostic": "all required artifact families present with redacted identity references"
+  }
+}

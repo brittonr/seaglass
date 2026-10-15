@@ -1,0 +1,119 @@
+/* Input Component Styles — USGC flat, sharp, high-contrast */
+
+.input__container {
+    position: relative;
+    display: inline-flex;
+    width: 100%;
+}
+
+.input {
+    position: relative;
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    font-family: var(--font-mono);
+    transition: border-color var(--transition-fast);
+    outline: none;
+}
+
+/* Size variants */
+.input--small {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: var(--font-size-xs);
+    height: 28px;
+}
+
+.input--medium {
+    padding: var(--space-sm) var(--space-md);
+    font-size: var(--font-size-sm);
+    height: 36px;
+}
+
+.input--large {
+    padding: var(--space-md) var(--space-lg);
+    font-size: var(--font-size-base);
+    height: 44px;
+}
+
+/* Variant styles */
+.input--default {
+    background: var(--color-bg-primary);
+    border-color: var(--color-border-primary);
+}
+
+.input--ghost {
+    background: transparent;
+    border-color: transparent;
+}
+
+.input--outline {
+    background: transparent;
+    border-color: var(--color-border-primary);
+}
+
+/* Placeholder styling */
+.input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 0.7;
+}
+
+/* States */
+.input:hover:not(:disabled):not(.input--readonly) {
+    border-color: var(--color-accent-primary);
+}
+
+.input:focus:not(:disabled):not(.input--readonly) {
+    border-color: var(--color-accent-primary);
+    border-width: 2px;
+    /* Compensate for thicker border to prevent layout shift */
+    padding-top: calc(var(--space-sm) - 1px);
+    padding-bottom: calc(var(--space-sm) - 1px);
+    padding-left: calc(var(--space-md) - 1px);
+    padding-right: calc(var(--space-md) - 1px);
+}
+
+.input:focus.input--ghost:not(:disabled):not(.input--readonly) {
+    background: var(--color-bg-primary);
+    border-color: var(--color-accent-primary);
+}
+
+/* Disabled state */
+.input--disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: var(--color-bg-secondary) !important;
+}
+
+/* Readonly state */
+.input--readonly {
+    cursor: default;
+    background: var(--color-bg-secondary);
+}
+
+/* Validation states */
+.input--valid {
+    border-color: var(--color-success);
+}
+
+.input--valid:focus {
+    border-color: var(--color-success);
+}
+
+.input--invalid {
+    border-color: var(--color-error);
+}
+
+.input--invalid:focus {
+    border-color: var(--color-error);
+}
+
+.input--warning {
+    border-color: var(--color-warning);
+}
+
+.input--warning:focus {
+    border-color: var(--color-warning);
+}

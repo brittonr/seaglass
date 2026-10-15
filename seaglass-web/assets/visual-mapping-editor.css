@@ -1,0 +1,85 @@
+/* Visual Mapping Editor — two-column field mapper with SVG connections */
+
+.visual-mapping-editor {
+    border: var(--border-width) solid var(--color-border-secondary, #ccc);
+    border-radius: 2px;
+    background: var(--color-bg-primary, #fff);
+    font-family: var(--font-mono);
+}
+
+.mapping-toolbar {
+    padding: var(--space-sm) var(--space-md);
+    border-bottom: var(--border-width) solid var(--color-border-secondary, #ccc);
+}
+
+.mapping-canvas-body {
+    padding: var(--space-md);
+    overflow-y: auto;
+    max-height: 400px;
+}
+
+/* Column layout */
+.mapping-column {
+    padding: 0 var(--space-md);
+}
+
+/* Field rows */
+.mapping-field-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-xs) var(--space-sm);
+    height: 32px;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: background var(--transition-fast);
+    user-select: none;
+}
+
+.mapping-field-row:hover {
+    background: var(--color-bg-secondary, #f6f6f6);
+}
+
+.mapping-field-row.selected {
+    background: var(--color-accent-primary, #1a3b73);
+    color: var(--color-text-inverse, #fff);
+}
+
+.mapping-field-row.target-row {
+    flex-direction: row-reverse;
+}
+
+.mapping-field-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+}
+
+/* Field mapped/unmapped indicator dot */
+.mapping-field-indicator {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid var(--color-border, #000);
+    background: transparent;
+    flex-shrink: 0;
+}
+
+.mapping-field-indicator.mapped {
+    background: var(--color-accent-primary, #1a3b73);
+    border-color: var(--color-accent-primary, #1a3b73);
+}
+
+/* SVG overlay */
+.mapping-svg-overlay {
+    z-index: 0;
+}
+
+.mapping-connection-line:hover {
+    stroke: var(--color-error, #d32f2f) !important;
+    stroke-width: 3;
+}

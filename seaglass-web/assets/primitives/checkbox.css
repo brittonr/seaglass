@@ -1,0 +1,87 @@
+/* Checkbox Component Styles — USGC flat, sharp, high-contrast */
+
+.checkbox__label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-sm);
+    cursor: pointer;
+    font-family: var(--font-mono);
+    color: var(--color-text-primary);
+    user-select: none;
+}
+
+.checkbox__label.checkbox__label--disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Checkbox */
+.checkbox {
+    position: relative;
+    display: inline-block;
+}
+
+.checkbox__box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-bg-primary);
+    border: 1px solid var(--color-border-primary);
+    transition: border-color var(--transition-fast);
+}
+
+/* Size variants */
+.checkbox--small .checkbox__box {
+    width: 14px;
+    height: 14px;
+}
+
+.checkbox--medium .checkbox__box {
+    width: 18px;
+    height: 18px;
+}
+
+.checkbox--large .checkbox__box {
+    width: 22px;
+    height: 22px;
+}
+
+/* Hover state */
+.checkbox:not([disabled]):hover .checkbox__box {
+    border-color: var(--color-accent-primary);
+}
+
+/* Checked state */
+.checkbox[data-state="checked"] .checkbox__box {
+    background: var(--color-text-primary);
+    border-color: var(--color-text-primary);
+}
+
+/* Check mark */
+.checkbox__check {
+    color: var(--color-bg-primary);
+    font-weight: bold;
+}
+
+.checkbox--small .checkbox__check {
+    font-size: var(--font-size-xs);
+}
+
+.checkbox--medium .checkbox__check {
+    font-size: var(--font-size-sm);
+}
+
+.checkbox--large .checkbox__check {
+    font-size: var(--font-size-base);
+}
+
+/* Focus state */
+.checkbox:focus-visible .checkbox__box {
+    outline: 2px solid var(--color-accent-primary);
+    outline-offset: 2px;
+}
+
+/* Text */
+.checkbox__text {
+    font-size: var(--font-size-sm);
+}

@@ -1,0 +1,18 @@
+[package]
+license.workspace = true
+name = "seaglass-mapping-runtime"
+version = "0.1.0"
+edition = "2021"
+description = "Polars runtime execution for Seaglass mapping documents"
+
+[lints]
+workspace = true
+
+[dependencies]
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date"] }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-mapping-core = { path = "../seaglass-mapping-core" }
+seaglass-transformations = { path = "../seaglass-transformations" }
+seaglass-types = { path = "../seaglass-types" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

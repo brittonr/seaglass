@@ -1,0 +1,101 @@
+# Configuration for cargo-nextest
+# https://nexte.st/book/configuration
+
+[profile.default]
+# Detect slow tests. Slow tests are defined as taking greater than 60 seconds.
+slow-timeout = { period = "60s", terminate-after = 2 }
+
+# Print out output for failing tests as soon as they fail.
+failure-output = "immediate-final"
+
+# Show skipped tests in the test report
+status-level = "skip"
+
+# Retry configuration
+# Serialize visual regression tests that capture shared browser screenshots.
+[[profile.default.overrides]]
+filter = "test(visual_)"
+test-group = "visual-serial"
+
+[test-groups.visual-serial]
+max-threads = 1
+
+# Serialize storage-sensitive persistence tests that share the app origin.
+[[profile.default.overrides]]
+filter = "test(interaction_save_pipeline) | test(interaction_load_pipeline) | test(interaction_export_pipeline)"
+test-group = "storage-serial"
+
+[test-groups.storage-serial]
+max-threads = 1
+
+# Serialize file import tests while they exercise the shared origin file
+# picker/localStorage surface.
+[[profile.default.overrides]]
+filter = "binary(interaction_file)"
+test-group = "file-import-serial"
+
+[test-groups.file-import-serial]
+max-threads = 1
+
+[profile.default.junit]
+# Output JUnit XML reports to this directory
+path = "target/nextest/junit.xml"
+
+[profile.ci]
+# CI-specific settings
+# Fail fast in CI
+fail-fast = true
+
+# More detailed output in CI
+failure-output = "immediate-final"
+success-output = "final"
+status-level = "all"
+
+# Retry flaky tests
+retries = { backoff = "exponential", count = 2, delay = "1s" }
+
+[profile.ci.junit]
+path = "target/nextest/ci-junit.xml"
+
+[profile.property-stress]
+# Opt-in profile for ignored property/stress tests. Run with:
+# env PROPTEST_CASES=<count> PROPTEST_RNG_SEED=<seed> SEAGLASS_PROPERTY_FAILURE_EVIDENCE_DIR=<dir> \
+#   cargo nextest run --workspace -P property-stress --run-ignored only
+default-filter = "binary(prop_cache_invariants) | binary(prop_memory_budget) | binary(stress_executor) | binary(stress_native_cache) | binary(prop_conditional_split) | binary(prop_metamorphic) | binary(prop_sql_self_oracle)"
+slow-timeout = { period = "300s", terminate-after = 1 }
+failure-output = "immediate-final"
+success-output = "final"
+status-level = "all"
+fail-fast = false
+retries = 0
+
+[profile.browser-e2e-default]
+# Bounded browser E2E rail. Requires the OMP Eval bridge and app server.
+default-filter = "package(seaglass-test-harness) & (test(interaction_pipeline_add_node) | test(interaction_pipeline_connect_nodes) | test(interaction_file_import) | test(interaction_apply_transformation_changes_data) | test(interaction_validation_panel_after_apply)) & not(binary(postgres_live) | binary(s3_live) | binary(http_webhook_live))"
+slow-timeout = { period = "120s", terminate-after = 1 }
+failure-output = "immediate-final"
+success-output = "final"
+status-level = "all"
+fail-fast = false
+test-threads = 1
+retries = 0
+
+[profile.visual-regression-default]
+# Bounded visual rail. Requires the OMP Eval bridge and app server.
+default-filter = "package(seaglass-test-harness) & (test(visual_pipeline_editor) | test(visual_flow_view) | test(visual_validation_panel) | test(visual_data_table_region) | test(visual_status_bar_region) | test(visual_transformation_controls_region)) & not(binary(postgres_live) | binary(s3_live) | binary(http_webhook_live))"
+slow-timeout = { period = "120s", terminate-after = 1 }
+failure-output = "immediate-final"
+success-output = "final"
+status-level = "all"
+fail-fast = false
+test-threads = 1
+retries = 0
+
+# Profile for local development with faster feedback
+[profile.local]
+# Run tests with higher parallelism locally
+test-threads = "num-cpus"
+
+# Less verbose output for successful tests
+success-output = "never"
+status-level = "fail"

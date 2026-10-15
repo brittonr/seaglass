@@ -1,0 +1,27 @@
+{
+  "profile": "public-production",
+  "family_id": "incident-ownership",
+  "family_status": "ready",
+  "status": "passing",
+  "revision": "synthetic-public-production-revision",
+  "environment": "public-production",
+  "owner": "synthetic-incident-ownership-owner",
+  "artifact_paths": [
+    "evidence/public-production/incident-ownership/incident-ownership.md",
+    "evidence/public-production/incident-ownership/evidence.json"
+  ],
+  "rollback_context": "Keep public-production unsupported-fail-closed unless every public-production evidence family is complete for the target revision; dogfood, optional-expensive, connector-production, staging incident drills, synthetic response checklists, and local runbook notes do not substitute.",
+  "captured_at": "2026-05-20T22:15:32Z",
+  "necessary_but_not_sufficient": true,
+  "redaction_boundary": "redacted-or-hash-only; credentials, tokens, private keys, personal contact details, private pager rotations, customer incident transcripts, raw third-party incident-management exports, and unredacted customer data are forbidden",
+  "incident_ownership_artifacts": {
+    "on_call_routing": "evidence/public-production/incident-ownership/incident-ownership.md#on-call-routing",
+    "incident_playbooks": "evidence/public-production/incident-ownership/incident-ownership.md#incident-playbooks",
+    "escalation_ownership": "evidence/public-production/incident-ownership/incident-ownership.md#escalation-ownership",
+    "severity_definitions": "evidence/public-production/incident-ownership/incident-ownership.md#severity-definitions",
+    "response_drills": "evidence/public-production/incident-ownership/incident-ownership.md#response-drills",
+    "redaction_boundary": "evidence/public-production/incident-ownership/incident-ownership.md#redaction-boundary",
+    "owner_environment_scope": "evidence/public-production/incident-ownership/incident-ownership.md#owner-and-environment-scope",
+    "rollback_context": "evidence/public-production/incident-ownership/incident-ownership.md#rollback-context"
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+license.workspace = true
+name = "seaglass-dataframe-display-adapter"
+version = "0.1.0"
+edition = "2021"
+description = "Polars adapter for Seaglass display and column profile facts"
+
+[lints]
+workspace = true
+
+[dependencies]
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy"] }
+seaglass-display-model = { path = "../seaglass-display-model" }
+seaglass-runtime = { path = "../seaglass-runtime" }
+serde = { workspace = true }
+thiserror = { workspace = true }

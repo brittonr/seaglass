@@ -1,0 +1,15 @@
+[package]
+name = "seaglass-content-identity"
+version = "0.1.0"
+edition = "2021"
+description = "Pure domain-separated content identity helpers for Seaglass"
+license.workspace = true
+
+[dependencies]
+blake3 = "1"
+content-identity-core = { git = "https://seed.radicle.garden/zA14jhTdwST4PxPBdsryc4zS7Kpq.git", rev = "f4712fb23acfc8333d205f43c9086e8b9d5f2601" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

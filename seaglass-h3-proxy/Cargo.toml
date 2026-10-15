@@ -1,0 +1,43 @@
+[package]
+name = "seaglass-h3-proxy"
+version = "0.1.0"
+edition = "2021"
+description = "TCP-to-iroh-h3 reverse proxy for seaglass daemon"
+license.workspace = true
+
+[dependencies]
+# HTTP/3 over iroh
+iroh = "0.98"
+h3-iroh = { path = "../vendor/h3-iroh" }
+h3 = { version = "0.0.8", features = ["tracing"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+http = "1.0"
+bytes = "1"
+
+# HTTP body
+http-body = "1.0"
+http-body-util = "0.1"
+
+# HTTP/1.1 server
+hyper = { version = "1.0", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+
+# Runtime
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "time"] }
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Error handling
+anyhow = "1"
+
+[[bin]]
+name = "seaglass-h3-proxy"
+path = "src/main.rs"
+
+[lints]
+workspace = true

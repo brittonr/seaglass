@@ -1,0 +1,9 @@
+---
+source: seaglass-viewmodel/tests/snap_error_panel_logic.rs
+expression: "error_suggestions(&ErrorType::Validation)"
+---
+[
+    "Review the validation rules",
+    "Check the data at the specified row",
+    "Consider adjusting validation thresholds",
+]

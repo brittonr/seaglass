@@ -1,0 +1,143 @@
+{
+  "authority_policy": {
+    "allow_arbitrary_sql": false,
+    "allow_broad_catalog_scans": false,
+    "allow_cdc_logical_replication": false,
+    "allow_ddl_dcl_admin": false,
+    "allow_default_live_network": false
+  },
+  "connector_id": "postgres-database",
+  "eligible_for_promotion": false,
+  "expected_result": {
+    "class": "stale-target-scope",
+    "outcome": "rejected"
+  },
+  "fixture_id": "stale-target-scope",
+  "non_promoting": true,
+  "production_supported": false,
+  "required_artifacts": {
+    "credential-reference-policy": {
+      "artifact_ref_hash": "hash:credential-reference-policy:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "credential-reference-policy",
+      "status": "complete-synthetic-redacted"
+    },
+    "negative-fail-closed-receipts": {
+      "artifact_ref_hash": "hash:negative-fail-closed-receipts:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "negative-fail-closed-receipts",
+      "status": "complete-synthetic-redacted"
+    },
+    "network-policy": {
+      "artifact_ref_hash": "hash:network-policy:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "network-policy",
+      "status": "complete-synthetic-redacted"
+    },
+    "observability-artifacts": {
+      "artifact_ref_hash": "hash:observability-artifacts:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "observability-artifacts",
+      "status": "complete-synthetic-redacted"
+    },
+    "release-policy": {
+      "artifact_ref_hash": "hash:release-policy:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "release-policy",
+      "status": "complete-synthetic-redacted"
+    },
+    "rollback-runbook-artifacts": {
+      "artifact_ref_hash": "hash:rollback-runbook-artifacts:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "rollback-runbook-artifacts",
+      "status": "complete-synthetic-redacted"
+    },
+    "schema-discovery-contract": {
+      "artifact_ref_hash": "hash:schema-discovery-contract:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "schema-discovery-contract",
+      "status": "complete-synthetic-redacted"
+    },
+    "sink-write-transaction-contract": {
+      "artifact_ref_hash": "hash:sink-write-transaction-contract:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "sink-write-transaction-contract",
+      "status": "complete-synthetic-redacted"
+    },
+    "source-incrementality-contract": {
+      "artifact_ref_hash": "hash:source-incrementality-contract:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "source-incrementality-contract",
+      "status": "complete-synthetic-redacted"
+    },
+    "support-owner-freshness": {
+      "artifact_ref_hash": "hash:support-owner-freshness:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "support-owner-freshness",
+      "status": "complete-synthetic-redacted"
+    },
+    "target-revision-environment": {
+      "artifact_ref_hash": "hash:target-revision-environment:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "target-revision-environment",
+      "status": "complete-synthetic-redacted"
+    },
+    "timeout-retry-idempotency-policy": {
+      "artifact_ref_hash": "hash:timeout-retry-idempotency-policy:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "timeout-retry-idempotency-policy",
+      "status": "complete-synthetic-redacted"
+    },
+    "transaction-sla-envelope": {
+      "artifact_ref_hash": "hash:transaction-sla-envelope:redacted",
+      "captured_at": "2026-05-18T02:50:00Z",
+      "family_id": "transaction-sla-envelope",
+      "status": "complete-synthetic-redacted"
+    }
+  },
+  "schema_discovery_contract": {
+    "captured_at": "2026-05-18T02:50:00Z",
+    "expected_hash": "schema-contract-hash",
+    "observed_hash": "schema-contract-hash"
+  },
+  "schema_version": "postgres-database-production-promotion-evidence/v1",
+  "sink_write_transaction_contract": {
+    "captured_at": "2026-05-18T02:50:00Z",
+    "expected_hash": "sink-transaction-hash",
+    "observed_hash": "sink-transaction-hash"
+  },
+  "source_incrementality_contract": {
+    "captured_at": "2026-05-18T02:50:00Z",
+    "expected_hash": "source-incrementality-hash",
+    "observed_hash": "source-incrementality-hash"
+  },
+  "state": {
+    "eligible_for_promotion": false,
+    "non_promoting": true,
+    "production_supported": false
+  },
+  "target": {
+    "environment": "synthetic-non-production-fixture",
+    "revision": "stale-redacted-revision"
+  },
+  "transaction_sla_envelope": {
+    "approved_write_modes": [
+      "append",
+      "overwrite",
+      "upsert"
+    ],
+    "captured_at": "2026-05-18T02:50:00Z",
+    "conflict_policy": "bounded-conflict-policy-hash",
+    "freshness_policy": "current-redacted-synthetic-fixture",
+    "idempotency_policy": "idempotency-policy-hash",
+    "max_bytes": 1048576,
+    "max_rows": 1000,
+    "owner": "seaglass-connectors",
+    "retry_backoff_policy": "retry-backoff-policy-hash",
+    "rollback_policy": "rollback-policy-hash",
+    "schema_hash_policy": "schema-hash-required",
+    "slo_sla_metadata_hash": "slo-sla-hash-redacted",
+    "timeout_policy": "timeout-policy-hash",
+    "transaction_mode": "single_transaction"
+  }
+}

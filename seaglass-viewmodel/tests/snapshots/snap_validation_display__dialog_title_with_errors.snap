@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_validation_display.rs
+expression: "get_dialog_title(&result, \"Export\")"
+---
+"Cannot Export"

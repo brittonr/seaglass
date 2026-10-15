@@ -1,0 +1,8 @@
+---
+source: seaglass-viewmodel/tests/snap_transformation_params_logic.rs
+expression: "(s, sep)"
+---
+(
+    "x > 10",
+    None,
+)

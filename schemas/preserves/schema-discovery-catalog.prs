@@ -1,0 +1,61 @@
+version 1 .
+
+SchemaTypeDiscoveryCatalog = <schema-type-discovery-catalog
+  @schemaVersion int
+  @transformations [TransformationDiscoveryRecord ...]
+  @producedTables [ProducedTableDiscoveryRecord ...]
+  @validationRules [ValidationRuleDiscoveryRecord ...]
+  @transcriptExamples [TranscriptExampleDiscoveryRecord ...]
+> .
+
+TransformationDiscoveryRecord = <transformation-discovery-record
+  @transformationId string
+  @displayName string
+  @input DiscoverySchemaCompatibility
+  @outputSchema OptionalDiscoveryTableSchema
+  @transformationFingerprint OptionalString
+> .
+
+ProducedTableDiscoveryRecord = <produced-table-discovery-record
+  @artifactId string
+  @pipelineFingerprint string
+  @nodeFingerprint OptionalString
+  @outputSchema DiscoveryTableSchema
+  @validationReportType OptionalString
+  @provenanceStatus ProvenanceStatus
+> .
+
+ValidationRuleDiscoveryRecord = <validation-rule-discovery-record
+  @validationRuleId string
+  @targetType string
+  @requiredSchema OptionalDiscoveryTableSchema
+  @validationFingerprint OptionalString
+> .
+
+TranscriptExampleDiscoveryRecord = <transcript-example-discovery-record
+  @transcriptId string
+  @pipelineArtifactFingerprint string
+  @inputSchema OptionalDiscoveryTableSchema
+  @outputSchema OptionalDiscoveryTableSchema
+> .
+
+DiscoveryTableSchema = <discovery-table-schema
+  @schemaFingerprint OptionalString
+  @columns [DiscoveryColumn ...]
+> .
+
+DiscoveryColumn = <discovery-column
+  @name string
+  @dataType string
+  @nullable bool
+> .
+
+DiscoverySchemaCompatibility =
+/ <requiresColumns @schema DiscoveryTableSchema>
+/ @anyTable =any_table
+.
+
+ProvenanceStatus = string .
+
+OptionalDiscoveryTableSchema = @absent #f / @present DiscoveryTableSchema .
+OptionalString = @absent #f / @present string .

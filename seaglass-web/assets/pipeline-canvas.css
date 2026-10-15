@@ -1,0 +1,482 @@
+/* Pipeline Canvas — hybrid HTML/SVG node graph editor */
+
+/* ==================== ROOT WRAPPER ==================== */
+.flow-canvas-root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+}
+
+/* ==================== CONTAINER ==================== */
+.pipeline-canvas-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--color-bg-primary, #1a1a2e);
+    cursor: default;
+    outline: none;
+}
+
+.pipeline-canvas-container:focus {
+    outline: 1px solid var(--color-accent-primary, #1a3b73);
+}
+
+/* ==================== SVG EDGE LAYER ==================== */
+.pipeline-canvas-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.pipeline-canvas-svg g {
+    pointer-events: all;
+}
+
+.edge-path {
+    transition: opacity var(--transition-medium);
+    fill: none;
+}
+
+.edge-path:hover {
+    stroke-width: 3;
+    opacity: 0.9;
+}
+
+.edge-hit-target {
+    cursor: pointer;
+}
+
+.wire-preview {
+    pointer-events: none;
+    fill: none;
+}
+
+.edge-label {
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    fill: var(--color-text-tertiary, #666);
+    pointer-events: none;
+}
+
+/* ==================== HTML NODE LAYER ==================== */
+.pipeline-canvas-nodes {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none; /* Pass through to SVG/container except on nodes */
+}
+
+/* ==================== EMPTY STATE ==================== */
+.pipeline-canvas-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    font-family: var(--font-mono, monospace);
+    text-transform: uppercase;
+    color: var(--color-text-secondary, #666);
+    pointer-events: none;
+}
+
+.pipeline-canvas-empty-heading {
+    font-size: var(--font-size-lg);
+    font-weight: 700;
+    letter-spacing: var(--letter-spacing-wider);
+    color: var(--color-text-secondary, #666);
+}
+
+.pipeline-canvas-empty-hint {
+    font-size: var(--font-size-sm);
+    font-weight: 400;
+    letter-spacing: var(--letter-spacing-wide);
+    color: var(--color-text-tertiary, #999);
+}
+
+/* ==================== NODE CARD ==================== */
+.canvas-node {
+    position: absolute;
+    width: 200px;
+    min-height: 80px;
+    background: var(--color-bg-primary, #1a1a2e);
+    border: 1px solid var(--color-border-primary, #333);
+    border-radius: 0;
+    box-shadow: none;
+    cursor: grab;
+    user-select: none;
+    pointer-events: auto; /* Re-enable events on nodes */
+    transition: border-color var(--transition-fast);
+    font-family: var(--font-mono, monospace);
+}
+
+.canvas-node:hover {
+    border-color: var(--color-text-secondary, #888);
+}
+
+.canvas-node.selected {
+    border-width: 2px;
+    border-color: var(--color-accent-primary, #4a7cff);
+}
+
+/* ==================== NODE HEADER ==================== */
+.canvas-node-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
+    border-bottom: 1px solid var(--color-border-primary, #333);
+    background: var(--color-bg-secondary, #222244);
+}
+
+.canvas-node-index {
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    color: var(--color-text-secondary, #666);
+    flex-shrink: 0;
+}
+
+.canvas-node-sep {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-tertiary, #999);
+    flex-shrink: 0;
+}
+
+.canvas-node-label {
+    flex: 1;
+    font-size: var(--font-size-sm);
+    font-weight: 700;
+    color: var(--color-text, #e0e0e0);
+    letter-spacing: var(--letter-spacing-normal);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.canvas-node-source {
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    color: var(--color-text-tertiary, #999);
+    text-transform: uppercase;
+    letter-spacing: var(--letter-spacing-wide);
+    flex-shrink: 0;
+}
+
+.canvas-node-dirty {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-warning, #f5a623);
+    flex-shrink: 0;
+}
+
+.canvas-node-status {
+    flex-shrink: 0;
+    font-size: var(--font-size-sm);
+    line-height: 1;
+}
+
+.canvas-node-status.state-running {
+    color: var(--color-warning, #f5a623);
+}
+
+.canvas-node-status.state-completed,
+.canvas-node-status.state-cached {
+    color: var(--color-success, #4caf50);
+}
+
+.canvas-node-status.state-error {
+    color: var(--color-error, #f44336);
+}
+
+/* ==================== NODE METRICS ==================== */
+.canvas-node-metrics {
+    font-size: 0.6rem;
+    color: var(--color-text-tertiary, #999);
+    padding: 0 var(--space-md) var(--space-xs);
+    letter-spacing: var(--letter-spacing-normal);
+}
+
+/* ==================== NODE BODY (badges) ==================== */
+.canvas-node-body {
+    display: flex;
+    gap: var(--space-sm);
+    padding: var(--space-xs) var(--space-md);
+    border-bottom: 1px solid var(--color-border-primary, #333);
+}
+
+.canvas-node-badge {
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    color: var(--color-text-tertiary, #999);
+    text-transform: uppercase;
+    letter-spacing: var(--letter-spacing-wide);
+}
+
+/* ==================== PORTS ==================== */
+.canvas-node-ports {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.port-marker {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: auto;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    transition: background var(--transition-fast);
+}
+
+.port-marker:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.port-input {
+    left: -7px;
+    flex-direction: row;
+}
+
+.port-output {
+    right: -7px;
+    flex-direction: row;
+}
+
+.port-connected .port-circle-svg circle {
+    fill: var(--color-accent-primary, #4a7cff);
+}
+
+.port-circle-svg {
+    flex-shrink: 0;
+}
+
+/* port-label removed — port position (left/right) is the label */
+
+/* ==================== CONNECTION MODE FEEDBACK ==================== */
+
+/* Subtle port highlight when connection drag is active */
+.connecting .port-marker:hover .port-circle-svg circle {
+    stroke: var(--color-accent-primary, #4a7cff);
+    stroke-width: 2;
+    transition: stroke var(--transition-fast), stroke-width var(--transition-fast);
+}
+
+/* Glow on the snap-target node's ports */
+.canvas-node.snap-target .port-circle-svg circle {
+    stroke: var(--color-accent-primary, #4a7cff);
+    stroke-width: 2;
+    filter: drop-shadow(0 0 4px var(--color-accent-primary, #4a7cff));
+    transition: stroke var(--transition-fast), filter var(--transition-medium);
+}
+
+/* Transition off when no longer snap target */
+.port-circle-svg circle {
+    transition: stroke var(--transition-fast), stroke-width var(--transition-fast), filter var(--transition-medium);
+}
+
+/* Keyboard connect candidate — dashed highlight on target node */
+.canvas-node.connect-candidate {
+    border-color: var(--color-success, #4caf50);
+    border-width: 2px;
+    border-style: dashed;
+}
+
+.canvas-node.connect-candidate .port-input .port-circle-svg circle {
+    stroke: var(--color-success, #4caf50);
+    stroke-width: 2;
+    filter: drop-shadow(0 0 4px var(--color-success, #4caf50));
+}
+
+/* ==================== CONTEXT MENU ==================== */
+.canvas-context-menu {
+    position: absolute;
+    z-index: 20;
+    min-width: 140px;
+    background: var(--color-bg-primary, #1a1a2e);
+    border: 1px solid var(--color-border-primary, #333);
+    border-radius: 0;
+    padding: var(--space-xs) 0;
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-sm);
+    pointer-events: auto;
+}
+
+.canvas-context-menu-item {
+    padding: var(--space-sm) var(--space-lg);
+    color: var(--color-text, #e0e0e0);
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+}
+
+.canvas-context-menu-item:hover {
+    background: var(--color-bg-secondary, #222244);
+    color: var(--color-accent-primary, #4a7cff);
+}
+
+/* ==================== CONTROLS OVERLAY ==================== */
+.flow-controls {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    bottom: auto;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    background: var(--color-bg-primary, #1a1a2e);
+    border: 1px solid var(--color-border-primary, #333);
+    border-radius: 0;
+    padding: var(--space-xs);
+}
+
+.zoom-level {
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-secondary, #999);
+    min-width: 36px;
+    text-align: center;
+}
+
+.flow-controls-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--color-border-primary, #333);
+    margin: 0 var(--space-xs);
+}
+
+/* ==================== EXECUTION STATUS ==================== */
+
+.execution-status-bar {
+    display: flex;
+    align-items: center;
+    margin-left: var(--space-xs);
+}
+
+.exec-status {
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-xs);
+    padding: 2px var(--space-xs);
+    border-radius: 2px;
+    white-space: nowrap;
+}
+
+.exec-status-running {
+    color: var(--color-warning, #c5a44e);
+    background: var(--color-warning-bg, rgba(212, 184, 92, 0.1));
+}
+
+.exec-status-success {
+    color: var(--color-success, #137752);
+    background: var(--color-success-bg, rgba(77, 189, 142, 0.1));
+}
+
+.exec-status-error {
+    color: var(--color-error, #b91c1c);
+    background: var(--color-error-bg, rgba(254, 242, 242, 0.1));
+}
+
+/* Step progress list (used in sidebar/panel) */
+.step-progress-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-xs);
+}
+
+.step-progress-list li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: 2px 0;
+}
+
+.step-icon {
+    width: 14px;
+    text-align: center;
+}
+
+.step-name {
+    color: var(--color-text-primary, #e0e0e0);
+}
+
+.step-detail {
+    color: var(--color-text-secondary, #999);
+    margin-left: auto;
+}
+
+.step-pending { opacity: 0.5; }
+.step-running .step-icon { color: var(--color-warning, #c5a44e); }
+.step-complete .step-icon { color: var(--color-success, #137752); }
+.step-failed .step-icon { color: var(--color-error, #b91c1c); }
+.step-failed .step-detail { color: var(--color-error, #b91c1c); }
+
+/* Execution error detail panel */
+.execution-error-detail {
+    background: var(--color-error-bg, #fef2f2);
+    border: 1px solid var(--color-error, #b91c1c);
+    border-radius: 2px;
+    padding: var(--space-sm);
+    margin-top: var(--space-xs);
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-xs);
+}
+
+.execution-error-detail .error-heading {
+    font-weight: bold;
+    color: var(--color-error, #b91c1c);
+    margin-bottom: var(--space-xs);
+}
+
+.execution-error-detail .error-message {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--color-text-primary, #e0e0e0);
+}
+
+/* Fan-out badge — count of downstream consumers on output port */
+.fanout-badge {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    min-width: 16px;
+    height: 16px;
+    line-height: 16px;
+    text-align: center;
+    border-radius: 50%;
+    background: var(--color-accent, #4e9a8e);
+    color: var(--color-bg-primary, #1a1a2e);
+    font-size: 10px;
+    font-weight: bold;
+    font-family: var(--font-mono, monospace);
+    pointer-events: none;
+}
+
+/* Join input port — positioned below the primary input */
+.port-join {
+    top: calc(50% + 12px);
+}
+
+/* Unmatched output port — positioned below primary output */
+.port-unmatched {
+    top: calc(50% + 12px);
+}
+
+/* Dashed unmatched edge — visual distinction from normal edges */
+.edge-unmatched {
+    opacity: 0.8;
+}

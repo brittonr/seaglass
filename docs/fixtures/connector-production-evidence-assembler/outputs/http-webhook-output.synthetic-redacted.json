@@ -1,0 +1,130 @@
+{
+  "schema_version": "http-webhook-production-promotion-evidence/v1",
+  "connector_id": "http-webhook",
+  "fixture_id": "assembled.synthetic-redacted",
+  "expected_result": {
+    "class": "complete-synthetic-redacted",
+    "outcome": "accepted"
+  },
+  "target": {
+    "revision": "http-webhook-promotion-fixture-revision-redacted",
+    "environment": "synthetic-non-production-fixture",
+    "captured_at": "2026-05-18T03:52:50Z",
+    "environment_id_hash": "hash:b3:http-env-redacted",
+    "release_policy_id": "http-webhook-release-policy-redacted"
+  },
+  "state": {
+    "production_supported": false,
+    "eligible_for_promotion": true,
+    "non_promoting": false
+  },
+  "production_supported": false,
+  "eligible_for_promotion": true,
+  "non_promoting": false,
+  "authority_policy": {
+    "allow_arbitrary_url": false,
+    "allow_broad_internet_egress": false,
+    "allow_public_inbound_webhook_server": false,
+    "allow_scraping": false,
+    "credential_ref_hash": "hash:b3:credential-redacted",
+    "network_policy_hash": "hash:b3:network-redacted",
+    "request_template_hash": "hash:b3:template-redacted"
+  },
+  "receipts": {
+    "negative_fail_closed": "hash:b3:negative-redacted",
+    "source_read": "hash:b3:source-receipt-redacted",
+    "webhook_delivery": "hash:b3:delivery-receipt-redacted"
+  },
+  "required_artifacts": {
+    "schema-discovery": {
+      "family_id": "schema-discovery",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:schema-discovery-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "credential-handling": {
+      "family_id": "credential-handling",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:credential-handling-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "network-policy": {
+      "family_id": "network-policy",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:network-policy-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "retry-timeout-idempotency": {
+      "family_id": "retry-timeout-idempotency",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:retry-timeout-idempotency-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "incremental-read-semantics": {
+      "family_id": "incremental-read-semantics",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:incremental-read-semantics-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "write-transaction-semantics": {
+      "family_id": "write-transaction-semantics",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:write-transaction-semantics-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "receipt-redaction": {
+      "family_id": "receipt-redaction",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:receipt-redaction-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "observability": {
+      "family_id": "observability",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:observability-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    },
+    "negative-fail-closed": {
+      "family_id": "negative-fail-closed",
+      "status": "complete-synthetic-redacted",
+      "artifact_ref": "hash:b3:negative-fail-closed-redacted",
+      "captured_at": "2026-05-18T03:52:50Z"
+    }
+  },
+  "response_contracts": [
+    {
+      "captured_at": "2026-05-18T03:52:50Z",
+      "content_type": "application/json",
+      "contract_id": "customers-contract-v1",
+      "drift_policy": "fail_closed_redacted_receipt",
+      "endpoint_id": "internal-api",
+      "envelope": "json_array",
+      "max_rows": 8,
+      "max_shaped_bytes": 1024,
+      "observed_content_type": "application/json",
+      "observed_envelope": "json_array",
+      "observed_pagination_mode": "none",
+      "observed_rows": 2,
+      "observed_schema_hash": "hash:b3:customer-schema-redacted",
+      "observed_shaped_bytes": 256,
+      "observed_status_class": "2xx",
+      "owner": "seaglass-connectors",
+      "pagination_mode": "none",
+      "response_shape_id": "customers-json-v1",
+      "schema_hash": "hash:b3:customer-schema-redacted",
+      "status_policy": "2xx",
+      "template_id": "customers-export"
+    }
+  ],
+  "unsupported_boundaries": [
+    "arbitrary-url-denied",
+    "broad-egress-denied",
+    "public-inbound-webhook-server-denied",
+    "exactly-once-denied"
+  ],
+  "assembler": {
+    "schema_version": "connector-production-evidence-assembler-input/v1",
+    "source_class": "synthetic-redacted",
+    "promotion_signal": "checker-result-only"
+  }
+}

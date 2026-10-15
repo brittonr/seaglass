@@ -1,0 +1,54 @@
+[package]
+license.workspace = true
+name = "seaglass-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Terminal-themed UI component library for Seaglass"
+authors = ["brittonr <b@robitzs.ch>"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# Dioxus ecosystem
+dioxus = { version = "0.7.6", features = ["web", "html"] }
+dioxus-core = "0.7.6"
+dioxus-signals = "0.7.6"
+dioxus-hooks = "0.7.6"
+
+# Cross-repo UI primitives
+met-core = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
+met-layout = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
+met-overlay = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
+met-widgets = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
+
+# Core types (for docking models - NO business logic)
+docking-layout = { workspace = true }
+seaglass-ui-model = { path = "../seaglass-ui-model" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+
+# Workspace shared
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+# Utilities
+tracing = "0.1.40"
+
+# Web platform
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "Storage"] }
+js-sys = "0.3.77"
+
+# Async utilities (for searchable_select, loader)
+gloo-timers = { version = "0.3.0", features = ["futures"] }
+
+# Time utilities
+time = { version = "0.3.41", features = ["std", "macros", "wasm-bindgen"] }
+web-time = { version = "1.1.0" }
+
+[features]
+default = ["web"]
+web = ["met-overlay/web", "met-widgets/web"]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }

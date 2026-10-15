@@ -1,0 +1,20 @@
+---
+source: seaglass-viewmodel/tests/snap_history_display.rs
+expression: icons
+---
+[
+    "mdi-plus-circle",
+    "mdi-minus-circle",
+    "mdi-pencil",
+    "mdi-arrow-all",
+    "mdi-function-variant",
+    "mdi-function-variant",
+    "mdi-function",
+    "mdi-link-variant-plus",
+    "mdi-link-variant-minus",
+    "mdi-shield-check",
+    "mdi-file-import",
+    "mdi-database-import",
+    "mdi-package-down",
+    "mdi-flag",
+]

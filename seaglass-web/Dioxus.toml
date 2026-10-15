@@ -1,0 +1,48 @@
+[application]
+name = "seaglass"
+default_platform = "web"
+out_dir = "dist"
+asset_dir = "assets"
+
+[web.app]
+title = "seaglass | 🌊🔍"
+
+[web.watcher]
+reload_html = true
+watch_path = ["src", "assets"]
+
+# CSS files injected into index.html at build time (before WASM loads)
+# Note: document::Stylesheet loads CSS dynamically AFTER WASM init, causing unstyled flash
+# The [web.resource] style array injects <link> tags directly into index.html head
+[web.resource]
+style = [
+    "/assets/utilities.css",
+    "/assets/component-styles.css",
+    "/assets/dioxus-bridge.css",
+    "/assets/menu-bar.css",
+    "/assets/command-palette.css",
+    "/assets/terminal-theme.css",
+    "/assets/primitives/terminal_button.css",
+    "/assets/primitives/terminal_input.css",
+    "/assets/primitives/terminal_select.css",
+    "/assets/primitives/terminal_table.css",
+    "/assets/primitives/terminal_textarea.css",
+    "/assets/primitives/checkbox.css",
+    "/assets/primitives/dialog.css",
+    "/assets/primitives/select.css",
+    "/assets/visual-mapping-editor.css",
+]
+
+[web.resource.dev]
+style = []
+script = []
+
+[bundle]
+# Production optimizations for WASM size reduction
+# Re-enabling with size optimization
+wasm_opt = true
+wasm_opt_level = "z"  # Optimize for size
+
+[web.build]
+# Additional build optimizations
+minify = true

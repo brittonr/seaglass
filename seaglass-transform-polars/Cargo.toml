@@ -1,0 +1,31 @@
+[package]
+license.workspace = true
+name = "seaglass-transform-polars"
+version = "0.1.0"
+edition = "2021"
+description = "Polars-backed transformation execution adapters for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { version = "0.4.41", features = ["serde"] }
+lazy_static = "1.4"
+paste = "1.0"
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "string_pad", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date"] }
+regex = "1.11.1"
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-nickel = { path = "../seaglass-nickel" }
+seaglass-sql = { path = "../seaglass-sql" }
+seaglass-types = { path = "../seaglass-types" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+sqlparser = "0.39"
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[features]
+default = []
+debug = []

@@ -1,0 +1,45 @@
+/* Textarea Component Styles — USGC flat, sharp, high-contrast */
+
+.textarea__container {
+    position: relative;
+}
+
+.textarea {
+    width: 100%;
+    padding: var(--space-sm) var(--space-md);
+    background-color: var(--color-bg-primary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-primary);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    resize: vertical;
+    min-height: 80px;
+    transition: border-color var(--transition-fast);
+    outline: none;
+}
+
+.textarea:focus {
+    border-color: var(--color-accent-primary);
+    border-width: 2px;
+    padding: calc(var(--space-sm) - 1px) calc(var(--space-md) - 1px);
+}
+
+.textarea::placeholder {
+    color: var(--color-text-muted);
+    opacity: 0.7;
+}
+
+.textarea--disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background-color: var(--color-bg-secondary);
+}
+
+.textarea--readonly {
+    background-color: var(--color-bg-secondary);
+    cursor: default;
+}
+
+.textarea--required {
+    border-left: 3px solid var(--color-warning);
+}

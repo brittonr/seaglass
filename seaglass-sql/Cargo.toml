@@ -1,0 +1,36 @@
+[package]
+license.workspace = true
+name = "seaglass-sql"
+version = "0.1.0"
+edition = "2021"
+authors = ["brittonr <b@robitzs.ch>"]
+description = "SQL expression engine for Seaglass validation and transformation"
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+regex = "1.10"
+logos = "0.14"
+sqlparser = "0.39"
+polars = { workspace = true, features = ["lazy", "strings", "regex", "temporal", "dtype-datetime", "dtype-date", "concat_str", "cum_agg", "rank", "cov", "cross_join", "semi_anti_join"] }
+polars-lazy = { workspace = true, features = ["strings", "concat_str", "range"] }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+chrono = { version = "0.4", features = ["serde"] }
+
+[dev-dependencies]
+hegeltest = "0.3.4"
+proptest = { version = "1", default-features = false, features = ["std"] }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+sqllogictest = { version = "0.29", default-features = false }
+differential-execution-core = { git = "https://seed.radicle.garden/z2pbwQ4Zd52M4oC1W9bLT3nQem9ay.git", rev = "cad5a7cb6c6502b0ec5dc76c51e03352260d8efd" }
+duckdb = { version = "1.10505", features = ["bundled"] }
+serde_json = { workspace = true }
+
+[features]
+default = []
+wasm = []
+

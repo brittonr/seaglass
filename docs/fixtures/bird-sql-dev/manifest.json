@@ -1,0 +1,177 @@
+{
+  "schema": "seaglass.benchmark-fixture-manifest.v2",
+  "source": "bird-sql-dev-california-schools",
+  "converter": "polars==1.32.0",
+  "files": [
+    {
+      "path": "upstream/dev.zip",
+      "role": "upstream-zip",
+      "bytes": 346207293,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "39311025b4accbbebc5062dd0acdd554ce3b48c22d131bf113fae5c663029eaa"
+    },
+    {
+      "path": "upstream/pairs.json",
+      "role": "upstream-pairs",
+      "bytes": 741332,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "6577c0ac78b9340f6de74d145e94db9c95e1fd6a10bf1fb9202400fe1691ba4f",
+      "converted_from": "upstream/dev.zip"
+    },
+    {
+      "path": "upstream/california_schools.sqlite",
+      "role": "upstream-db",
+      "bytes": 11116544,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "463d5dad5c88900fc16af42a396537b0afc0dd59cf980bf45e0addd83a152d6b",
+      "converted_from": "upstream/dev.zip"
+    },
+    {
+      "path": "tables/frpm.parquet",
+      "role": "table",
+      "bytes": 801152,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "1908d012a21ff9c927b1394400ee988ee9feadc40adfb07050c0e5fbb39ce82a",
+      "converted_from": "upstream/california_schools.sqlite"
+    },
+    {
+      "path": "tables/satscores.parquet",
+      "role": "table",
+      "bytes": 81042,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "a03505ff343d18bbe8e69f9dc04f5b8ad020a2f591b32d852fd22c75c004ae1a",
+      "converted_from": "upstream/california_schools.sqlite"
+    },
+    {
+      "path": "tables/schools.parquet",
+      "role": "table",
+      "bytes": 2324141,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "20f84e4f7c7b2b6cbb08ee9bbec25c1ae796c954762a0bd48b4c457b94569fad",
+      "converted_from": "upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q1.json",
+      "role": "sealed-answer",
+      "bytes": 468,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "87a2a826e075ad059bb9926d72ae1e50488855f38e3487b69151b15312a032a8",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q2.json",
+      "role": "sealed-answer",
+      "bytes": 317,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "c1dbac454765f28895c5bd9c43cce729bc98a561a64add2e1f42ba002cb6a60b",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q3.json",
+      "role": "sealed-answer",
+      "bytes": 230,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "475fe6b779f91b1ece68e15801bc780b95ebb5bc21f8b587065ed6d406dce4a1",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q4.json",
+      "role": "sealed-answer",
+      "bytes": 14597,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "31b3f5bf50de37dfed7aa1bb74e63391015789fdc42c25e60f74956fad96da89",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q5.json",
+      "role": "sealed-answer",
+      "bytes": 234,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "663af1ec28588ba2262788fe211927b92a3c70b01f7d2edc0b5d0f9bc150dfab",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q9.json",
+      "role": "sealed-answer",
+      "bytes": 256,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "c6a01e0f619d4224bd73614ba626011b4bdbbfc3a496aa13f44d13d492a82f1d",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q14.json",
+      "role": "sealed-answer",
+      "bytes": 260,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "274b339d3b44677d4042dedbfca65c75ae38775478fb394443aea7d0a5af9d37",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q15.json",
+      "role": "sealed-answer",
+      "bytes": 242,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "faa296199f09382e625006344b987c0623e3f421511c6253b3e81312c9179d81",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q16.json",
+      "role": "sealed-answer",
+      "bytes": 250,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "3144bdc3c1ba8a279bfb1e5f7382d4be11a0e9ccf341c3af5822716bd403a966",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q22.json",
+      "role": "sealed-answer",
+      "bytes": 200,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "b8ded437a40d6b86df7f4b3da39dd51a0702ce69cd35c43a303fc3ab78e9dd17",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q29.json",
+      "role": "sealed-answer",
+      "bytes": 212,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "fc178ada6db7b7a7a7dc8d8fe4c999fd944be0ae4b5c0d6ff19a143cdd0ca3cd",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q38.json",
+      "role": "sealed-answer",
+      "bytes": 295,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "c058acfa0884e459dce2b4d78d3209e458d735413d46552a4fcdedd5358bd3ca",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    },
+    {
+      "path": "answers/q40.json",
+      "role": "sealed-answer",
+      "bytes": 268,
+      "algorithm": "blake3-256",
+      "canonicalization": "seaglass.raw-bytes.v2",
+      "digest": "c1935165509e325ea8eb0ca1226b631ace0bac8648695e929b9807de28a984ba",
+      "converted_from": "upstream/pairs.json+upstream/california_schools.sqlite"
+    }
+  ]
+}

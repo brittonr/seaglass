@@ -1,0 +1,5 @@
+---
+source: seaglass-viewmodel/tests/snap_validation_display.rs
+expression: "format_affected_columns(&cols, 3)"
+---
+"name, email, phone, ...and 2 more"

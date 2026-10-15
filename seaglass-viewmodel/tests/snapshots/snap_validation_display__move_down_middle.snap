@@ -1,0 +1,13 @@
+---
+source: seaglass-viewmodel/tests/snap_validation_display.rs
+expression: "compute_move_down_order(5, 2)"
+---
+Some(
+    [
+        0,
+        1,
+        3,
+        2,
+        4,
+    ],
+)

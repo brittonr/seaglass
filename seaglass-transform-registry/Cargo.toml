@@ -1,0 +1,17 @@
+[package]
+license.workspace = true
+name = "seaglass-transform-registry"
+version = "0.1.0"
+edition = "2021"
+description = "Connector-neutral transformation registry behavior for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+blake3 = "1"

@@ -1,0 +1,18 @@
+---
+source: seaglass-viewmodel/tests/snap_mapping_display.rs
+expression: src_mapped
+---
+[
+    (
+        "id",
+        true,
+    ),
+    (
+        "name",
+        false,
+    ),
+    (
+        "status",
+        true,
+    ),
+]

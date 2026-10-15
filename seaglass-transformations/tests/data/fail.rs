@@ -1,0 +1,83 @@
+#[test]
+fn rejects_missing_or_invalid_parameters() {
+    crate::support::assert_missing_parameter(
+        crate::support::create(crate::support::request(
+            "Filter",
+            crate::support::EMPTY_COLUMN,
+            crate::support::EMPTY_PARAMS,
+        )),
+        "condition",
+    );
+    crate::support::assert_missing_parameter(
+        crate::support::create(crate::support::request(
+            "Export",
+            crate::support::EMPTY_COLUMN,
+            crate::support::MISSING_EXPORT_PATH_PARAMS,
+        )),
+        "output_path",
+    );
+    crate::support::assert_missing_parameter(
+        crate::support::create(crate::support::request(
+            "RemoveColumn",
+            crate::support::EMPTY_COLUMN,
+            crate::support::EMPTY_PARAMS,
+        )),
+        "columns",
+    );
+    crate::support::assert_missing_parameter(
+        crate::support::create(crate::support::request(
+            "ReorderColumns",
+            crate::support::EMPTY_COLUMN,
+            crate::support::EMPTY_PARAMS,
+        )),
+        "column_order",
+    );
+    crate::support::assert_missing_parameter(
+        crate::support::create(crate::support::request(
+            "RenameColumn",
+            crate::support::STATUS_COLUMN,
+            crate::support::MISSING_RENAME_VALUE_PARAMS,
+        )),
+        "new_name",
+    );
+    crate::support::assert_missing_parameter(
+        crate::support::create(crate::support::request(
+            "Sort",
+            crate::support::EMPTY_COLUMN,
+            crate::support::EMPTY_PARAMS,
+        )),
+        "sort configuration",
+    );
+    crate::support::assert_invalid_parameter(
+        crate::support::create(crate::support::request(
+            "Sort",
+            crate::support::EMPTY_COLUMN,
+            crate::support::INVALID_BOOLEAN_PARAMS,
+        )),
+        "ascending must be 'true' or 'false'",
+    );
+    crate::support::assert_invalid_parameter(
+        crate::support::create(crate::support::request(
+            "RemoveColumn",
+            crate::support::EMPTY_COLUMN,
+            crate::support::INVALID_ARRAY_PARAMS,
+        )),
+        "columns must be a valid JSON array",
+    );
+    assert!(matches!(
+        crate::support::create(crate::support::request(
+            crate::support::UNKNOWN_TYPE,
+            crate::support::EMPTY_COLUMN,
+            crate::support::EMPTY_PARAMS,
+        )),
+        Err(crate::support::FactoryError::UnknownType(kind)) if kind == crate::support::UNKNOWN_TYPE
+    ));
+    assert!(matches!(
+        crate::support::create(crate::support::request(
+            "RenameColumn",
+            crate::support::EMPTY_COLUMN,
+            crate::support::RENAME_PARAMS,
+        )),
+        Err(crate::support::FactoryError::EmptyColumnName)
+    ));
+}

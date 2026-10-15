@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>seaglass | 🌊🔍</title>
+    <meta content="text/html;charset=utf-8" http-equiv="Content-Type" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="UTF-8" />
+    <link rel="preload" href="/./wasm/seaglass_bg.wasm" as="fetch" type="application/wasm" crossorigin="">
+    <link rel="preload" href="/./wasm/seaglass.js" as="script">
+  </head>
+  <body>
+    <div id="main"></div>
+    <script type="module">
+      import init from "/./wasm/seaglass.js";
+      
+      init({
+        module_or_path: "/./wasm/seaglass_bg.wasm"
+      }).then((wasm) => {
+        // The main function is automatically called by wasm-bindgen
+        console.log("WASM module initialized successfully");
+      }).catch((error) => {
+        console.error("Failed to initialize WASM module:", error);
+      });
+    </script>
+  </body>
+</html>

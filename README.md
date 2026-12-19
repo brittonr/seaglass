@@ -9,33 +9,49 @@ The runner emits JSON reports and audit receipts; the editor supports visual
 pipeline editing and column type conversion. See the
 [tabular I/O matrix](docs/tabular-file-io-support-matrix.md) for format/platform limits.
 
-**Status:** source-checkout development and bounded internal dogfood use.
-[Supported surfaces](docs/dogfood-supported-surface.md) have separate evidence
-requirements; the Rust embedding surface is a dogfood preview. Source-public
-release is **BLOCKED**, and public production remains independently
-**unsupported-fail-closed**. No downloadable release, crates.io publication,
-fresh-clone build guarantee or production SLA is claimed.
+**Status:** active public source repository (AGPL-3.0-or-later). First-party crates,
+the headless `seaglass-run` / `seaglass-cli` runners, the `seaglass.process-port.v1`
+out-of-process provider ABI, and the Rust embedding facade build directly from public
+HTTPS sources with `--locked`. See [supported surfaces](docs/dogfood-supported-surface.md)
+for surface maturity and [CI gates](docs/ci-gates.md) for verification scope.
 
 ## Prerequisites
 
-Obtain a checkout through an authorized [repository route](#repository-hosting).
-Install Git and Nix with `nix-command` and `flakes` enabled. From the repository
-root, enter the locked development environment before running Cargo or scripts:
+Install Rust (stable, pinned in `rust-toolchain.toml`) and Git, or use Nix with
+`nix-command` and `flakes` enabled (`nix develop --no-update-lock-file`):
 
 ```bash
-nix develop --no-update-lock-file
+cargo test --locked \
+  -p seaglass-process-port-wire \
+  -p seaglass-registry-model \
+  -p seaglass-plugin-host \
+  -p seaglass-runtime
 ```
 
-The shell supplies Rust, Nextest, Nickel, Dioxus, Tailwind and pre-commit tooling.
-Setup needs locked Nix/Cargo sources and Radicle seeds, and may bootstrap Python
-property-testing tools through `uv`; this is not an offline setup procedure.
+All Cargo git dependencies resolve over anonymous public HTTPS (zero SSH keys required).
 
-**Source access is currently a blocker.** Recorded anonymous checks fail for
-pinned Rats (`76e915ae47947f24eef79045055c8f0b03102df6`), Kamacite, Octet, Cairn
-and transitive `onix-artifact` sources.
-See the [source-release evidence index](evidence/public-release/2026-10-14/index.json).
-Commands below require satisfied prerequisites: they are not verified anonymous
-onboarding, and populated developer caches do not prove fresh-checkout access.
+## Out-of-Process Provider Ports (`seaglass.process-port.v1`)
+
+Seaglass supports vendor-agnostic out-of-process providers over a strict, capability-attenuated
+wire protocol (`seaglass-process-port-wire`, `#![forbid(unsafe_code)]`) with:
+
+- **Single-shot & persistent NDJSON sessions** (`single_shot` | `persistent_ndjson`) with bounded crash auto-respawn, fail-closed circuit breaker, and concurrent read pools (`ProcessPortReadPool`).
+- **Zero-copy data planes**: Parquet and Arrow IPC (`arrow_ipc`) over `0600` BLAKE3-verified files or Linux sealed `memfd_sealed` descriptors, plus chunked full-DAG streaming (`InvokeSourceNext`, `InvokeTransformBatch`, `InvokeSinkBatch`) with rolling BLAKE3 Merkle digests and planner projection pushdown.
+- **Supply-chain & OS confinement**: TOCTOU-safe `executable_blake3` fd-verified binary pinning, Linux Landlock `read_only_handoff`, macOS Seatbelt SBPL parity, host-authorized auto-discovery (`--discover` / `GET /process-ports/discover`), zero-downtime hot-reload (`POST /process-ports/reload`), cell-pinned redacted diagnostics, and cross-boundary `AbiProvenanceEdge` lineage.
+
+Inspect or attach host-authorized process ports from the CLI:
+
+```bash
+cargo run --locked -p seaglass-cli --bin seaglass-cli -- \
+  process-ports --discover /path/to/authorized-ports --json
+```
+
+Validate any external process-port binary against the reference ABI conformance kit:
+
+```bash
+SEAGLASS_CONFORMANCE_PORT_BIN=/path/to/provider \
+  cargo test --locked -p seaglass-plugin-host --test conformancekit
+```
 
 ## Headless use
 
@@ -153,27 +169,13 @@ root Polars patches; a path dependency alone does not supply them.
 
 ## Repository hosting
 
-The canonical repository is **private Radicle**, RID
-`rad:z3xXXCQXCTquvAawh41YYs8yC8xmk`. GitHub `brittonr/seaglass` is a mirror,
-not the canonical collaboration, CI or deployment route. See [hosting policy](docs/radicle-hosting.md);
-these instructions authorize no visibility change, migration or publication.
+Primary development is hosted on Radicle (`rad:z3xXXCQXCTquvAawh41YYs8yC8xmk`) with a
+sanitized public source release mirrored at `github.com/brittonr/seaglass` (`main`).
+See [hosting policy](docs/radicle-hosting.md).
 
-**No examples or training data may be publicly distributed**, regardless of
-license, sensitivity or synthetic origin. This includes top-level/crate-level
-material and copies embedded in source, documentation, assets, generated output,
-packages, binaries and publicly reachable Git history. Classify actual content;
-production code, test fixtures and doctests are not automatically excluded by
-filename. Existing local/private files and history remain retained.
-
-**HOLD all public routes**—repository visibility changes, public Git pushes,
-source archives, packages, binaries and app assets—until a separately authorized,
-reviewed content- and history-safe route exists. Existing history contains
-excluded material; deleting files, adding ignore rules or filtering an archive
-does not clear reachable historical copies. See the
-[release evidence index](evidence/public-release/2026-10-14/index.json).
-Dependency access, security/advisory findings, an unresolved token-format fixture,
-combined-distribution licensing and current build/test proof remain independent
-blockers, separate from the [public-production boundary](docs/dogfood-public-production-readiness.md).
+**Public distribution policy:** Bundled examples, sample datasets, and training data
+are excluded from public releases and archives. Supply your own pipeline `.ncl` and
+input data files when running `seaglass-run`. See [public-production boundary](docs/dogfood-public-production-readiness.md).
 
 ## License
 

@@ -222,6 +222,12 @@ polars-mem-engine = { path = "patches/polars-mem-engine" }
 easyexcel-core = { path = "vendor/easyexcel-biff8/easyexcel-core-0.1.0-alpha.1" }
 easyexcel-writer = { path = "vendor/easyexcel-biff8/easyexcel-writer-0.1.0-alpha.1" }
 
+# Upstream brittonr/rats@76e915ae declares DioxusLabs/components via ssh://;
+# redirect to public HTTPS so anonymous clones resolve without SSH keys.
+[patch."ssh://git@github.com/DioxusLabs/components.git"]
+dioxus-attributes = { git = "https://github.com/DioxusLabs/components.git", rev = "ccdb07f69383de008a0afadda0e5ab7ec14c1a9c" }
+dioxus-primitives = { git = "https://github.com/DioxusLabs/components.git", rev = "ccdb07f69383de008a0afadda0e5ab7ec14c1a9c" }
+
 [profile]
 
 # Quick development build for WASM with size optimization

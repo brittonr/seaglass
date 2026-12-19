@@ -13,7 +13,7 @@ blake3 = "1"
 bytemuck = { version = "1", features = ["must_cast"] }
 chrono = { version = "0.4", features = ["serde"] }
 seaglass-kernel = { path = "../seaglass-kernel" }
-seaglass-execution-graph = { package = "execution-graph-core", git = "https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git", rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b" }
+seaglass-execution-graph = { package = "execution-graph-core", git = "https://seed.radicle.garden/z2oYsb9jGTyp68BKYhzpivY1eK58a.git", rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
 seaglass-content-identity = { path = "../seaglass-content-identity" }
 seaglass-preserves = { path = "../seaglass-preserves" }

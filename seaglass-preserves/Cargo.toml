@@ -9,7 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-kamacite-core = { git = "ssh://git@github.com/OnixResearch/kamacite.git", rev = "b21732a7458b660367f7281c717a5acc3f8c8190" }
+kamacite-core = { git = "https://github.com/OnixResearch/kamacite.git", rev = "b21732a7458b660367f7281c717a5acc3f8c8190" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 preserves = "=5.0.0-rc.7"

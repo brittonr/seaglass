@@ -1969,7 +1969,7 @@ dependencies = [
 [[package]]
 name = "dioxus-attributes"
 version = "0.1.0"
-source = "git+ssh://git@github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"
+source = "git+https://github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"
 dependencies = [
  "dioxus-rsx",
  "proc-macro2",
@@ -2283,7 +2283,7 @@ dependencies = [
 [[package]]
 name = "dioxus-primitives"
 version = "0.0.1"
-source = "git+ssh://git@github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"
+source = "git+https://github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"
 dependencies = [
  "dioxus",
  "dioxus-attributes",
@@ -2866,7 +2866,7 @@ dependencies = [
 [[package]]
 name = "execution-graph-core"
 version = "0.1.0"
-source = "git+https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git?rev=03736f1ec46c377ff86b451260ad68aa70ff3b0b#03736f1ec46c377ff86b451260ad68aa70ff3b0b"
+source = "git+https://seed.radicle.garden/z2oYsb9jGTyp68BKYhzpivY1eK58a.git?rev=03736f1ec46c377ff86b451260ad68aa70ff3b0b#03736f1ec46c377ff86b451260ad68aa70ff3b0b"
 dependencies = [
  "serde",
 ]
@@ -4525,7 +4525,7 @@ dependencies = [
 [[package]]
 name = "kamacite-core"
 version = "0.1.0"
-source = "git+ssh://git@github.com/OnixResearch/kamacite.git?rev=b21732a7458b660367f7281c717a5acc3f8c8190#b21732a7458b660367f7281c717a5acc3f8c8190"
+source = "git+https://github.com/OnixResearch/kamacite.git?rev=b21732a7458b660367f7281c717a5acc3f8c8190#b21732a7458b660367f7281c717a5acc3f8c8190"
 dependencies = [
  "blake3",
  "preserves",
@@ -5103,7 +5103,7 @@ dependencies = [
 [[package]]
 name = "met-core"
 version = "0.1.0"
-source = "git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
 dependencies = [
  "dioxus",
 ]
@@ -5111,7 +5111,7 @@ dependencies = [
 [[package]]
 name = "met-layout"
 version = "0.1.0"
-source = "git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
 dependencies = [
  "dioxus",
  "met-core",
@@ -5121,7 +5121,7 @@ dependencies = [
 [[package]]
 name = "met-overlay"
 version = "0.1.0"
-source = "git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
@@ -5132,7 +5132,7 @@ dependencies = [
 [[package]]
 name = "met-widgets"
 version = "0.1.0"
-source = "git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
@@ -7519,7 +7519,7 @@ dependencies = [
 [[package]]
 name = "ratcore"
 version = "0.1.0"
-source = "git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
 dependencies = [
  "blake3",
 ]

@@ -144,13 +144,13 @@
             --replace-fail 'docking-layout = { git = "https://seed.radicle.garden/z347fpCB9McpQfpThvw5fjndcYbjq.git", rev = "8b60a86589081bfa28de137e9223922fd2715c19" }' 'docking-layout = { path = "../docking-layout" }'
           manifest="$out/seaglass-ui/Cargo.toml"
           substituteInPlace "$manifest" \
-            --replace-fail 'met-core = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }' 'met-core = { path = "../../rats-src/meteorite/crates/met-core" }' \
-            --replace-fail 'met-layout = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }' 'met-layout = { path = "../../rats-src/meteorite/crates/met-layout" }' \
-            --replace-fail 'met-overlay = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }' 'met-overlay = { path = "../../rats-src/meteorite/crates/met-overlay", default-features = false }' \
-            --replace-fail 'met-widgets = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }' 'met-widgets = { path = "../../rats-src/meteorite/crates/met-widgets", default-features = false }'
+            --replace-fail 'met-core = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }' 'met-core = { path = "../../rats-src/meteorite/crates/met-core" }' \
+            --replace-fail 'met-layout = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }' 'met-layout = { path = "../../rats-src/meteorite/crates/met-layout" }' \
+            --replace-fail 'met-overlay = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }' 'met-overlay = { path = "../../rats-src/meteorite/crates/met-overlay", default-features = false }' \
+            --replace-fail 'met-widgets = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }' 'met-widgets = { path = "../../rats-src/meteorite/crates/met-widgets", default-features = false }'
           graph_manifest="$out/seaglass-types/Cargo.toml"
           substituteInPlace "$graph_manifest" \
-            --replace-fail 'seaglass-execution-graph = { package = "execution-graph-core", git = "https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git", rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b" }' 'seaglass-execution-graph = { package = "execution-graph-core", path = "../../execution-graph" }'
+            --replace-fail 'seaglass-execution-graph = { package = "execution-graph-core", git = "https://seed.radicle.garden/z2oYsb9jGTyp68BKYhzpivY1eK58a.git", rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b" }' 'seaglass-execution-graph = { package = "execution-graph-core", path = "../../execution-graph" }'
           nickel_manifest="$out/seaglass-nickel-eval/Cargo.toml"
           substituteInPlace "$nickel_manifest" \
             --replace-fail 'radicle-nickel-eval = { package = "nickel-eval", git = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git", rev = "refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028" }' 'radicle-nickel-eval = { package = "nickel-eval", path = "../../nickel-eval" }'
@@ -162,16 +162,15 @@
             --replace-fail 'durable-file-publication = { git = "https://seed.radicle.garden/z3tAR4For7qw8ZirkJzoDw1VNDDLM.git", rev = "c57f01d9d80f27d4893961d75a31bf9c95d1f6c8" }' 'durable-file-publication = { path = "../../durable-file-publication" }'
           preserves_manifest="$out/seaglass-preserves/Cargo.toml"
           substituteInPlace "$preserves_manifest" \
-            --replace-fail 'kamacite-core = { git = "ssh://git@github.com/OnixResearch/kamacite.git", rev = "b21732a7458b660367f7281c717a5acc3f8c8190" }' 'kamacite-core = { path = "../../kamacite/crates/kamacite-core" }'
+            --replace-fail 'kamacite-core = { git = "https://github.com/OnixResearch/kamacite.git", rev = "b21732a7458b660367f7281c717a5acc3f8c8190" }' 'kamacite-core = { path = "../../kamacite/crates/kamacite-core" }'
           substituteInPlace "$out/Cargo.lock" \
-            --replace-fail 'source = "git+ssh://git@github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"' 'source = "git+https://github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"' \
-            --replace-fail 'source = "git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"' "" \
-            --replace-fail 'source = "git+https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git?rev=03736f1ec46c377ff86b451260ad68aa70ff3b0b#03736f1ec46c377ff86b451260ad68aa70ff3b0b"' "" \
+            --replace-fail 'source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"' "" \
+            --replace-fail 'source = "git+https://seed.radicle.garden/z2oYsb9jGTyp68BKYhzpivY1eK58a.git?rev=03736f1ec46c377ff86b451260ad68aa70ff3b0b#03736f1ec46c377ff86b451260ad68aa70ff3b0b"' "" \
             --replace-fail 'source = "git+https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git?rev=refs%2Fnamespaces%2Fz6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx%2Frefs%2Ftags%2Fseaglass-literal-strings-20261028#d718bb544dfea9fdccf2d2844b55fd045df61bbf"' "" \
             --replace-fail 'source = "git+https://seed.radicle.garden/zA14jhTdwST4PxPBdsryc4zS7Kpq.git?rev=f4712fb23acfc8333d205f43c9086e8b9d5f2601#f4712fb23acfc8333d205f43c9086e8b9d5f2601"' "" \
             --replace-fail 'source = "git+https://seed.radicle.garden/z3tAR4For7qw8ZirkJzoDw1VNDDLM.git?rev=c57f01d9d80f27d4893961d75a31bf9c95d1f6c8#c57f01d9d80f27d4893961d75a31bf9c95d1f6c8"' "" \
             --replace-fail 'source = "git+https://seed.radicle.garden/z347fpCB9McpQfpThvw5fjndcYbjq.git?rev=8b60a86589081bfa28de137e9223922fd2715c19#8b60a86589081bfa28de137e9223922fd2715c19"' "" \
-            --replace-fail 'source = "git+ssh://git@github.com/OnixResearch/kamacite.git?rev=b21732a7458b660367f7281c717a5acc3f8c8190#b21732a7458b660367f7281c717a5acc3f8c8190"' ""
+            --replace-fail 'source = "git+https://github.com/OnixResearch/kamacite.git?rev=b21732a7458b660367f7281c717a5acc3f8c8190#b21732a7458b660367f7281c717a5acc3f8c8190"' ""
         '';
         withPreservesSchemas = attrs: {
           preBuild = (attrs.preBuild or "") + ''
@@ -815,13 +814,13 @@
           branch = "0.7"
           replace-with = "vendored-sources"
 
-          [source."git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6"]
-          git = "ssh://git@github.com/brittonr/rats.git"
+          [source."git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6"]
+          git = "https://github.com/brittonr/rats.git"
           rev = "76e915ae47947f24eef79045055c8f0b03102df6"
           replace-with = "vendored-sources"
 
-          [source."git+https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git?rev=03736f1ec46c377ff86b451260ad68aa70ff3b0b"]
-          git = "https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git"
+          [source."git+https://seed.radicle.garden/z2oYsb9jGTyp68BKYhzpivY1eK58a.git?rev=03736f1ec46c377ff86b451260ad68aa70ff3b0b"]
+          git = "https://seed.radicle.garden/z2oYsb9jGTyp68BKYhzpivY1eK58a.git"
           rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b"
           replace-with = "vendored-sources"
 
@@ -850,8 +849,8 @@
           rev = "cad5a7cb6c6502b0ec5dc76c51e03352260d8efd"
           replace-with = "vendored-sources"
 
-          [source."git+ssh://git@github.com/OnixResearch/kamacite.git?rev=b21732a7458b660367f7281c717a5acc3f8c8190"]
-          git = "ssh://git@github.com/OnixResearch/kamacite.git"
+          [source."git+https://github.com/OnixResearch/kamacite.git?rev=b21732a7458b660367f7281c717a5acc3f8c8190"]
+          git = "https://github.com/OnixResearch/kamacite.git"
           rev = "b21732a7458b660367f7281c717a5acc3f8c8190"
           replace-with = "vendored-sources"
 

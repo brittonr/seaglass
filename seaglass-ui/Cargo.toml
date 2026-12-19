@@ -17,10 +17,10 @@ dioxus-signals = "0.7.6"
 dioxus-hooks = "0.7.6"
 
 # Cross-repo UI primitives
-met-core = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
-met-layout = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
-met-overlay = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
-met-widgets = { git = "ssh://git@github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
+met-core = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
+met-layout = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
+met-overlay = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
+met-widgets = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
 
 # Core types (for docking models - NO business logic)
 docking-layout = { workspace = true }

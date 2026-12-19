@@ -5103,7 +5103,7 @@ dependencies = [
 [[package]]
 name = "met-core"
 version = "0.1.0"
-source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=b53d566fad437b06b80a3e7dc5218f6bd969dca6#b53d566fad437b06b80a3e7dc5218f6bd969dca6"
 dependencies = [
  "dioxus",
 ]
@@ -5111,7 +5111,7 @@ dependencies = [
 [[package]]
 name = "met-layout"
 version = "0.1.0"
-source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=b53d566fad437b06b80a3e7dc5218f6bd969dca6#b53d566fad437b06b80a3e7dc5218f6bd969dca6"
 dependencies = [
  "dioxus",
  "met-core",
@@ -5121,7 +5121,7 @@ dependencies = [
 [[package]]
 name = "met-overlay"
 version = "0.1.0"
-source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=b53d566fad437b06b80a3e7dc5218f6bd969dca6#b53d566fad437b06b80a3e7dc5218f6bd969dca6"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
@@ -5132,11 +5132,12 @@ dependencies = [
 [[package]]
 name = "met-widgets"
 version = "0.1.0"
-source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=b53d566fad437b06b80a3e7dc5218f6bd969dca6#b53d566fad437b06b80a3e7dc5218f6bd969dca6"
 dependencies = [
  "dioxus",
  "dioxus-primitives",
  "met-core",
+ "met-layout",
  "ratcore",
  "wasm-bindgen",
  "web-sys",
@@ -7519,7 +7520,7 @@ dependencies = [
 [[package]]
 name = "ratcore"
 version = "0.1.0"
-source = "git+https://github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"
+source = "git+https://github.com/brittonr/rats.git?rev=b53d566fad437b06b80a3e7dc5218f6bd969dca6#b53d566fad437b06b80a3e7dc5218f6bd969dca6"
 dependencies = [
  "blake3",
 ]

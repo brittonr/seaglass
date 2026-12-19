@@ -11,16 +11,16 @@ workspace = true
 
 [dependencies]
 # Dioxus ecosystem
-dioxus = { version = "0.7.6", features = ["web", "html"] }
-dioxus-core = "0.7.6"
-dioxus-signals = "0.7.6"
-dioxus-hooks = "0.7.6"
+dioxus = { version = "0.7.10", features = ["web", "html"] }
+dioxus-core = "0.7.10"
+dioxus-signals = "0.7.10"
+dioxus-hooks = "0.7.10"
 
 # Cross-repo UI primitives
-met-core = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
-met-layout = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6" }
-met-overlay = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
-met-widgets = { git = "https://github.com/brittonr/rats.git", rev = "76e915ae47947f24eef79045055c8f0b03102df6", default-features = false }
+met-core = { git = "https://github.com/brittonr/rats.git", rev = "b53d566fad437b06b80a3e7dc5218f6bd969dca6" }
+met-layout = { git = "https://github.com/brittonr/rats.git", rev = "b53d566fad437b06b80a3e7dc5218f6bd969dca6" }
+met-overlay = { git = "https://github.com/brittonr/rats.git", rev = "b53d566fad437b06b80a3e7dc5218f6bd969dca6", default-features = false }
+met-widgets = { git = "https://github.com/brittonr/rats.git", rev = "b53d566fad437b06b80a3e7dc5218f6bd969dca6", default-features = false }
 
 # Core types (for docking models - NO business logic)
 docking-layout = { workspace = true }

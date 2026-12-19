@@ -351,6 +351,11 @@ fn existing_disk_probe_path(path: &Path) -> Result<std::path::PathBuf, PlatformE
 }
 
 #[cfg(unix)]
+fn widening_u64<T: Into<u64>>(value: T) -> u64 {
+    value.into()
+}
+
+#[cfg(unix)]
 fn disk_available_bytes(path: &Path) -> Result<u64, PlatformError> {
     use std::ffi::CString;
     use std::mem::MaybeUninit;
@@ -374,7 +379,7 @@ fn disk_available_bytes(path: &Path) -> Result<u64, PlatformError> {
 
     // SAFETY: statvfs succeeded, stat is initialized
     let stat = unsafe { stat.assume_init() };
-    let available_bytes = stat.f_bavail.saturating_mul(stat.f_frsize);
+    let available_bytes = widening_u64(stat.f_bavail).saturating_mul(widening_u64(stat.f_frsize));
     Ok(available_bytes)
 }
 

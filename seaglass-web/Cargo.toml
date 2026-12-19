@@ -61,11 +61,11 @@ regex = "1.0"
 anyhow = "1.0"
 
 # UI Framework
-dioxus = { version = "0.7.6", features = ["web", "router", "html", "asset"] }
-dioxus-core = { version = "0.7.6" }
-dioxus-signals = { version = "0.7.6" }
-dioxus-hooks = { version = "0.7.6" }
-dioxus-document = { version = "0.7.6" }
+dioxus = { version = "0.7.10", features = ["web", "router", "html", "asset"] }
+dioxus-core = { version = "0.7.10" }
+dioxus-signals = { version = "0.7.10" }
+dioxus-hooks = { version = "0.7.10" }
+dioxus-document = { version = "0.7.10" }
 dioxus-radio = "0.7.0"
 dioxus-sdk = { version = "0.7.0", features = ["storage"] }
 

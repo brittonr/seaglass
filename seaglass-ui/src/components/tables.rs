@@ -99,14 +99,21 @@ fn table_column_to_meteorite(column: TableColumn) -> met_widgets::data_table::Ta
         label: column.label,
         sortable: column.sortable,
         width: column.width,
+        header: None,
+        class: String::new(),
     }
 }
 
 fn table_row_to_meteorite(row: TableRow) -> met_widgets::data_table::TableRow {
     met_widgets::data_table::TableRow {
         id: row.id,
-        cells: row.cells,
+        cells: row
+            .cells
+            .into_iter()
+            .map(met_widgets::data_table::TableCell::text)
+            .collect(),
         selected: row.selected,
+        class: String::new(),
     }
 }
 
@@ -135,6 +142,9 @@ fn data_table_legacy_classes() -> met_widgets::data_table::DataTableClasses {
         column_label: "column-label".to_string(),
         sort_indicator: "sort-indicator".to_string(),
         empty: "table-empty".to_string(),
+        group: "table-group".to_string(),
+        diagnostics: "table-diagnostics".to_string(),
+        cell: "table-cell".to_string(),
     }
 }
 
@@ -168,5 +178,28 @@ mod tests {
             table_variant_to_meteorite(TableVariant::Compact),
             met_widgets::data_table::TableVariant::Compact
         );
+    }
+
+    #[test]
+    fn table_row_mapping_wraps_text_cells_and_legacy_classes() {
+        let row = TableRow {
+            id: "row-1".to_string(),
+            cells: vec!["Alice".to_string(), "42".to_string()],
+            selected: true,
+        };
+        let mapped = table_row_to_meteorite(row);
+        assert_eq!(mapped.id, "row-1");
+        assert!(mapped.selected);
+        assert!(
+            mapped.cells
+                == vec![
+                    met_widgets::data_table::TableCell::text("Alice"),
+                    met_widgets::data_table::TableCell::text("42"),
+                ]
+        );
+        let classes = data_table_legacy_classes();
+        assert_eq!(classes.group, "table-group");
+        assert_eq!(classes.diagnostics, "table-diagnostics");
+        assert_eq!(classes.cell, "table-cell");
     }
 }

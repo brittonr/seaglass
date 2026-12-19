@@ -61,7 +61,7 @@ pub fn decode_base64_strict(
         });
     }
     let mut out = Vec::with_capacity(max_out);
-    for (idx, quad) in raw.chunks_exact(4).enumerate() {
+    for (idx, quad) in raw.as_chunks::<4>().0.iter().enumerate() {
         let is_last = idx.saturating_add(1).saturating_mul(4) == raw.len();
         let decoded = decode_base64_quad(quad, is_last)?;
         out.extend_from_slice(&decoded.bytes[..decoded.len]);

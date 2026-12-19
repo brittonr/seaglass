@@ -74,7 +74,7 @@ done
         std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700))
             .expect("chmod script");
         assert!(script_path.is_file());
-        assert!(!proto.is_empty());
+        assert_ne!(proto, "");
         script_path
     }
 
@@ -204,7 +204,7 @@ done
         assert_eq!(diff.rows[0].changed_cells[0].column, "status");
         assert_eq!(diff.rows[0].changed_cells[0].before.as_deref(), Some("ok"));
         assert_eq!(diff.rows[0].changed_cells[0].after.as_deref(), Some("OK"));
-        assert!(diff.rows[0].pinned_diagnostics.is_empty());
+        assert_eq!(diff.rows[0].pinned_diagnostics.len(), 0);
         assert_eq!(diff.rows[1].pinned_diagnostics.len(), 1);
         assert_eq!(
             diff.rows[1].pinned_diagnostics[0].rule_id.as_deref(),

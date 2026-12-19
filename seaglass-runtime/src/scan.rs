@@ -59,7 +59,7 @@ pub fn discover_authorized_process_ports(
     let mut canonical_roots = crate::native::canonicalize_authorized_roots(authorized_roots)?;
     canonical_roots.sort();
     canonical_roots.dedup();
-    debug_assert!(!canonical_roots.is_empty());
+    debug_assert_ne!(canonical_roots.len(), 0);
     debug_assert_eq!(MAX_DISCOVERY_DEPTH, 2);
 
     let mut state = TraversalState::new();
@@ -270,8 +270,8 @@ fn derive_descriptor_provider_names(
     config_path: &std::path::Path,
     executable: &str,
 ) -> Vec<String> {
-    debug_assert!(!JSON_DESCRIPTOR_SUFFIX.is_empty());
-    debug_assert!(!NICKEL_DESCRIPTOR_SUFFIX.is_empty());
+    debug_assert_ne!(JSON_DESCRIPTOR_SUFFIX, "");
+    debug_assert_ne!(NICKEL_DESCRIPTOR_SUFFIX, "");
     if let Some(name) = config_path.file_name().and_then(std::ffi::OsStr::to_str) {
         let lower = name.to_ascii_lowercase();
         let suffix_len = if lower.ends_with(JSON_DESCRIPTOR_SUFFIX) {

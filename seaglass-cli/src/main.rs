@@ -110,6 +110,25 @@ fn run_cli() -> Result<()> {
         return crate::cli::commands::processports::handle(ports_matches);
     }
 
+    if let Some(tui_matches) = matches.subcommand_matches("tui") {
+        initialize_transformations()?;
+        return crate::cli::commands::tui::handle(tui_matches);
+    }
+
+    if let Some(diff_matches) = matches.subcommand_matches("diff") {
+        return crate::cli::commands::diff::handle(diff_matches);
+    }
+
+    if let Some(conn_matches) = matches.subcommand_matches("connections") {
+        initialize_transformations()?;
+        return crate::cli::commands::connections::handle(conn_matches);
+    }
+
+    if let Some(compile_matches) = matches.subcommand_matches("compile") {
+        initialize_transformations()?;
+        return crate::cli::commands::compile::handle(compile_matches);
+    }
+
     if matches.contains_id("pipeline") {
         if let Some(details) = matches
             .get_one::<String>("output")

@@ -22,7 +22,7 @@ struct TransformScriptSpec<'a> {
 }
 
 fn mock_transform_script(spec: TransformScriptSpec<'_>) -> String {
-    debug_assert!(!spec.provider.is_empty());
+    debug_assert_ne!(spec.provider, "");
     let output_hash = seaglass_registry_model::process_port_blake3_hex(spec.output_bytes);
     let output_b64 = seaglass_registry_model::encode_standard_base64(spec.output_bytes);
     let schema_hash = seaglass_registry_model::process_port_blake3_hex(b"id:int64,score:utf8");
@@ -47,7 +47,7 @@ esac"#,
         input_hash = spec.input_hash,
         byte_len = spec.output_bytes.len(),
     );
-    debug_assert!(!body.is_empty());
+    debug_assert_ne!(body, "");
     if spec.is_persistent {
         format!("while IFS= read -r req; do\n{body}\ndone")
     } else {

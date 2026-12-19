@@ -14,6 +14,7 @@
 mod admission;
 mod budget;
 mod compile;
+pub mod contracts;
 mod digest;
 mod domain;
 mod engine;

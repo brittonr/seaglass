@@ -5,9 +5,9 @@
 )]
 use chrono::{DateTime, Utc};
 use seaglass_runtime::{
-    ExecutionOptions, FileRuntimeRequest, InMemoryRuntimeRequest, InputSource, NodeSpec,
-    OutputMode, PipelineSpec, RuntimeColumn, RuntimeFilePolicy, RuntimeTable, TransformationSpec,
-    execute_file, execute_in_memory,
+    execute_file, execute_in_memory, ExecutionOptions, FileRuntimeRequest, InMemoryRuntimeRequest,
+    InputSource, NodeSpec, OutputMode, PipelineSpec, RuntimeColumn, RuntimeFilePolicy,
+    RuntimeTable, TransformationSpec,
 };
 use std::path::PathBuf;
 
@@ -21,26 +21,29 @@ fn fixture_path(name: &str) -> PathBuf {
 }
 
 fn uppercase_spec() -> PipelineSpec {
-    debug_assert!(!CREATED_AT.is_empty());
+    debug_assert_ne!(CREATED_AT, "");
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec { id: "upper".to_string().try_into().expect("valid fixture ID"), name: "Upper".to_string(),
-    role: None,
-    input_source: InputSource::Original,
-    join_source: None,
-    position: None,
-    validations: Vec::new(),
-    transformations: vec![TransformationSpec {
-        type_name: "UpperCase".to_string(),
-        column: "name".to_string(),
-        description: String::new(),
-        enabled: true,
-        params: None,
-        where_clause: None,
-        validate: None,
-        output_mode: OutputMode::Replace,
-        order: 0,
-    }], });
+    spec.pipeline.push(NodeSpec {
+        id: "upper".to_string().try_into().expect("valid fixture ID"),
+        name: "Upper".to_string(),
+        role: None,
+        input_source: InputSource::Original,
+        join_source: None,
+        position: None,
+        validations: Vec::new(),
+        transformations: vec![TransformationSpec {
+            type_name: "UpperCase".to_string(),
+            column: "name".to_string(),
+            description: String::new(),
+            enabled: true,
+            params: None,
+            where_clause: None,
+            validate: None,
+            output_mode: OutputMode::Replace,
+            order: 0,
+        }],
+    });
     debug_assert_eq!(spec.pipeline.len(), 1);
     spec
 }
@@ -106,7 +109,10 @@ fn in_memory_and_file_json_produce_same_output() -> Result<(), String> {
         .output
         .column_display_values("name")
         .map_err(|error| format!("failed to read file name column: {error}"))?;
-    assert_eq!(file_names, in_memory_names, "the JSON file matches the in-memory spec");
+    assert_eq!(
+        file_names, in_memory_names,
+        "the JSON file matches the in-memory spec"
+    );
 
     assert_eq!(
         in_memory_result.metadata.backend.as_str(),
@@ -136,7 +142,11 @@ fn json_compatibility_format_loads_successfully() -> Result<(), String> {
         .output
         .column_display_values("name")
         .map_err(|error| format!("failed to read name column: {error}"))?;
-    assert_eq!(names, vec!["alice", "bob"], "a pipeline with no nodes passes rows through");
+    assert_eq!(
+        names,
+        vec!["alice", "bob"],
+        "a pipeline with no nodes passes rows through"
+    );
     assert_eq!(result.metadata.backend.as_str(), "polars");
 
     Ok(())
@@ -174,7 +184,7 @@ fn negative_missing_file_returns_structured_error() -> Result<(), String> {
 
 #[test]
 fn negative_invalid_syntax_returns_structured_error() -> Result<(), String> {
-    debug_assert!(!CREATED_AT.is_empty());
+    debug_assert_ne!(CREATED_AT, "");
 
     let dir = tempfile::tempdir().map_err(|error| format!("tempdir failed: {error}"))?;
     let bad_path = dir.path().join("bad.json");

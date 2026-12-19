@@ -48,7 +48,7 @@ impl ProviderEndpointStreamHost for super::single::ProcessPortHost {
         seaglass_registry_model::ProviderDispatchError,
     > {
         let request = stream_req.request;
-        debug_assert!(!request.endpoint.is_empty());
+        debug_assert_ne!(request.endpoint, "");
         let (_, endpoint) = self
             .resolve_source_endpoint(&request.provider, &request.endpoint)
             .ok_or_else(|| {
@@ -100,7 +100,7 @@ impl ProviderEndpointStreamHost for super::single::ProcessPortHost {
         seaglass_registry_model::SinkStreamSummary,
         seaglass_registry_model::ProviderDispatchError,
     > {
-        debug_assert!(!request.endpoint.is_empty());
+        debug_assert_ne!(request.endpoint, "");
         if !self.supports_chunked_streaming(&request.provider) {
             return Err(seaglass_registry_model::ProviderDispatchError::provider(
                 "process-port chunked sink streaming requires persistent_ndjson and chunked_streaming capability",
@@ -136,7 +136,7 @@ impl ProviderEndpointStreamHost for super::single::ProcessPortHost {
         seaglass_registry_model::TransformStreamSummary,
         seaglass_registry_model::ProviderDispatchError,
     > {
-        debug_assert!(!request.endpoint.is_empty());
+        debug_assert_ne!(request.endpoint, "");
         if !self.supports_chunked_streaming(&request.provider) {
             return Err(seaglass_registry_model::ProviderDispatchError::provider(
                 "process-port chunked transform streaming requires persistent_ndjson and chunked_streaming capability",

@@ -31,7 +31,7 @@ use seaglass_daemon::pipeline_source::{
     PipelineSourceText,
 };
 use seaglass_daemon::ports::{AttachedProcessSession, ProcessPortHostAuthority};
-use seaglass_daemon::routes::{health, pipeline, ports, process};
+use seaglass_daemon::routes::{health, pipeline, ports, process, workbench};
 use seaglass_daemon::state::{AppState, LoadedPipeline};
 
 const DEFAULT_ENV_FILTER: &str = "seaglass_daemon=info,h3_iroh=info";
@@ -76,10 +76,7 @@ fn default_env_filter() -> MainResult<tracing_subscriber::EnvFilter> {
 }
 
 fn init_tracing() -> MainResult<()> {
-    debug_assert!(
-        !DEFAULT_ENV_FILTER.is_empty(),
-        "default env filter must be set"
-    );
+    debug_assert_ne!(DEFAULT_ENV_FILTER, "", "default env filter must be set");
 
     let env_filter = match tracing_subscriber::EnvFilter::try_from_default_env() {
         Ok(env_filter) => env_filter,
@@ -95,7 +92,7 @@ fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 async fn bind_endpoint(cli: &Cli) -> MainResult<iroh::Endpoint> {
-    debug_assert!(!IROH_H3_ALPN_LABEL.is_empty(), "ALPN label must be set");
+    debug_assert_ne!(IROH_H3_ALPN_LABEL, "", "ALPN label must be set");
 
     let mut builder = if cli.no_relay {
         let mut builder = iroh::Endpoint::builder(iroh::endpoint::presets::Empty);
@@ -243,6 +240,10 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/process-ports/discover", get(ports::discover_handler))
         .route("/process-ports/reload", post(ports::reload_handler))
         .route("/preview", post(ports::preview_handler))
+        .route("/ai/profile", post(workbench::profile_handler))
+        .route("/ai/synthesize", post(workbench::synthesize_handler))
+        .route("/diff", post(workbench::diff_handler))
+        .route("/offload/execute", post(workbench::offload_execute_handler))
         .with_state(state)
 }
 
@@ -482,8 +483,8 @@ mod tests {
 
         assert_eq!(loaded.source, STARTUP_PIPELINE_SOURCE);
         assert_eq!(loaded.metadata.node_count, EXPECTED_STARTUP_NODE_COUNT);
-        assert!(loaded.metadata.input_columns.is_empty());
-        assert!(loaded.metadata.output_columns.is_empty());
+        assert_eq!(loaded.metadata.input_columns.len(), 0);
+        assert_eq!(loaded.metadata.output_columns.len(), 0);
         let _ = std::fs::remove_file(&path);
     }
 

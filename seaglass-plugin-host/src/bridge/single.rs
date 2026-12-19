@@ -107,7 +107,7 @@ impl ProcessPortHost {
             limits,
             config.allowed_capabilities,
         );
-        debug_assert!(!authority_handle.is_empty());
+        debug_assert_ne!(authority_handle, "");
         Ok(Self {
             executable,
             args: config.args,

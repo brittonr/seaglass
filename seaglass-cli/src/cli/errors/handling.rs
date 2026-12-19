@@ -4,6 +4,7 @@ type Error = crate::cli::errors::Error;
 
 const EXIT_GENERAL: i32 = 1;
 const EXIT_MISSING_FILE: i32 = 2;
+const EXIT_DIFF_DRIFT: i32 = 2;
 const EXIT_CONFIG: i32 = 3;
 const EXIT_RUNTIME: i32 = 4;
 
@@ -120,6 +121,7 @@ fn show_debug_info_if_enabled(error: &Error) {
 pub(crate) fn determine_exit_code(error: &Error) -> i32 {
     match error {
         Error::InputFileNotFound { .. } | Error::PipelineLoad { .. } => EXIT_MISSING_FILE,
+        Error::DiffDriftDetected { .. } => EXIT_DIFF_DRIFT,
         Error::PipelineConfig { .. }
         | Error::PipelineValidation { .. }
         | Error::InvalidArguments { .. }

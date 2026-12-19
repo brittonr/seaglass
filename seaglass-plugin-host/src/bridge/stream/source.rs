@@ -17,8 +17,8 @@ pub(super) fn execute_batches(
     seaglass_registry_model::SourceStreamSummary,
     seaglass_registry_model::ProviderDispatchError,
 > {
-    debug_assert!(!dispatch.provider.is_empty());
-    debug_assert!(!dispatch.endpoint.is_empty());
+    debug_assert_ne!(dispatch.provider, "");
+    debug_assert_ne!(dispatch.endpoint, "");
     match host.session_mode {
         seaglass_registry_model::ProcessPortSessionMode::SingleShot => {
             let response = host
@@ -89,7 +89,7 @@ fn run_persistent(
     seaglass_registry_model::SourceStreamSummary,
     seaglass_registry_model::ProviderDispatchError,
 > {
-    debug_assert!(!dispatch.provider.is_empty());
+    debug_assert_ne!(dispatch.provider, "");
     debug_assert!(dispatch.effective_limits.max_payload_bytes > 0);
     let response = session
         .call(dispatch.wire_request, host.timeout)
@@ -154,7 +154,7 @@ fn emit_single_batch(
         batch_index: 0,
         is_final: true,
     })?;
-    debug_assert!(!expected_hash.is_empty());
+    debug_assert_ne!(expected_hash, "");
     Ok(seaglass_registry_model::SourceStreamSummary {
         receipt,
         expected_output_data_hash: expected_hash,
@@ -205,7 +205,7 @@ fn begin_chunked<'a>(
         batch_index: 0,
         is_final: false,
     })?;
-    debug_assert!(!rolling_0.is_empty());
+    debug_assert_ne!(rolling_0, "");
     Ok(super::next::ChunkedSourceState {
         provider: dispatch.provider,
         endpoint: dispatch.endpoint,

@@ -38,7 +38,11 @@ pub fn create_cli_app() -> clap::Command {
              seaglass-cli new [OPTIONS]\n    \
              seaglass-cli convert <INPUT> <OUTPUT> [OPTIONS]\n    \
              seaglass-cli generate-data [OPTIONS]\n    \
-             seaglass-cli process-ports --provider-port <FILE> [OPTIONS]\n\n\
+             seaglass-cli process-ports --provider-port <FILE> [OPTIONS]\n    \
+             seaglass-cli tui <INPUT> [OPTIONS]\n    \
+             seaglass-cli diff <LEFT> <RIGHT> [OPTIONS]\n    \
+             seaglass-cli connections [OPTIONS]\n    \
+             seaglass-cli compile <PIPELINE.ncl> --out <DIR> | --verify <DIR>\n\n\
              SUBCOMMANDS:\n    \
              validate                 Validate pipeline configuration files\n    \
              list-transformations     List all available transformations (aliases: list, ls)\n    \
@@ -48,7 +52,11 @@ pub fn create_cli_app() -> clap::Command {
              new                      Generate a starter pipeline from a template\n    \
              convert                  Convert a pipeline between formats\n    \
              generate-data            Generate bounded deterministic synthetic data\n    \
-             process-ports            Inspect attached process ports and run dry-run live preview\n\n\
+             process-ports            Inspect attached process ports and run dry-run live preview\n    \
+             tui                      Launch instant zero-dependency terminal table explorer\n    \
+             diff                     Compare two tabular files for schema drift and row/cell mutations\n    \
+             connections              List built-in lakehouse connectors and external process ports\n    \
+             compile                  Compile or verify a deterministic BLAKE3-sealed pipeline bundle\n\n\
              REQUIRED ARGUMENTS (for pipeline execution):\n    \
              -p, --pipeline <FILE>    Pipeline definition file (.ncl authored; .json/.sg/.pr/.prb compatibility)\n\n\
              EXIT CODES:\n    \
@@ -72,6 +80,10 @@ pub fn create_cli_app() -> clap::Command {
         .subcommand(subcommands::convert())
         .subcommand(subcommands::generate())
         .subcommand(subcommands::process_ports())
+        .subcommand(subcommands::tui())
+        .subcommand(subcommands::diff())
+        .subcommand(subcommands::connections())
+        .subcommand(subcommands::compile())
         .args(args::main())
         .args(args::io())
         .args(args::performance())

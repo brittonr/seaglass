@@ -6,17 +6,17 @@
 use chrono::{TimeZone, Utc};
 use seaglass_runtime::executor_compat::{DecisionReportMode, NodeActionCode, NodeReasonCode};
 use seaglass_runtime::{
-    ExecutionOptions, FileRuntimeRequest, InMemoryRuntimeRequest, InputSource, NodeSpec,
-    OutputMode, PipelineSpec, PreparedFileRuntimeRequest, RuntimeBackend, RuntimeColumn,
-    RuntimeError, RuntimeExecutionResult, RuntimeExtensionPolicy, RuntimeFilePolicy,
+    execute_file, execute_in_memory, preflight_file, preflight_in_memory, preflight_prepared_file,
+    prepare_file_runtime_request, ExecutionOptions, FileRuntimeRequest, InMemoryRuntimeRequest,
+    InputSource, NodeSpec, OutputMode, PipelineSpec, PreparedFileRuntimeRequest, RuntimeBackend,
+    RuntimeColumn, RuntimeError, RuntimeExecutionResult, RuntimeExtensionPolicy, RuntimeFilePolicy,
     RuntimePlanOutcome, RuntimePreflightResult, RuntimeTable, RuntimeTableError, RuntimeValue,
-    TransformationSpec, execute_file, execute_in_memory, preflight_file, preflight_in_memory,
-    preflight_prepared_file, prepare_file_runtime_request,
+    TransformationSpec,
 };
 use seaglass_runtime_fixtures::assertions::assert_runtime_observation;
 use seaglass_runtime_fixtures::runtime::{
-    BudgetExpectation, CacheExpectation, FixtureTable, FixtureValue, PlanOutcomeExpectation,
-    RuntimeObservation, ValidationSummaryExpectation, basic_uppercase_fixture,
+    basic_uppercase_fixture, BudgetExpectation, CacheExpectation, FixtureTable, FixtureValue,
+    PlanOutcomeExpectation, RuntimeObservation, ValidationSummaryExpectation,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -44,7 +44,7 @@ fn passthrough_pipeline() -> PipelineSpec {
 }
 
 fn uppercase_pipeline() -> PipelineSpec {
-    debug_assert!(!CREATED_AT.is_empty());
+    debug_assert_ne!(CREATED_AT, "");
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
     spec.pipeline.push(NodeSpec {
@@ -226,7 +226,7 @@ fn assert_preflight_metadata(
 }
 
 fn observation_from_runtime(result: &RuntimeExecutionResult) -> RuntimeObservation {
-    debug_assert!(!result.metadata.backend.as_str().is_empty());
+    debug_assert_ne!(result.metadata.backend.as_str(), "");
 
     let cache_events = result
         .metadata
@@ -552,8 +552,8 @@ fn preflight_file_rejects_missing_input_file() -> Result<(), String> {
 }
 
 #[test]
-fn preflight_prepared_file_matches_shared_uppercase_fixture_without_side_effects()
--> Result<(), String> {
+fn preflight_prepared_file_matches_shared_uppercase_fixture_without_side_effects(
+) -> Result<(), String> {
     debug_assert!(FILE_INPUT_NAME.ends_with(".csv"));
     debug_assert!(FILE_OUTPUT_NAME.ends_with(".csv"));
 
@@ -1070,8 +1070,9 @@ fn in_memory_result_includes_plan_outcome() -> Result<(), String> {
         ),
         "plan_outcome should be a valid variant"
     );
-    assert!(
-        result.metadata.steel_transformations.is_empty(),
+    assert_eq!(
+        result.metadata.steel_transformations.len(),
+        0,
         "non-Steel pipeline should not report Steel provenance identity"
     );
     Ok(())

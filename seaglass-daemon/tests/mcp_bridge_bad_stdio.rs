@@ -82,8 +82,9 @@ fn run_bridge_with_stdin(write_input: impl FnOnce(&mut std::process::ChildStdin)
 
 fn assert_bridge_framing_failure(output: Output, expected_detail: &str) {
     assert!(!output.status.success(), "bridge unexpectedly succeeded");
-    assert!(
-        output.stdout.is_empty(),
+    assert_eq!(
+        output.stdout.len(),
+        0,
         "bridge wrote stdout on framing failure: {}",
         String::from_utf8_lossy(&output.stdout)
     );

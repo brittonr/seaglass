@@ -273,7 +273,7 @@ fn build_table_from_json_rows(
         return Ok(seaglass_runtime::RuntimeTable::empty());
     }
     let column_names = collect_json_column_names(rows);
-    debug_assert!(!rows.is_empty());
+    debug_assert_ne!(rows.len(), 0);
     let mut columns = Vec::with_capacity(column_names.len());
     for name in column_names {
         let values: Vec<seaglass_runtime::RuntimeValue> = rows

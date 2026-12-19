@@ -74,7 +74,7 @@ fn process_batch_frame(
     seaglass_registry_model::ProviderDispatchError,
 > {
     debug_assert!(frame.batch_index >= 1);
-    debug_assert!(!ctx.rolling_hash.is_empty());
+    debug_assert_ne!(ctx.rolling_hash, "");
     let (output, output_schema, receipt) = frame.parts;
     let is_final = match (output.batch_index, output.is_final) {
         (Some(idx), Some(final_flag)) if idx == frame.batch_index => final_flag,

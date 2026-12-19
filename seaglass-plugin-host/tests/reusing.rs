@@ -91,8 +91,8 @@ fn run_parity_pipeline(
     ),
     Box<dyn std::error::Error>,
 > {
-    debug_assert!(!payload_bytes.is_empty());
-    debug_assert!(!input_hash.is_empty());
+    debug_assert_ne!(payload_bytes.len(), 0);
+    debug_assert_ne!(input_hash, "");
     let host = seaglass_plugin_host::process_port::ProcessPortHost::from_config(sink_config(
         script, mode,
     ))?;

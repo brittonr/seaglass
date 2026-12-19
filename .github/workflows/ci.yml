@@ -5,6 +5,13 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
@@ -14,18 +21,8 @@ jobs:
     name: Process-Port Wire, Host, Conformance Kit & Runtime
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-
-      - uses: Swatinem/rust-cache@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Verify zero SSH git URLs in Cargo.lock
         run: |
@@ -34,7 +31,22 @@ jobs:
             exit 1
           fi
 
-      - name: Clippy on core process-port crates
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: process-port-runtime
+
+      - name: Clippy on process-port, registry, host, and runtime crates
         run: |
           cargo clippy --locked --no-deps \
             -p seaglass-process-port-wire \
@@ -43,10 +55,59 @@ jobs:
             -p seaglass-runtime \
             --lib --tests -- -D warnings
 
-      - name: Test core process-port crates and ABI conformance kit
+      - name: Test process-port, registry, host, and runtime crates
         run: |
           cargo test --locked \
             -p seaglass-process-port-wire \
             -p seaglass-registry-model \
             -p seaglass-plugin-host \
             -p seaglass-runtime
+
+      - name: Verify plugin host conformance kit and resilience suites
+        run: |
+          cargo test --locked \
+            -p seaglass-plugin-host \
+            --test conformancekit \
+            --test resilience
+
+  datalog-and-daemon:
+    name: Datalog Analysis & Daemon
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero SSH git URLs in Cargo.lock
+        run: |
+          if grep -n 'git+ssh://' Cargo.lock; then
+            echo "Found forbidden SSH git dependency in Cargo.lock" >&2
+            exit 1
+          fi
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: datalog-daemon
+
+      - name: Clippy on datalog analysis and daemon crates
+        run: |
+          cargo clippy --locked --no-deps \
+            -p seaglass-datalog-analysis \
+            -p seaglass-daemon \
+            --lib --tests -- -D warnings
+
+      - name: Test datalog analysis and daemon crates
+        run: |
+          cargo test --locked \
+            -p seaglass-datalog-analysis \
+            -p seaglass-daemon

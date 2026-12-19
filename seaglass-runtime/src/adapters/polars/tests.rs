@@ -100,10 +100,7 @@ fn adapter_reports_executor_errors_without_dataframe_leak() {
     match error {
         crate::RuntimeError::ExecutionFailed { backend, reason } => {
             assert_eq!(backend, crate::RuntimeBackend::Polars);
-            assert!(
-                !reason.is_empty(),
-                "adapter error reason should be populated"
-            );
+            assert_ne!(reason, "", "adapter error reason should be populated");
             assert!(
                 !reason.contains("DataFrame"),
                 "adapter error should avoid leaking DataFrame internals: {reason}"

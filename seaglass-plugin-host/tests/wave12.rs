@@ -16,8 +16,8 @@ struct SourceStreamScriptSpec<'a> {
 }
 
 fn mock_chunked_source_script(spec: SourceStreamScriptSpec<'_>) -> String {
-    debug_assert!(!spec.batch0.is_empty());
-    debug_assert!(!spec.batch1.is_empty());
+    debug_assert_ne!(spec.batch0.len(), 0);
+    debug_assert_ne!(spec.batch1.len(), 0);
     let proto = seaglass_registry_model::PROCESS_PORT_PROTOCOL_VERSION;
     let h0 = seaglass_registry_model::process_port_blake3_hex(spec.batch0);
     let h1 = seaglass_registry_model::process_port_blake3_hex(spec.batch1);

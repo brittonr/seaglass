@@ -71,12 +71,16 @@ pub(super) fn apply(
         }
         emit(application, &mut scratch, meter, pending)?;
     }
-    debug_assert!(frames.is_empty());
+    debug_assert_eq!(frames.len(), 0);
     Ok(())
 }
 
 /// Candidate facts for atom `depth`, restricted to its semi-naive window.
-fn candidates<'s>(application: &Application<'_, 's, '_>, depth: usize, scratch: &mut Scratch) -> &'s [u32] {
+fn candidates<'s>(
+    application: &Application<'_, 's, '_>,
+    depth: usize,
+    scratch: &mut Scratch,
+) -> &'s [u32] {
     let Some(atom) = application.rule.atoms.get(depth) else {
         return &[];
     };
@@ -85,7 +89,9 @@ fn candidates<'s>(application: &Application<'_, 's, '_>, depth: usize, scratch: 
         Some(index) => {
             scratch.key.clear();
             for (_, operand) in &atom.key {
-                scratch.key.push(operand_value(operand, &scratch.slots).clone());
+                scratch
+                    .key
+                    .push(operand_value(operand, &scratch.slots).clone());
             }
             store.indexed(index, &scratch.key)
         }
@@ -110,7 +116,9 @@ pub(super) fn operand_value<'v>(
     slots: &'v [crate::domain::Value],
 ) -> &'v crate::domain::Value {
     match operand {
-        crate::compile::Operand::Slot(slot) => slots.get(crate::widen(*slot)).unwrap_or(&crate::domain::Value::Null),
+        crate::compile::Operand::Slot(slot) => slots
+            .get(crate::widen(*slot))
+            .unwrap_or(&crate::domain::Value::Null),
         crate::compile::Operand::Const(value) => value,
     }
 }
@@ -161,10 +169,12 @@ pub(super) fn bind_term(
         crate::compile::TermPlan::Ignore => true,
         crate::compile::TermPlan::Const(expected) => expected == value,
         crate::compile::TermPlan::Check(slot) => slots.get(crate::widen(*slot)) == Some(value),
-        crate::compile::TermPlan::Bind(slot) => slots.get_mut(crate::widen(*slot)).is_some_and(|target| {
-            target.clone_from(value);
-            true
-        }),
+        crate::compile::TermPlan::Bind(slot) => {
+            slots.get_mut(crate::widen(*slot)).is_some_and(|target| {
+                target.clone_from(value);
+                true
+            })
+        }
     }
 }
 
@@ -177,13 +187,20 @@ fn emit(
     let rule = application.rule;
     scratch.head.clear();
     for operand in &rule.head {
-        scratch.head.push(operand_value(operand, &scratch.slots).clone());
+        scratch
+            .head
+            .push(operand_value(operand, &scratch.slots).clone());
     }
     let store = application.store;
-    if store.contains(rule.relation, &scratch.head) || pending.contains(rule.relation, &scratch.head) {
+    if store.contains(rule.relation, &scratch.head)
+        || pending.contains(rule.relation, &scratch.head)
+    {
         return Ok(());
     }
-    let derived = store.derived_count().saturating_add(pending.count()).saturating_add(1);
+    let derived = store
+        .derived_count()
+        .saturating_add(pending.count())
+        .saturating_add(1);
     meter.check_derived(derived)?;
     let is_added = pending.add(super::round::PendingFact {
         relation: rule.relation,
@@ -191,7 +208,14 @@ fn emit(
         rule: application.rule_id,
         premises: scratch.premises.as_slice().into(),
     });
-    meter.check_memory(store.estimated_bytes().saturating_add(pending.estimated_bytes()))?;
-    debug_assert!(is_added, "pending insertion must follow the containment check");
+    meter.check_memory(
+        store
+            .estimated_bytes()
+            .saturating_add(pending.estimated_bytes()),
+    )?;
+    debug_assert!(
+        is_added,
+        "pending insertion must follow the containment check"
+    );
     Ok(())
 }

@@ -18,3 +18,4 @@ pub mod pipeline_source;
 pub mod ports;
 pub mod routes;
 pub mod state;
+pub mod workbench;

@@ -127,7 +127,7 @@ fn recover_after_failure(
     request: &seaglass_registry_model::ProcessPortRequest,
     initial_err: String,
 ) -> Result<seaglass_registry_model::ProcessPortResponse, String> {
-    debug_assert!(!initial_err.is_empty());
+    debug_assert_ne!(initial_err, "");
     let policy = host.resilience;
     state.consecutive_failures = state.consecutive_failures.saturating_add(1);
     if should_trip_circuit(policy, state.consecutive_failures) {
@@ -236,7 +236,7 @@ fn record_respawn_failure(
     state: &mut ResilientSessionState,
     message: &str,
 ) {
-    debug_assert!(!message.is_empty());
+    debug_assert_ne!(message, "");
     state.consecutive_failures = state.consecutive_failures.saturating_add(1);
     if is_attestation_tamper_error(message)
         || should_trip_circuit(policy, state.consecutive_failures)

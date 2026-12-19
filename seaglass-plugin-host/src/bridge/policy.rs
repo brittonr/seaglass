@@ -135,7 +135,7 @@ pub(crate) fn typed_endpoint_params(
     std::collections::BTreeMap<String, seaglass_registry_model::AbiValue>,
     seaglass_registry_model::ProviderHostError,
 > {
-    debug_assert!(!endpoint.endpoint().is_empty());
+    debug_assert_ne!(endpoint.endpoint(), "");
     let Ok(param_count) = u32::try_from(endpoint.params().len()) else {
         return Err(seaglass_registry_model::ProviderHostError::Configuration(
             "provider parameters exceed host limit".to_string(),
@@ -184,7 +184,7 @@ fn coerce_endpoint_param(
 ) -> Result<seaglass_registry_model::AbiValue, seaglass_registry_model::ProviderHostError> {
     let key = entry.key;
     let value = entry.value;
-    debug_assert!(!key.is_empty());
+    debug_assert_ne!(key, "");
     let field = metadata
         .parameter_schema
         .fields

@@ -20,14 +20,21 @@ pub(super) fn admit_rule(
         });
     }
     if rule.head.record.is_some() {
-        return Err(super::typing::rule_rejection(rule, super::typing::head_form));
+        return Err(super::typing::rule_rejection(
+            rule,
+            super::typing::head_form,
+        ));
     }
     let mut scope = super::typing::Scope::new(&rule.id);
-    let context = AtomContext { rule, relations, names };
+    let context = AtomContext {
+        rule,
+        relations,
+        names,
+    };
     let atoms = admit_literals(&context, &mut scope)?;
     let head = super::typing::admit_head(rule, &scope, &head_plan.columns)?;
     let slots = scope.slot_count()?;
-    debug_assert!(!atoms.is_empty());
+    debug_assert_ne!(atoms.len(), 0);
     debug_assert_eq!(head.len(), head_plan.columns.len());
     Ok(super::RulePlan {
         id: rule.id.clone(),
@@ -55,13 +62,19 @@ fn admit_literals<'r>(
     for literal in &rule.body {
         match literal {
             crate::fragment::Literal::Atom(atom) => {
-                let position = u32::try_from(atoms.len()).map_err(|_| crate::errors::Rejection::TooLarge)?;
+                let position =
+                    u32::try_from(atoms.len()).map_err(|_| crate::errors::Rejection::TooLarge)?;
                 atoms.push(admit_atom(context, atom, position, scope)?);
             }
             crate::fragment::Literal::Equal(left, right) => comparisons.push((left, right, true)),
-            crate::fragment::Literal::NotEqual(left, right) => comparisons.push((left, right, false)),
+            crate::fragment::Literal::NotEqual(left, right) => {
+                comparisons.push((left, right, false));
+            }
             crate::fragment::Literal::Negated(_) => {
-                return Err(super::typing::unsupported(rule, crate::errors::UnsupportedForm::Negation));
+                return Err(super::typing::unsupported(
+                    rule,
+                    crate::errors::UnsupportedForm::Negation,
+                ));
             }
         }
     }
@@ -71,13 +84,16 @@ fn admit_literals<'r>(
         });
     }
     for (left, right, is_equality) in comparisons {
-        let (filter, after) = super::typing::admit_comparison(rule, scope, (left, right), is_equality)?;
+        let (filter, after) =
+            super::typing::admit_comparison(rule, scope, (left, right), is_equality)?;
         if let Some(atom) = atoms.get_mut(crate::widen(after)) {
             atom.filters.push(filter);
         }
     }
     debug_assert!(atoms.len() <= rule.body.len());
-    debug_assert!(atoms.iter().all(|atom| !atom.terms.is_empty() || atom.key.is_empty()));
+    debug_assert!(atoms
+        .iter()
+        .all(|atom| !atom.terms.is_empty() || atom.key.is_empty()));
     Ok(atoms)
 }
 
@@ -87,8 +103,8 @@ fn lookup<'p>(
     relations: &'p [super::RelationPlan],
     names: &Names<'_>,
 ) -> Admitted<(u32, &'p super::RelationPlan)> {
-    debug_assert!(!rule.id.is_empty());
-    debug_assert!(!atom.relation.is_empty());
+    debug_assert_ne!(rule.id, "");
+    debug_assert_ne!(atom.relation, "");
     let found = names
         .get(atom.relation.as_str())
         .and_then(|id| relations.get(crate::widen(*id)).map(|plan| (*id, plan)));

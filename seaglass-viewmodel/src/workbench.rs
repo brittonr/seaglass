@@ -1,12 +1,20 @@
 //! Studio live-preview, cell-pinned diagnostic, diff-preview, and provider-catalog projections.
 
+pub mod fifth;
 pub mod first;
 pub mod second;
+pub mod sixth;
 pub mod third;
 
 #[cfg(test)]
 mod fourth;
+#[cfg(test)]
+mod seventh;
 
+pub use fifth::{
+    StudioColumnTypeDrift, StudioLineageContractReport, StudioLineageStep, StudioTableDiffSample,
+    StudioTableDiffSummary,
+};
 pub use first::{
     StudioAttestationSummary, StudioCellChange, StudioCellDiagnostic, StudioCellPin,
     StudioDiagnosticPhase, StudioDiffPreview, StudioLivePreview, StudioPreviewColumn,
@@ -17,6 +25,10 @@ pub use first::{
 pub use second::{
     project_diagnostics_from_failure, project_diagnostics_from_receipt, project_live_preview,
     project_provider_catalog, project_provider_catalog_with_attestation,
+};
+pub use sixth::{
+    project_column_lineage_trace, project_contract_violations_to_cell_diagnostics,
+    project_lineage_contract_report, project_table_diff_summary,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use third::summarize_discovered_attestation;

@@ -95,7 +95,7 @@ impl MultiProcessPortHost {
                 "at least one process-port host is required".to_string(),
             )
         })?;
-        debug_assert!(!ports.is_empty());
+        debug_assert_ne!(ports.len(), 0);
         Ok(Self {
             ports,
             envelope_policy,

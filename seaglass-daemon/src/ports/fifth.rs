@@ -34,6 +34,9 @@ pub enum DaemonSessionRpcCall {
     ProcessPortsDiscover,
     ProcessPortsReload,
     EvaluateLivePreview(super::third::LivePreviewRequest),
+    ProfileSchema(crate::workbench::SchemaProfileRequest),
+    SynthesizePipeline(crate::workbench::SynthesizePipelineRequest),
+    DiffTables(crate::workbench::TableDiffRequest),
 }
 
 /// Typed request envelope for daemon process-port and live-preview RPC calls.
@@ -64,6 +67,9 @@ pub enum DaemonSessionRpcSuccess {
     DiscoveredPorts(super::discover::DiscoverProcessPortsResponse),
     ReloadedPorts(super::discover::ReloadProcessPortsResponse),
     LivePreview(super::third::LivePreviewResponse),
+    SchemaProfile(crate::workbench::SchemaProfileResponse),
+    SynthesizedPipeline(crate::workbench::SynthesizePipelineResponse),
+    TableDiff(crate::workbench::TableDiffResponse),
 }
 
 /// Success or error outcome for a daemon process-port RPC reply.
@@ -110,8 +116,8 @@ impl DaemonSessionRpcReply {
 pub fn try_decode_process_port_rpc_request(
     bytes: &[u8],
 ) -> Option<Result<DaemonSessionRpcRequest, seaglass_agent_session::model_owner::AgentError>> {
-    debug_assert!(!TOOL_PROCESS_PORTS_ATTACH.is_empty());
-    debug_assert!(!TOOL_EVALUATE_LIVE_PREVIEW.is_empty());
+    debug_assert_ne!(TOOL_PROCESS_PORTS_ATTACH, "");
+    debug_assert_ne!(TOOL_EVALUATE_LIVE_PREVIEW, "");
     let raw: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let method = raw.get("call")?.get("method")?.as_str()?;
     let is_port_method = matches!(
@@ -122,6 +128,9 @@ pub fn try_decode_process_port_rpc_request(
             | "process_ports_discover"
             | "process_ports_reload"
             | "evaluate_live_preview"
+            | "profile_schema"
+            | "synthesize_pipeline"
+            | "diff_tables"
     );
     if !is_port_method {
         return None;
@@ -165,7 +174,7 @@ pub async fn handle_process_port_rpc(
             ),
         );
     }
-    debug_assert!(!request_id.trim().is_empty());
+    debug_assert_ne!(request_id.trim(), "");
     debug_assert_eq!(request.protocol_version, expected_version);
     match dispatch_session_call(&state, request.call).await {
         Ok(result) => DaemonSessionRpcReply::ok(request_id, result),
@@ -209,5 +218,18 @@ async fn dispatch_session_call(
                 .await
                 .map(DaemonSessionRpcSuccess::LivePreview)
         }
+        DaemonSessionRpcCall::ProfileSchema(payload) => {
+            crate::workbench::profile_schema_service(payload)
+                .await
+                .map(DaemonSessionRpcSuccess::SchemaProfile)
+        }
+        DaemonSessionRpcCall::SynthesizePipeline(payload) => {
+            crate::workbench::synthesize_pipeline_service(payload)
+                .await
+                .map(DaemonSessionRpcSuccess::SynthesizedPipeline)
+        }
+        DaemonSessionRpcCall::DiffTables(payload) => crate::workbench::diff_tables_service(payload)
+            .await
+            .map(DaemonSessionRpcSuccess::TableDiff),
     }
 }

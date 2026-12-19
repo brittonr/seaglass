@@ -278,8 +278,8 @@ mod tests {
         assert_eq!(plan.source, ACCEPTED_SOURCE);
         assert_eq!(plan.metadata.node_count, EXPECTED_ONE_NODE_COUNT);
         assert_eq!(plan.response.node_count, EXPECTED_ONE_NODE_COUNT);
-        assert!(plan.metadata.input_columns.is_empty());
-        assert!(plan.response.output_columns.is_empty());
+        assert_eq!(plan.metadata.input_columns.len(), 0);
+        assert_eq!(plan.response.output_columns.len(), 0);
     }
 
     #[test]

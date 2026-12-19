@@ -28,7 +28,7 @@ fn external_conformance_binary() -> Option<std::path::PathBuf> {
 }
 
 fn reference_conformance_script(crash_marker: &std::path::Path) -> String {
-    debug_assert!(!crash_marker.as_os_str().is_empty());
+    debug_assert_ne!(crash_marker.as_os_str(), "");
     let proto = seaglass_registry_model::PROCESS_PORT_PROTOCOL_VERSION;
     let (src0, src1, xform0) = (
         b"ARROW1-conformance-src-0",
@@ -88,7 +88,7 @@ fn conformance_config(
     handoff_transport: Option<seaglass_registry_model::ProcessPortHandoffTransport>,
     executable_blake3: Option<String>,
 ) -> seaglass_registry_model::ProcessPortHostConfig {
-    debug_assert!(!executable.as_os_str().is_empty());
+    debug_assert_ne!(executable.as_os_str(), "");
     seaglass_registry_model::ProcessPortHostConfig {
         schema_version: seaglass_registry_model::PROCESS_PORT_HOST_CONFIG_SCHEMA_VERSION
             .to_string(),
@@ -113,7 +113,7 @@ fn verify_source_and_stream(
     host: &seaglass_plugin_host::process_port::ProcessPortHost,
     provider_name: &str,
 ) -> Result<seaglass_registry_model::DataPlanePayload, Box<dyn std::error::Error>> {
-    debug_assert!(!provider_name.is_empty());
+    debug_assert_ne!(provider_name, "");
     assert!(host
         .resolve_source_endpoint(provider_name, "single")
         .is_some());
@@ -159,7 +159,7 @@ fn verify_transform_and_sink(
     provider_name: &str,
     in_payload: &seaglass_registry_model::DataPlanePayload,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    debug_assert!(!provider_name.is_empty());
+    debug_assert_ne!(provider_name, "");
     let mut xform_out = Vec::with_capacity(1);
     let xform_summary = host.transform_stream(
         seaglass_registry_model::TransformStreamRequest {
@@ -198,7 +198,7 @@ fn verify_memfd_handoff(
     binary_path: &std::path::Path,
     in_payload: seaglass_registry_model::DataPlanePayload,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    debug_assert!(!binary_path.as_os_str().is_empty());
+    debug_assert_ne!(binary_path.as_os_str(), "");
     let memfd_host =
         seaglass_plugin_host::process_port::ProcessPortHost::from_config(conformance_config(
             binary_path,
@@ -256,7 +256,7 @@ fn conformance_kit_validates_wave1_to_wave26_process_port_contract(
         policy,
     )?;
     let provider_name = host.manifest().provider.name.clone();
-    assert!(!provider_name.is_empty());
+    assert_ne!(provider_name, "");
     assert_eq!(host.executable_blake3(), Some(pinned_digest.as_str()));
     if external_conformance_binary().is_some() {
         return Ok(());

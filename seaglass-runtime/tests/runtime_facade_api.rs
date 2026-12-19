@@ -89,7 +89,7 @@ fn explicit_compatibility_imports_compile() {
 fn crate_root_rejects_executor_steel_and_backend_reexports() {
     let leaks = forbidden_root_exports(RUNTIME_LIB_SOURCE);
 
-    assert!(leaks.is_empty(), "{ROOT_API_EMPTY_MESSAGE}: {leaks:?}");
+    assert_eq!(leaks.len(), 0, "{ROOT_API_EMPTY_MESSAGE}: {leaks:?}");
 }
 
 #[test]
@@ -100,8 +100,9 @@ fn checker_accepts_compatibility_section_exports() {
 
     let leaks = forbidden_root_exports(&source);
 
-    assert!(
-        leaks.is_empty(),
+    assert_eq!(
+        leaks.len(),
+        0,
         "compat exports should be allowed: {leaks:?}"
     );
 }
@@ -120,7 +121,7 @@ fn checker_rejects_broad_executor_reexport_fixture() {
 fn assert_type_available<T>() {
     let type_name = std::any::type_name::<T>();
 
-    assert!(!type_name.is_empty(), "{TYPE_NAME_EMPTY_MESSAGE}");
+    assert_ne!(type_name, "", "{TYPE_NAME_EMPTY_MESSAGE}");
 }
 
 fn forbidden_root_exports(source: &str) -> Vec<String> {

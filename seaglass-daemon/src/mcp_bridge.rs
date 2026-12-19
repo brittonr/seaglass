@@ -406,6 +406,9 @@ fn process_port_success_to_value(success: DaemonSessionRpcSuccess) -> AgentResul
         DaemonSessionRpcSuccess::DiscoveredPorts(discovered) => to_json(discovered),
         DaemonSessionRpcSuccess::ReloadedPorts(reloaded) => to_json(reloaded),
         DaemonSessionRpcSuccess::LivePreview(preview) => to_json(preview),
+        DaemonSessionRpcSuccess::SchemaProfile(profile) => to_json(profile),
+        DaemonSessionRpcSuccess::SynthesizedPipeline(synthesized) => to_json(synthesized),
+        DaemonSessionRpcSuccess::TableDiff(diff) => to_json(diff),
     }
 }
 
@@ -431,8 +434,45 @@ fn try_tool_to_process_port_rpc_call(
         TOOL_PROCESS_PORTS_DISCOVER => Some(Ok(DaemonSessionRpcCall::ProcessPortsDiscover)),
         TOOL_PROCESS_PORTS_RELOAD => Some(Ok(DaemonSessionRpcCall::ProcessPortsReload)),
         TOOL_EVALUATE_LIVE_PREVIEW => Some(parse_live_preview_arguments(&call.arguments)),
+        crate::workbench::TOOL_PROFILE_SCHEMA => Some(parse_workbench_arguments::<
+            crate::workbench::SchemaProfileRequest,
+        >(
+            &call.arguments,
+            crate::workbench::TOOL_PROFILE_SCHEMA,
+            DaemonSessionRpcCall::ProfileSchema,
+        )),
+        crate::workbench::TOOL_SYNTHESIZE_PIPELINE => Some(parse_workbench_arguments::<
+            crate::workbench::SynthesizePipelineRequest,
+        >(
+            &call.arguments,
+            crate::workbench::TOOL_SYNTHESIZE_PIPELINE,
+            DaemonSessionRpcCall::SynthesizePipeline,
+        )),
+        crate::workbench::TOOL_DIFF_TABLES => Some(parse_workbench_arguments::<
+            crate::workbench::TableDiffRequest,
+        >(
+            &call.arguments,
+            crate::workbench::TOOL_DIFF_TABLES,
+            DaemonSessionRpcCall::DiffTables,
+        )),
         _ => None,
     }
+}
+
+fn parse_workbench_arguments<T: DeserializeOwned>(
+    arguments: &Value,
+    tool_name: &str,
+    wrap: fn(T) -> DaemonSessionRpcCall,
+) -> AgentResult<DaemonSessionRpcCall> {
+    serde_json::from_value::<T>(arguments.clone())
+        .map(wrap)
+        .map_err(|error| AgentError {
+            kind: AgentErrorKind::Serialization,
+            message: format!("invalid MCP arguments for '{tool_name}': {error}"),
+            path: Some("arguments".to_string()),
+            entity: None,
+            retryable: false,
+        })
 }
 
 fn parse_live_preview_arguments(arguments: &Value) -> AgentResult<DaemonSessionRpcCall> {
@@ -515,6 +555,7 @@ fn daemon_mcp_tools() -> Vec<McpToolSpec> {
             }
         }),
     });
+    tools.extend(crate::workbench::ai_mcp_tool_specs());
     tools
 }
 
@@ -1243,7 +1284,7 @@ mod tests {
 
         assert_eq!(response["error"]["code"], JSONRPC_INVALID_REQUEST_CODE);
         assert_eq!(counter, INITIAL_REQUEST_COUNTER);
-        assert!(transport.requests().is_empty());
+        assert_eq!(transport.requests().len(), 0);
     }
 
     #[tokio::test]

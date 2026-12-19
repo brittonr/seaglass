@@ -22,8 +22,8 @@ pub(super) fn execute_chunked(
     seaglass_registry_model::SinkStreamSummary,
     seaglass_registry_model::ProviderDispatchError,
 > {
-    debug_assert!(!request.provider.is_empty());
-    debug_assert!(!request.endpoint.is_empty());
+    debug_assert_ne!(request.provider, "");
+    debug_assert_ne!(request.endpoint, "");
     let mut guard = host.session.lock().map_err(|_| {
         seaglass_registry_model::ProviderDispatchError::provider(
             "persistent process-port session mutex poisoned",
@@ -106,7 +106,7 @@ fn send_batch(
     Option<seaglass_registry_model::SinkStreamSummary>,
     seaglass_registry_model::ProviderDispatchError,
 > {
-    debug_assert!(!step.request.provider.is_empty());
+    debug_assert_ne!(step.request.provider, "");
     debug_assert!(step.effective_limits.max_payload_bytes > 0);
     let (mut wire_payload, _handoff_guard) = super::decode::poison_on_err(
         session,

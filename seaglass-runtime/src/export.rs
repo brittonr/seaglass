@@ -90,7 +90,7 @@ fn write_runtime_table_csv(
     plan: &crate::ports::RuntimeTableExportPlan,
 ) -> Result<seaglass_platform_core::download::payload::Exported<()>, RuntimeOutputError> {
     debug_assert!(plan.column_count > 0);
-    debug_assert!(!plan.column_names.is_empty());
+    debug_assert_ne!(plan.column_names.len(), 0);
     let output_file = pipeline
         .io
         .output_file()

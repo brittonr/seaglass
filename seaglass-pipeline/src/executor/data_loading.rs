@@ -16,7 +16,7 @@ use seaglass_data_io::file_formats::{
 };
 use seaglass_data_io::formats::CsvDelimiter;
 use std::fs::File;
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{Cursor, Read};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -807,7 +807,13 @@ pub fn validate_csv_input_header(path: &Path, delimiter: u8) -> Result<(), Strin
         .take(CSV_PROJECTION_PROBE_BYTES as u64)
         .read_to_end(&mut prefix)
         .map_err(|error| format!("Failed to read CSV file: {error}"))?;
-    let Some(names) = csv_header_names(&prefix, delimiter, b'"') else {
+    let Some(names) = csv_header_names(
+        &prefix,
+        super::lex::CsvHeaderSyntax {
+            separator: delimiter,
+            quote: b'"',
+        },
+    ) else {
         return Ok(());
     };
     if names.iter().any(|name| name.trim().is_empty()) {
@@ -1067,7 +1073,13 @@ fn csv_raw_header_names(path: &Path, delimiter: u8) -> Option<Vec<String>> {
         .take(CSV_PROJECTION_PROBE_BYTES as u64)
         .read_to_end(&mut prefix)
         .ok()?;
-    csv_header_names(&prefix, delimiter, b'"')
+    csv_header_names(
+        &prefix,
+        super::lex::CsvHeaderSyntax {
+            separator: delimiter,
+            quote: b'"',
+        },
+    )
 }
 
 /// Pure: `(name, renamed)` for each raw CSV header Polars repeats as
@@ -1390,198 +1402,19 @@ pub fn load_data_from_file_with_policy(
     load_data_by_format(file_path, config, policy)
 }
 
-/// Bytes read from the start of a CSV file to check its encoding and record
-/// terminator before the readers see it.
-const CSV_PREFIX_SNIFF_BYTES: u64 = 1 << 16;
+pub use super::sniff::validate_csv_input_file;
+pub(crate) use super::sniff::{
+    ensure_supported_csv_file, name_csv_input, reject_unsupported_csv_prefix,
+    reject_unsupported_csv_prefix_in,
+};
 
-const CR_ONLY_CSV_MESSAGE: &str = "CSV input ends its records with a bare carriage return (CR-only line endings, as written by Excel for Mac's \"CSV (Macintosh)\"); convert them to LF or CRLF first, for example with `tr '\\r' '\\n'`";
-
-/// Functional core: refuse CSV bytes that open with a UTF-16 or UTF-32 byte order mark.
-///
-/// The CSV readers decode UTF-8 only. A UTF-16 file would otherwise load as
-/// NUL-padded text under a replacement-character header and report success.
-pub(crate) fn reject_wide_unicode_csv(prefix: &[u8]) -> Result<(), ExecutorError> {
-    let encoding = match prefix {
-        [0xFF, 0xFE, 0x00, 0x00, ..] => "UTF-32 (little-endian)",
-        [0x00, 0x00, 0xFE, 0xFF, ..] => "UTF-32 (big-endian)",
-        [0xFF, 0xFE, ..] => "UTF-16 (little-endian)",
-        [0xFE, 0xFF, ..] => "UTF-16 (big-endian)",
-        _ => return Ok(()),
-    };
-    Err(ExecutorError::DataLoading(format!(
-        "CSV input is {encoding} text, not UTF-8; convert it first, for example with `iconv -f UTF-16 -t UTF-8`"
-    )))
-}
-
-/// Functional core: refuse CSV text whose first record ends in a bare carriage return.
-///
-/// The readers split records on LF, accepting CRLF. A CR-only file would load as
-/// one long header line with no rows and report success. Quoted fields may hold
-/// carriage returns, so quotes are tracked. A prefix with no record end, or one
-/// that stops right after a carriage return, is accepted.
-pub(crate) fn reject_cr_only_csv(prefix: &[u8]) -> Result<(), ExecutorError> {
-    let mut in_quotes = false;
-    for (index, byte) in prefix.iter().enumerate() {
-        match byte {
-            b'"' => in_quotes = !in_quotes,
-            b'\n' if !in_quotes => return Ok(()),
-            b'\r' if !in_quotes => {
-                return match prefix.get(index.saturating_add(1)) {
-                    Some(next) if *next != b'\n' => {
-                        Err(ExecutorError::DataLoading(CR_ONLY_CSV_MESSAGE.to_string()))
-                    }
-                    _ => Ok(()),
-                };
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// Functional core: refuse CSV bytes that start with the signature of a binary file.
-///
-/// A Parquet file or an Excel workbook read as CSV loads its bytes as column names and
-/// cells, so a pass-through run publishes garbage with exit 0; a compressed file fails
-/// with Polars advice to rebuild it with a `decompress` feature. Each is usually an
-/// `input_format` that does not match the file, often after `--input` swaps the file.
-/// A signature counts only when the prefix is also binary (a NUL byte or invalid
-/// UTF-8), so a text header such as `PAR1,PAR2` still loads.
-pub(crate) fn reject_binary_csv(prefix: &[u8]) -> Result<(), ExecutorError> {
-    let known_remedy = match prefix {
-        [b'P', b'A', b'R', b'1', ..] => Some("a Parquet file; set input_format = \"parquet\""),
-        [b'P', b'K', 0x03, 0x04, ..] => Some(
-            "a ZIP container such as an .xlsx workbook; set input_format = \"excel\" for a \
-             workbook, or unzip the file",
-        ),
-        [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, ..] => {
-            Some("an .xls workbook; set input_format = \"excel\"")
-        }
-        [b'A', b'R', b'R', b'O', b'W', b'1', ..] => {
-            Some("an Arrow IPC file; set input_format = \"arrow\"")
-        }
-        [0x1F, 0x8B, ..] => Some("gzip-compressed; decompress it first, for example with `gunzip`"),
-        [0x28, 0xB5, 0x2F, 0xFD, ..] => Some("zstd-compressed; decompress it first with `unzstd`"),
-        [b'B', b'Z', b'h', b'1'..=b'9', ..] => {
-            Some("bzip2-compressed; decompress it first with `bunzip2`")
-        }
-        [0xFD, b'7', b'z', b'X', b'Z', 0x00, ..] => {
-            Some("xz-compressed; decompress it first with `unxz`")
-        }
-        _ => None,
-    };
-    // A prefix cut inside a multi-byte character is incomplete text, not binary.
-    let binary = prefix.contains(&0)
-        || std::str::from_utf8(prefix).is_err_and(|error| error.error_len().is_some());
-    if !binary {
-        return Ok(());
-    }
-    // The signature list names a remedy; any other binary file is still refused, because a
-    // NUL byte or invalid UTF-8 is never CSV text. A PNG named `.csv` used to load as rows of
-    // replacement characters and publish garbage with exit 0.
-    let remedy = known_remedy.unwrap_or(
-        "binary data: it holds a NUL byte or an invalid utf-8 sequence; if the file is text in \
-         a legacy encoding, re-encode it with `iconv -f WINDOWS-1252 -t UTF-8`, otherwise check \
-         that it is the tabular data you meant",
-    );
-    Err(ExecutorError::DataLoading(format!(
-        "CSV input is not CSV text: it is {remedy}"
-    )))
-}
-
-/// Functional core: refuse CSV prefixes the readers would misread.
-pub(crate) fn reject_unsupported_csv_prefix(prefix: &[u8]) -> Result<(), ExecutorError> {
-    // A UTF-16/32 BOM is binary too; name the encoding before the generic binary refusal.
-    reject_wide_unicode_csv(prefix)?;
-    reject_binary_csv(prefix)?;
-    reject_cr_only_csv(prefix)
-}
-
-/// Refuse a CSV prefix, naming the input when the caller knows it.
-///
-/// A multi-file `input_files` list reports one format for every file, so the refusal has
-/// to say which file was not CSV text.
-pub(crate) fn reject_unsupported_csv_prefix_in(
-    prefix: &[u8],
-    label: &str,
-) -> Result<(), ExecutorError> {
-    reject_unsupported_csv_prefix(prefix).map_err(|error| name_csv_input(error, label))
-}
-
-/// `CSV input is ...` becomes `CSV input 'b.parquet' is ...`.
-pub(crate) fn name_csv_input(error: ExecutorError, label: &str) -> ExecutorError {
-    match error {
-        ExecutorError::DataLoading(message) => {
-            ExecutorError::DataLoading(match message.strip_prefix("CSV input") {
-                Some(rest) => format!("CSV input '{label}'{rest}"),
-                None => message,
-            })
-        }
-        other => other,
-    }
-}
-
-/// Imperative shell: refuse a CSV file the readers would misread, then rewind it.
-pub(crate) fn ensure_supported_csv_file(file: &mut File, label: &str) -> Result<(), ExecutorError> {
-    let mut prefix = Vec::new();
-    file.by_ref()
-        .take(CSV_PREFIX_SNIFF_BYTES)
-        .read_to_end(&mut prefix)
-        .and_then(|_| file.seek(SeekFrom::Start(0)))
-        .map_err(|error| ExecutorError::IoError(format!("Failed to read CSV file: {error}")))?;
-    reject_unsupported_csv_prefix_in(&prefix, label)
-}
-
-/// Public preflight: refuse a CSV file the readers would misread without loading rows.
-///
-/// Runs the same prefix checks as the CSV readers (`reject_unsupported_csv_prefix`) and
-/// names the file the way a load failure does. Used by `seaglass-cli validate`, which
-/// otherwise said `[OK]` for a Parquet or ZIP file declared as CSV.
-pub fn validate_csv_input_file(path: &std::path::Path) -> Result<(), String> {
-    let mut file =
-        std::fs::File::open(path).map_err(|error| format!("Failed to open CSV file: {error}"))?;
-    let label = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("<input>");
-    let mut prefix = Vec::new();
-    file.by_ref()
-        .take(CSV_PREFIX_SNIFF_BYTES)
-        .read_to_end(&mut prefix)
-        .and_then(|_| file.seek(SeekFrom::Start(0)))
-        .map_err(|error| format!("Failed to read CSV file: {error}"))?;
-    reject_unsupported_csv_prefix_in(&prefix, label).map_err(|error| error.to_string())?;
-    let content = if prefix.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        &prefix[3..]
-    } else {
-        &prefix[..]
-    };
-    if !content.iter().any(|byte| !byte.is_ascii_whitespace()) {
-        return Err(format!("Input file is empty: '{label}'"));
-    }
-    Ok(())
-}
-
-/// Start of the Polars error for a value that contradicts a column type
-/// inferred from sampled records; the error has no structured variant.
-const CSV_TYPE_CONFLICT_PREFIX: &str = "could not parse `";
-
-/// Functional core: whether `error` reports a value contradicting a column type
-/// inferred from sampled records.
-pub(crate) fn is_csv_type_conflict(error: &PolarsError) -> bool {
-    error.to_string().starts_with(CSV_TYPE_CONFLICT_PREFIX)
-}
-
-/// Functional core: whether `value` is a number written with leading zeros,
-/// such as `01234`, `-007`, or `00.5`.
-pub(crate) fn is_zero_padded_number(value: &str) -> bool {
-    let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
-    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    whole.len() > 1
-        && whole.starts_with('0')
-        && whole.bytes().all(|byte| byte.is_ascii_digit())
-        && fraction.bytes().all(|byte| byte.is_ascii_digit())
-}
+pub(crate) use super::lex::{
+    csv_header_names, is_csv_type_conflict, is_zero_padded_number, rename_csv_headers,
+};
+pub(crate) use super::ragged::{
+    first_overlong_csv_record, is_overlong_csv_record, overlong_csv_record_text,
+    unclosed_csv_quote_line, unclosed_csv_quote_text,
+};
 
 /// Imperative shell: read zero-padded identifiers as text.
 ///
@@ -1635,7 +1468,7 @@ pub(crate) fn read_csv_with_sampled_types<R: MmapBytesReader>(
     mut source: R,
 ) -> PolarsResult<DataFrame> {
     let trailing_blanks = if options.n_rows.is_none() {
-        trailing_blank_lines(&mut source)?
+        super::lex::trailing_blank_lines(&mut source)?
     } else {
         0
     };
@@ -1662,7 +1495,7 @@ pub(crate) fn read_csv_with_sampled_types<R: MmapBytesReader>(
     let frame = read
         .map_err(|error| explain_overlong_csv_record(error, &mut source, &options))
         .map_err(|error| explain_unclosed_csv_quote(error, &mut source, &options))?;
-    let mut frame = drop_trailing_null_rows(frame, trailing_blanks);
+    let mut frame = super::lex::drop_trailing_null_rows(frame, trailing_blanks);
     repair_quoted_csv_headers(&mut frame, &mut source, &options)?;
     Ok(frame)
 }
@@ -1687,7 +1520,13 @@ fn repair_quoted_csv_headers<R: MmapBytesReader>(
         .by_ref()
         .take(CSV_PROJECTION_PROBE_BYTES as u64)
         .read_to_end(&mut prefix)?;
-    let Some(mut names) = csv_header_names(&prefix, options.parse_options.separator, quote) else {
+    let Some(mut names) = csv_header_names(
+        &prefix,
+        super::lex::CsvHeaderSyntax {
+            separator: options.parse_options.separator,
+            quote,
+        },
+    ) else {
         return Ok(());
     };
     if let Some(projection) = options.projection.as_deref() {
@@ -1701,141 +1540,6 @@ fn repair_quoted_csv_headers<R: MmapBytesReader>(
         names = selected;
     }
     rename_csv_headers(frame, &names)
-}
-
-/// Pure: decode a CSV header record from bounded bytes into column names.
-///
-/// Returns `None` when the prefix does not contain one complete record, has no
-/// fields, or has invalid field offsets. `csv-core` strips a UTF-8 BOM and
-/// decodes CSV's doubled-quote escape, which Polars' header inference leaves in
-/// quoted names.
-pub(crate) fn csv_header_names(prefix: &[u8], delimiter: u8, quote: u8) -> Option<Vec<String>> {
-    debug_assert!(!prefix.is_empty());
-    let mut reader = csv_core::ReaderBuilder::new()
-        .delimiter(delimiter)
-        .quote(quote)
-        .build();
-    let mut field_data = vec![0_u8; prefix.len().saturating_add(1)];
-    let mut field_ends = vec![0_usize; 1024];
-    let (result, _, written, end_count) =
-        reader.read_record(prefix, &mut field_data, &mut field_ends);
-    if result != csv_core::ReadRecordResult::Record || end_count == 0 {
-        return None;
-    }
-    let mut names = Vec::with_capacity(end_count);
-    let mut start = 0;
-    for &end in &field_ends[..end_count] {
-        if end < start || end > written {
-            return None;
-        }
-        names.push(String::from_utf8_lossy(&field_data[start..end]).into_owned());
-        start = end;
-    }
-    Some(names)
-}
-
-/// Rename `frame` columns to `names` when the target list is a unique permutation
-/// candidate; duplicate targets or conflicts with an existing unrelated name leave
-/// the frame untouched.
-pub(crate) fn rename_csv_headers(frame: &mut DataFrame, names: &[String]) -> PolarsResult<()> {
-    if names.len() != frame.width() {
-        return Ok(());
-    }
-    debug_assert_eq!(names.len(), frame.width());
-    // Polars de-duplicates repeated headers as `name_duplicated_0`; do the same after
-    // decoding quoted names, where the repeat only becomes visible post-unescape.
-    let mut targets = Vec::with_capacity(names.len());
-    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
-    for name in names {
-        let count = counts.entry(name.as_str()).or_insert(0);
-        if *count == 0 {
-            targets.push(name.clone());
-        } else {
-            targets.push(format!("{name}_duplicated_{}", *count - 1));
-        }
-        *count = count.saturating_add(1);
-    }
-    let mut unique = std::collections::BTreeSet::new();
-    if !targets.iter().all(|name| unique.insert(name.as_str())) {
-        return Ok(());
-    }
-    let current: Vec<String> = frame
-        .get_column_names()
-        .iter()
-        .map(|name| name.to_string())
-        .collect();
-    debug_assert_eq!(current.len(), frame.width());
-    for (index, target) in targets.iter().enumerate() {
-        if current[index] == *target {
-            continue;
-        }
-        if current
-            .iter()
-            .enumerate()
-            .any(|(other, name)| other != index && name == target)
-        {
-            return Ok(());
-        }
-        debug_assert_ne!(current[index], *target);
-        frame.rename(current[index].as_str(), PlSmallStr::from_str(target))?;
-    }
-    debug_assert_eq!(frame.width(), current.len());
-    Ok(())
-}
-
-/// Blank lines after the last record of a CSV source, counted from its end and
-/// leaving the source rewound. Polars reads each such line as a row of nulls, while
-/// the source-bounded streaming reader (csv-core) skips them, so an editor's extra
-/// final newline added empty rows to in-memory output only.
-fn trailing_blank_lines<R: Read + Seek>(source: &mut R) -> std::io::Result<usize> {
-    let mut buffer = [0_u8; 4096];
-    let mut position = source.seek(SeekFrom::End(0))?;
-    let mut newlines: usize = 0;
-    'scan: while position > 0 {
-        let start = position.saturating_sub(buffer.len() as u64);
-        let length = usize::try_from(position - start).unwrap_or(buffer.len());
-        source.seek(SeekFrom::Start(start))?;
-        source.read_exact(&mut buffer[..length])?;
-        for &byte in buffer[..length].iter().rev() {
-            match byte {
-                b'\n' => newlines = newlines.saturating_add(1),
-                b'\r' => {}
-                _ => break 'scan,
-            }
-        }
-        position = start;
-    }
-    source.rewind()?;
-    // The first line feed ends the last record.
-    Ok(newlines.saturating_sub(1))
-}
-
-/// Pure: drop the last `rows` rows when every value in them is null, the shape
-/// Polars gives trailing blank lines; any other tail is kept.
-fn drop_trailing_null_rows(frame: DataFrame, rows: usize) -> DataFrame {
-    let height = frame.height();
-    if rows == 0 || rows > height || frame.width() == 0 {
-        return frame;
-    }
-    let kept = height - rows;
-    let tail = frame.slice(i64::try_from(kept).unwrap_or(i64::MAX), rows);
-    let all_null = tail
-        .columns()
-        .iter()
-        .all(|column| column.null_count() == rows);
-    if all_null {
-        frame.slice(0, kept)
-    } else {
-        frame
-    }
-}
-
-/// Text Polars uses when a CSV record has more fields than the header.
-const CSV_OVERLONG_RECORD_MARKER: &str = "found more fields than defined in 'Schema'";
-
-/// Whether a CSV read failed because a record has more fields than the header.
-pub(crate) fn is_overlong_csv_record(error: &PolarsError) -> bool {
-    error.to_string().contains(CSV_OVERLONG_RECORD_MARKER)
 }
 
 /// Replace Polars' ragged-record error, which names no record and advises a reader option
@@ -1878,146 +1582,6 @@ fn explain_unclosed_csv_quote<R: MmapBytesReader>(
     match opened {
         Some(line) => polars_err!(ComputeError: "{}", unclosed_csv_quote_text(line, quote)),
         None => error,
-    }
-}
-
-/// Pure: the diagnostic for a quoted field that is still open at the end of the file.
-pub(crate) fn unclosed_csv_quote_text(line: u64, quote: u8) -> String {
-    let quote = char::from(quote);
-    format!(
-        "line {line} opens a quoted field ({quote}) that is never closed; close it, or write a \
-         literal {quote} inside a quoted field as {quote}{quote}"
-    )
-}
-
-/// The 1-based line where the quote still open at the end of `source` was opened, if any.
-/// A doubled quote toggles twice, so an escaped quote leaves the state unchanged.
-pub(crate) fn unclosed_csv_quote_line(
-    mut source: impl Read,
-    quote: u8,
-) -> std::io::Result<Option<u64>> {
-    let mut buffer = [0_u8; 8192];
-    let mut line: u64 = 1;
-    let mut opened_on: Option<u64> = None;
-    loop {
-        let read = source.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(opened_on);
-        }
-        for &byte in &buffer[..read] {
-            if byte == quote {
-                opened_on = match opened_on {
-                    Some(_) => None,
-                    None => Some(line),
-                };
-            } else if byte == b'\n' {
-                line = line.saturating_add(1);
-            }
-        }
-    }
-}
-
-/// A CSV record with more fields than the first record.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct OverlongCsvRecord {
-    /// 1-based line on which the record starts.
-    pub(crate) line: u64,
-    pub(crate) fields: usize,
-    pub(crate) first_record_fields: usize,
-}
-
-/// Pure: the diagnostic for a record with more fields than the header (or, without a
-/// header, the first record).
-pub(crate) fn overlong_csv_record_text(
-    record: Option<&OverlongCsvRecord>,
-    delimiter: u8,
-    has_header: bool,
-) -> String {
-    let first = if has_header {
-        "the header"
-    } else {
-        "the first record"
-    };
-    let location = record.map_or_else(
-        || format!("a record has more fields than {first}"),
-        |record| {
-            format!(
-                "line {} has {} fields but {first} has {}",
-                record.line, record.fields, record.first_record_fields
-            )
-        },
-    );
-    format!(
-        "{location}; quote values that contain the delimiter '{}', or set io.delimiter to \
-         the file's separator",
-        char::from(delimiter).escape_default()
-    )
-}
-
-/// Scan CSV bytes for the first record with more fields than the first record. Fields are
-/// split on `delimiter` outside `quote` characters (a doubled quote toggles twice, so an
-/// escaped quote stays inside its field), records end at a line feed outside quotes, and
-/// lines are counted by line feeds, quoted ones included.
-pub(crate) fn first_overlong_csv_record(
-    mut source: impl Read,
-    delimiter: u8,
-    quote: Option<u8>,
-) -> std::io::Result<Option<OverlongCsvRecord>> {
-    let mut buffer = [0_u8; 8192];
-    let mut line: u64 = 1;
-    let mut record_line: u64 = 1;
-    let mut in_quotes = false;
-    let mut record_started = false;
-    let mut fields: usize = 1;
-    let mut first_record_fields: Option<usize> = None;
-    let mut end_record = |fields: usize, record_line: u64| match first_record_fields {
-        None => {
-            first_record_fields = Some(fields);
-            None
-        }
-        Some(first) if fields > first => Some(OverlongCsvRecord {
-            line: record_line,
-            fields,
-            first_record_fields: first,
-        }),
-        Some(_) => None,
-    };
-    loop {
-        let read = source.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(if record_started {
-                end_record(fields, record_line)
-            } else {
-                None
-            });
-        }
-        for &byte in &buffer[..read] {
-            if byte == b'\n' && !in_quotes {
-                if record_started {
-                    if let Some(found) = end_record(fields, record_line) {
-                        return Ok(Some(found));
-                    }
-                }
-                record_started = false;
-                fields = 1;
-                line += 1;
-                continue;
-            }
-            if byte == b'\r' && !in_quotes {
-                continue;
-            }
-            if !record_started {
-                record_started = true;
-                record_line = line;
-            }
-            if byte == b'\n' {
-                line += 1;
-            } else if Some(byte) == quote {
-                in_quotes = !in_quotes;
-            } else if byte == delimiter && !in_quotes {
-                fields += 1;
-            }
-        }
     }
 }
 
@@ -2301,85 +1865,14 @@ fn load_excel_data(file_path: &Path, sheet_name: Option<&str>) -> Result<DataFra
         .map_err(|e| ExecutorError::DataLoading(format!("Failed to read Excel: {e}")))
 }
 
-/// Functional core: add original row indices to DataFrame if not already present.
-pub fn ensure_original_indices(df: &DataFrame) -> Result<DataFrame, ExecutorError> {
-    if df.column("_original_row_index").is_ok() {
-        Ok(df.clone())
-    } else {
-        let indices: Vec<i32> = (0..df.height() as i32).collect();
-        let idx_series = Series::new("_original_row_index".into(), indices);
-        let mut temp_df = df.clone();
-        temp_df
-            .with_column(idx_series.into())
-            .map_err(|e| ExecutorError::DataAccess(format!("Failed to add index column: {e}")))?;
-        Ok(temp_df)
-    }
-}
-
-/// Functional core: remove original row indices from DataFrame if present.
-pub fn remove_original_indices(df: DataFrame) -> Result<DataFrame, ExecutorError> {
-    if df.column("_original_row_index").is_ok() {
-        Ok(df
-            .drop("_original_row_index")
-            .map_err(|e| ExecutorError::DataAccess(format!("Failed to drop index column: {e}")))?)
-    } else {
-        Ok(df)
-    }
-}
-
-/// Functional core: extract original row index from a DataFrame row.
-///
-/// Bounds-checked type conversion to prevent undefined behavior
-/// from negative values or values exceeding platform limits.
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::usize_in_public_api,
-        reason = "Polars row access API indexes rows with usize"
-    )
-)]
-pub fn extract_original_row_index(df: &DataFrame, row: usize) -> Option<usize> {
-    df.column("_original_row_index")
-        .ok()
-        .and_then(|col| col.get(row).ok())
-        .and_then(|value| {
-            if let polars::prelude::AnyValue::Int32(row_index) = value {
-                return normalize_original_row_index_i32(row_index);
-            }
-            if let polars::prelude::AnyValue::Int64(row_index) = value {
-                return normalize_original_row_index_i64(row_index);
-            }
-            None
-        })
-}
-
-fn normalize_original_row_index_i32(row_index: i32) -> Option<usize> {
-    if row_index < 0 {
-        return None;
-    }
-
-    usize::try_from(row_index).ok()
-}
-
-fn normalize_original_row_index_i64(row_index: i64) -> Option<usize> {
-    if row_index < 0 {
-        return None;
-    }
-
-    usize::try_from(row_index).ok()
-}
-
-/// Functional core: create a DataFrame from CSV data (in-memory, no file I/O).
-pub fn csv_to_dataframe(csv_data: &str) -> Result<DataFrame, ExecutorError> {
-    let cursor = Cursor::new(csv_data.as_bytes());
-
-    CsvReader::new(cursor)
-        .finish()
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to parse CSV: {e}")))
-}
+pub use super::ordinal::{
+    csv_to_dataframe, ensure_original_indices, extract_original_row_index, remove_original_indices,
+};
 
 #[cfg(test)]
 mod tests {
+    use super::super::ragged::OverlongCsvRecord;
+    use super::super::sniff::{reject_cr_only_csv, reject_wide_unicode_csv};
     use super::*;
     use std::fs;
     use std::path::PathBuf;

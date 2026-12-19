@@ -7,3 +7,4 @@ pub mod process;
 pub(crate) mod process_core;
 pub(crate) mod process_data_plane;
 pub(crate) mod process_runtime;
+pub mod workbench;

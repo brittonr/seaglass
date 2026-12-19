@@ -47,7 +47,7 @@ pub(super) fn ensure_succeeded_bytes(
     data_plane: &seaglass_registry_model::DataPlanePayload,
     op_name: &str,
 ) -> Result<(), seaglass_registry_model::ProviderDispatchError> {
-    debug_assert!(!op_name.is_empty());
+    debug_assert_ne!(op_name, "");
     if receipt.status == seaglass_registry_model::ExecutionReceiptStatus::Succeeded
         && data_plane.bytes.is_none()
     {

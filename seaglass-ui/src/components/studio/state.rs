@@ -5,6 +5,9 @@ use super::model::{
     StudioCellPinDto, StudioLivePreviewDto, StudioProvenanceEdgeDto, StudioProviderEntryDto,
     StudioStreamingTelemetryDto,
 };
+use super::workbenchmodel::{
+    DatalogContractSummaryDto, HybridOffloadStatusDto, NickelPatchPreviewDto, TableDiffSummaryDto,
+};
 
 const MAX_PROVENANCE_WALK_STEPS: usize = 256;
 
@@ -15,6 +18,10 @@ pub struct StudioWorkbenchState {
     pub preview: Option<StudioLivePreviewDto>,
     pub streaming_telemetry: Option<StudioStreamingTelemetryDto>,
     pub attestation_summary: Option<StudioAttestationSummaryDto>,
+    pub hybrid_offload: Option<HybridOffloadStatusDto>,
+    pub table_diff: Option<TableDiffSummaryDto>,
+    pub datalog_contracts: Option<DatalogContractSummaryDto>,
+    pub nickel_patch_preview: Option<NickelPatchPreviewDto>,
     pub selected_pin: Option<StudioCellPinDto>,
     pub selected_column: Option<String>,
     pub status_message: Option<String>,
@@ -192,6 +199,51 @@ impl StudioWorkbenchState {
         self.attestation_summary
             .as_ref()
             .map_or(0, |summary| summary.pinned_drift_count)
+    }
+
+    /// Record hybrid browser-vs-daemon offload status telemetry.
+    pub fn set_hybrid_offload(&mut self, status: HybridOffloadStatusDto) {
+        self.hybrid_offload = Some(status);
+        self.is_loading = false;
+    }
+
+    /// Record a semantic table diff summary.
+    pub fn set_table_diff(&mut self, diff: TableDiffSummaryDto) {
+        self.table_diff = Some(diff);
+        self.is_loading = false;
+    }
+
+    /// Return true when the active table diff summary reports row or schema drift.
+    pub fn has_table_diff_drift(&self) -> bool {
+        self.table_diff
+            .as_ref()
+            .is_some_and(TableDiffSummaryDto::has_drift)
+    }
+
+    /// Record Datalog contract verification and lineage trace summary.
+    pub fn set_datalog_contracts(&mut self, summary: DatalogContractSummaryDto) {
+        self.datalog_contracts = Some(summary);
+        self.is_loading = false;
+    }
+
+    /// Return failed Datalog contract count, or 0 when no contract summary is loaded.
+    pub fn failed_contract_count(&self) -> u32 {
+        self.datalog_contracts
+            .as_ref()
+            .map_or(0, |summary| summary.contracts_failed)
+    }
+
+    /// Set or clear the active bidirectional `.ncl` patch diff preview.
+    pub fn set_nickel_patch_preview(&mut self, preview: Option<NickelPatchPreviewDto>) {
+        self.nickel_patch_preview = preview;
+        self.is_loading = false;
+    }
+
+    /// Return true when there is an unapplied bidirectional `.ncl` patch preview.
+    pub fn has_unapplied_nickel_patch(&self) -> bool {
+        self.nickel_patch_preview
+            .as_ref()
+            .is_some_and(|patch| patch.has_unapplied_changes && !patch.hunks.is_empty())
     }
 }
 

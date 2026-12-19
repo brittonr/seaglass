@@ -205,7 +205,7 @@ fn kill_and_reap_child(child: &mut std::process::Child) {
 }
 
 fn launch_child_executable(target: &SingleShotTarget<'_>) -> Result<std::process::Child, String> {
-    debug_assert!(!target.executable.as_os_str().is_empty());
+    debug_assert_ne!(target.executable.as_os_str(), "");
     debug_assert!(MAX_ETXTBSY_ATTEMPTS > 0);
     for attempt in 0..MAX_ETXTBSY_ATTEMPTS {
         let (mut command, _attested) =

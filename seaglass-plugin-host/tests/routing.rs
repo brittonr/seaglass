@@ -64,8 +64,8 @@ esac"#,
 }
 
 fn mock_source_script(payload_bytes: &[u8], data_hash: &str) -> String {
-    debug_assert!(!payload_bytes.is_empty());
-    debug_assert!(!data_hash.is_empty());
+    debug_assert_ne!(payload_bytes.len(), 0);
+    debug_assert_ne!(data_hash, "");
     let b64 = seaglass_registry_model::encode_standard_base64(payload_bytes);
     let schema_hash = seaglass_registry_model::process_port_blake3_hex(b"id:int64,name:string");
     let params_hash = seaglass_registry_model::process_port_blake3_hex(b"{}");

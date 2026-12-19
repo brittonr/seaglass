@@ -7,12 +7,14 @@ use crate::components::badges::{Badge, BadgeSize, BadgeVariant};
 use crate::components::buttons::{Button, ButtonSize, ButtonVariant};
 use crate::components::cards::{Card, CardPadding, CardVariant};
 
+use super::contractsections::{DatalogContractSummarySection, NickelPatchDiffSection};
 use super::model::{
     StudioAttestationSummaryDto, StudioAutocompleteEntry, StudioCellPinDto,
     StudioProvenanceEdgeDto, StudioProviderEntryDto, StudioStreamingTelemetryDto,
 };
 use super::sections::{DiagnosticsSection, LivePreviewSection, ProvenanceSection};
 use super::state::StudioWorkbenchState;
+use super::workbenchsections::{HybridOffloadStatusSection, TableDiffSummarySection};
 
 /// Props for the reusable Studio Process-Ports & Live Preview panel.
 #[derive(Props, Clone, PartialEq)]
@@ -26,6 +28,10 @@ pub struct StudioProcessPortsPanelProps {
     pub on_select_pin: Option<EventHandler<StudioCellPinDto>>,
     #[props(default)]
     pub on_select_column: Option<EventHandler<String>>,
+    #[props(default)]
+    pub on_apply_nickel_patch: Option<EventHandler<()>>,
+    #[props(default)]
+    pub on_discard_nickel_patch: Option<EventHandler<()>>,
     #[props(default)]
     pub testid: Option<&'static str>,
 }
@@ -66,6 +72,23 @@ pub fn StudioProcessPortsPanel(props: StudioProcessPortsPanelProps) -> Element {
             }
             if let Some(telemetry) = props.state.streaming_telemetry.clone() {
                 StreamingTelemetrySection { telemetry }
+            }
+            if let Some(offload) = props.state.hybrid_offload.clone() {
+                HybridOffloadStatusSection { status: offload }
+            }
+            if let Some(diff) = props.state.table_diff.clone() {
+                TableDiffSummarySection { diff }
+            }
+            if let Some(contracts) = props.state.datalog_contracts.clone() {
+                DatalogContractSummarySection { summary: contracts }
+            }
+            if let Some(patch_preview) = props.state.nickel_patch_preview.clone() {
+                NickelPatchDiffSection {
+                    patch_preview,
+                    is_loading: props.state.is_loading,
+                    on_apply_nickel_patch: props.on_apply_nickel_patch,
+                    on_discard_nickel_patch: props.on_discard_nickel_patch,
+                }
             }
             ProviderCatalogSection {
                 providers: props.state.providers.clone(),

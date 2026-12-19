@@ -109,7 +109,7 @@ fn write_and_verify_0600_file(file: &mut std::fs::File, bytes: &[u8]) -> Result<
 
 #[cfg(unix)]
 pub(crate) fn validate_handoff_dir(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
-    debug_assert!(!dir.as_os_str().is_empty());
+    debug_assert_ne!(dir.as_os_str(), "");
     if !dir.is_absolute() {
         return Err("process-port handoff_dir must be an absolute directory path".to_string());
     }

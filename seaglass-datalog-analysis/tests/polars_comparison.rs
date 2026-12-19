@@ -15,7 +15,9 @@ mod comparison {
     use seaglass_dataframe_model::shared_df::IntoSharedDataFrame;
     use seaglass_datalog_analysis as analysis;
     use seaglass_pipeline::executor::validation as row_validation;
-    use seaglass_types::pipeline::validation_error::{AggregateLevelErrorParams, RowLevelErrorParams, ValidationErrorRecord};
+    use seaglass_types::pipeline::validation_error::{
+        AggregateLevelErrorParams, RowLevelErrorParams, ValidationErrorRecord,
+    };
     use std::collections::{BTreeSet, HashMap};
 
     const VERSION: u32 = 1;
@@ -63,7 +65,8 @@ mod comparison {
             .collect();
         let flags: Vec<bool> = (0..rows).map(|_| generator.below(7) == 0).collect();
         let original: Vec<u32> = (0..rows as u32).collect();
-        df!["id" => ids, "parent" => parents, "flag" => flags, "row_index" => original].expect("generated frame")
+        df!["id" => ids, "parent" => parents, "flag" => flags, "row_index" => original]
+            .expect("generated frame")
     }
 
     fn extract(frame: &DataFrame) -> analysis::Relation {
@@ -117,9 +120,16 @@ mod comparison {
                     id: "flagged-parent".to_string(),
                     head: analysis::Atom::new("flagged_parent", vec![var("r")]),
                     body: vec![
-                        rows_atom(vec![analysis::Term::Ignore, var("p"), analysis::Term::Ignore], Some("r")),
                         rows_atom(
-                            vec![var("p"), analysis::Term::Ignore, analysis::Term::Const(analysis::Value::Bool(true))],
+                            vec![analysis::Term::Ignore, var("p"), analysis::Term::Ignore],
+                            Some("r"),
+                        ),
+                        rows_atom(
+                            vec![
+                                var("p"),
+                                analysis::Term::Ignore,
+                                analysis::Term::Const(analysis::Value::Bool(true)),
+                            ],
                             None,
                         ),
                     ],
@@ -140,13 +150,19 @@ mod comparison {
                 analysis::Rule {
                     id: "ancestor-base".to_string(),
                     head: analysis::Atom::new("ancestor", vec![var("c"), var("p")]),
-                    body: vec![rows_atom(vec![var("c"), var("p"), analysis::Term::Ignore], None)],
+                    body: vec![rows_atom(
+                        vec![var("c"), var("p"), analysis::Term::Ignore],
+                        None,
+                    )],
                 },
                 analysis::Rule {
                     id: "ancestor-step".to_string(),
                     head: analysis::Atom::new("ancestor", vec![var("c"), var("a")]),
                     body: vec![
-                        analysis::Literal::Atom(analysis::Atom::new("ancestor", vec![var("c"), var("p")])),
+                        analysis::Literal::Atom(analysis::Atom::new(
+                            "ancestor",
+                            vec![var("c"), var("p")],
+                        )),
                         rows_atom(vec![var("p"), var("a"), analysis::Term::Ignore], None),
                     ],
                 },
@@ -155,8 +171,18 @@ mod comparison {
         }
     }
 
-    fn analyze(program: &analysis::Program, relation: analysis::Relation, disclosure: analysis::Disclosure) -> analysis::AnalysisReport {
-        let slots = vec![analysis::InputSlot::complete(analysis::SlotTarget { relation: ROWS, node_id: NODE_ID }, relation)];
+    fn analyze(
+        program: &analysis::Program,
+        relation: analysis::Relation,
+        disclosure: analysis::Disclosure,
+    ) -> analysis::AnalysisReport {
+        let slots = vec![analysis::InputSlot::complete(
+            analysis::SlotTarget {
+                relation: ROWS,
+                node_id: NODE_ID,
+            },
+            relation,
+        )];
         let revisions = analysis::Revisions {
             pipeline: "generated".to_string(),
             rules: "generated".to_string(),
@@ -177,13 +203,22 @@ mod comparison {
             .violations
             .iter()
             .filter(|violation| violation.relation == relation)
-            .flat_map(|violation| violation.records.iter().filter_map(|record| record.original_row))
+            .flat_map(|violation| {
+                violation
+                    .records
+                    .iter()
+                    .filter_map(|record| record.original_row)
+            })
             .collect()
     }
 
     fn polars_failed_rows(frame: &DataFrame, expression: &str) -> BTreeSet<u64> {
-        let validation = seaglass_types::pipeline::validation_item::Validation::new("generated", expression, "generated")
-            .with_mode(seaglass_types::validation::ValidationMode::Collect);
+        let validation = seaglass_types::pipeline::validation_item::Validation::new(
+            "generated",
+            expression,
+            "generated",
+        )
+        .with_mode(seaglass_types::validation::ValidationMode::Collect);
         let policy = row_validation::ValidationExecutionPolicy {
             enabled: true,
             stop_on_error: false,
@@ -194,21 +229,32 @@ mod comparison {
             node_id: NODE_ID,
             node_name: NODE_NAME,
         };
-        let (_, report) =
-            row_validation::apply_node_validation_with_policy(&frame.clone().into_shared(), &[validation], context, policy)
-                .expect("row validation runs");
+        let (_, report) = row_validation::apply_node_validation_with_policy(
+            &frame.clone().into_shared(),
+            &[validation],
+            context,
+            policy,
+        )
+        .expect("row validation runs");
         report
             .errors
             .iter()
             .filter_map(|error| match error {
-                ValidationErrorRecord::RowLevel { original_row, .. } => original_row.map(|row| row as u64),
+                ValidationErrorRecord::RowLevel { original_row, .. } => {
+                    original_row.map(|row| row as u64)
+                }
                 ValidationErrorRecord::AggregateLevel { .. } => None,
             })
             .collect()
     }
 
     fn null_parent_rows(frame: &DataFrame) -> BTreeSet<u64> {
-        let parents = frame.column("parent").expect("parent").i64().expect("int").clone();
+        let parents = frame
+            .column("parent")
+            .expect("parent")
+            .i64()
+            .expect("int")
+            .clone();
         parents
             .iter()
             .zip(0_u64..)
@@ -220,15 +266,23 @@ mod comparison {
     fn row_local_check_matches_existing_row_validation() {
         for seed in SEEDS {
             let frame = generated_frame(seed, ROW_COUNT);
-            let report = analyze(&local_program(), extract(&frame), analysis::Disclosure::Withheld);
+            let report = analyze(
+                &local_program(),
+                extract(&frame),
+                analysis::Disclosure::Withheld,
+            );
             let datalog = original_rows(&report, "self_parent");
-            assert!(!datalog.is_empty());
+            assert_ne!(datalog.len(), 0);
             let null_aware = polars_failed_rows(&frame, "parent <> id OR parent IS NULL");
             assert_eq!(datalog, null_aware, "seed {seed}");
             let plain = polars_failed_rows(&frame, "parent <> id");
             let nulls = null_parent_rows(&frame);
-            assert!(!nulls.is_empty());
-            assert_eq!(plain, datalog.union(&nulls).copied().collect(), "a NULL result fails row validation");
+            assert_ne!(nulls.len(), 0);
+            assert_eq!(
+                plain,
+                datalog.union(&nulls).copied().collect(),
+                "a NULL result fails row validation"
+            );
         }
     }
 
@@ -236,7 +290,11 @@ mod comparison {
     fn one_hop_check_matches_polars_join() {
         for seed in SEEDS {
             let frame = generated_frame(seed, ROW_COUNT);
-            let report = analyze(&local_program(), extract(&frame), analysis::Disclosure::Withheld);
+            let report = analyze(
+                &local_program(),
+                extract(&frame),
+                analysis::Disclosure::Withheld,
+            );
             let datalog = original_rows(&report, "flagged_parent");
             let flagged = frame
                 .clone()
@@ -246,7 +304,12 @@ mod comparison {
             let joined = frame
                 .clone()
                 .lazy()
-                .join(flagged, [col("parent")], [col("flagged_id")], JoinArgs::new(JoinType::Inner))
+                .join(
+                    flagged,
+                    [col("parent")],
+                    [col("flagged_id")],
+                    JoinArgs::new(JoinType::Inner),
+                )
                 .select([col("row_index")])
                 .collect_in_memory()
                 .expect("join runs");
@@ -268,19 +331,30 @@ mod comparison {
         let links = frame
             .clone()
             .lazy()
-            .select([col("id").alias("link_child"), col("parent").alias("link_parent")])
+            .select([
+                col("id").alias("link_child"),
+                col("parent").alias("link_parent"),
+            ])
             .drop_nulls(None)
             .unique(None, UniqueKeepStrategy::Any);
         let mut closure = links
             .clone()
-            .select([col("link_child").alias("child"), col("link_parent").alias("ancestor")])
+            .select([
+                col("link_child").alias("child"),
+                col("link_parent").alias("ancestor"),
+            ])
             .collect_in_memory()
             .expect("base pairs");
         for _ in 0..=frame.height() {
             let step = closure
                 .clone()
                 .lazy()
-                .join(links.clone(), [col("ancestor")], [col("link_child")], JoinArgs::new(JoinType::Inner))
+                .join(
+                    links.clone(),
+                    [col("ancestor")],
+                    [col("link_child")],
+                    JoinArgs::new(JoinType::Inner),
+                )
                 .select([col("child"), col("link_parent").alias("ancestor")]);
             let next = concat([closure.clone().lazy(), step], UnionArgs::default())
                 .expect("concat")
@@ -296,8 +370,18 @@ mod comparison {
     }
 
     fn pairs(frame: &DataFrame) -> BTreeSet<Vec<i64>> {
-        let child = frame.column("child").expect("child").i64().expect("int").clone();
-        let ancestor = frame.column("ancestor").expect("ancestor").i64().expect("int").clone();
+        let child = frame
+            .column("child")
+            .expect("child")
+            .i64()
+            .expect("int")
+            .clone();
+        let ancestor = frame
+            .column("ancestor")
+            .expect("ancestor")
+            .i64()
+            .expect("int")
+            .clone();
         child
             .iter()
             .zip(ancestor.iter())
@@ -309,7 +393,11 @@ mod comparison {
     fn recursive_closure_matches_iterated_polars_joins() {
         for seed in SEEDS {
             let frame = generated_frame(seed, ROW_COUNT);
-            let report = analyze(&closure_program(), extract(&frame), analysis::Disclosure::Included);
+            let report = analyze(
+                &closure_program(),
+                extract(&frame),
+                analysis::Disclosure::Included,
+            );
             assert!(report.outcome.is_complete());
             let datalog: BTreeSet<Vec<i64>> = report
                 .violations
@@ -343,7 +431,11 @@ mod comparison {
                     .records
                     .iter()
                     .filter(|record| record.node_id == NODE_ID)
-                    .filter_map(|record| record.original_row.and_then(|row| usize::try_from(row).ok()))
+                    .filter_map(|record| {
+                        record
+                            .original_row
+                            .and_then(|row| usize::try_from(row).ok())
+                    })
                     .collect();
                 let condition = format!("datalog:{}", violation.relation);
                 let message = "derived by the Datalog analysis prototype".to_string();
@@ -380,7 +472,11 @@ mod comparison {
     #[test]
     fn report_adapter_reproduces_row_findings_without_values() {
         let frame = generated_frame(SEEDS[0], ROW_COUNT);
-        let report = analyze(&local_program(), extract(&frame), analysis::Disclosure::Withheld);
+        let report = analyze(
+            &local_program(),
+            extract(&frame),
+            analysis::Disclosure::Withheld,
+        );
         let records = to_validation_records(&report);
         assert_eq!(records.len() as u64, report.violation_count);
         let self_rows: BTreeSet<u64> = records
@@ -395,10 +491,14 @@ mod comparison {
                     assert!(value.is_none(), "the adapter carries no record values");
                     original_row.map(|row| row as u64)
                 }
-                ValidationErrorRecord::RowLevel { .. } | ValidationErrorRecord::AggregateLevel { .. } => None,
+                ValidationErrorRecord::RowLevel { .. }
+                | ValidationErrorRecord::AggregateLevel { .. } => None,
             })
             .collect();
-        assert_eq!(self_rows, polars_failed_rows(&frame, "parent <> id OR parent IS NULL"));
+        assert_eq!(
+            self_rows,
+            polars_failed_rows(&frame, "parent <> id OR parent IS NULL")
+        );
         assert!(records
             .iter()
             .any(|record| matches!(record, ValidationErrorRecord::AggregateLevel { affected_original_rows, .. } if affected_original_rows.len() > 1)));
@@ -415,7 +515,12 @@ mod comparison {
         ]
         .expect("frame");
         let int = analysis::ValueType::Int;
-        let columns = [("small", int), ("wide", int), ("label", analysis::ValueType::Text), ("on", analysis::ValueType::Bool)];
+        let columns = [
+            ("small", int),
+            ("wide", int),
+            ("label", analysis::ValueType::Text),
+            ("on", analysis::ValueType::Bool),
+        ];
         let spec = analysis::frames::FrameColumns {
             columns: &columns,
             original_row_column: None,
@@ -424,7 +529,11 @@ mod comparison {
         let relation = analysis::frames::extract(&frame, &spec).expect("supported dtypes");
         let first = &relation.rows()[0];
         assert_eq!(first.values[0], analysis::Value::Int(1));
-        assert_eq!(first.values[1], analysis::Value::Unavailable, "u64 above i64::MAX is unavailable");
+        assert_eq!(
+            first.values[1],
+            analysis::Value::Unavailable,
+            "u64 above i64::MAX is unavailable"
+        );
         let second = &relation.rows()[1];
         assert_eq!(second.values[0], analysis::Value::Null);
         assert_eq!(second.values[1], analysis::Value::Int(7));
@@ -439,13 +548,22 @@ mod comparison {
             };
             analysis::frames::extract(&frame, &spec).expect_err("refused")
         };
-        assert!(matches!(refuse(&[("ratio", int)], None), analysis::frames::ExtractionError::UnsupportedDtype { .. }));
+        assert!(matches!(
+            refuse(&[("ratio", int)], None),
+            analysis::frames::ExtractionError::UnsupportedDtype { .. }
+        ));
         assert!(matches!(
             refuse(&[("small", analysis::ValueType::Text)], None),
             analysis::frames::ExtractionError::TypeMismatch { .. }
         ));
-        assert!(matches!(refuse(&[("absent", int)], None), analysis::frames::ExtractionError::MissingColumn { .. }));
-        assert!(matches!(refuse(&[], Some("small")), analysis::frames::ExtractionError::OriginalRow { .. }));
+        assert!(matches!(
+            refuse(&[("absent", int)], None),
+            analysis::frames::ExtractionError::MissingColumn { .. }
+        ));
+        assert!(matches!(
+            refuse(&[], Some("small")),
+            analysis::frames::ExtractionError::OriginalRow { .. }
+        ));
     }
 
     /// Cost measurement. Run explicitly:
@@ -471,7 +589,8 @@ mod comparison {
                 // this forwards `layout` unchanged to the system allocator.
                 let pointer = unsafe { System.alloc(layout) };
                 if !pointer.is_null() {
-                    let now = CURRENT.fetch_add(layout.size() as u64, Ordering::Relaxed) + layout.size() as u64;
+                    let now = CURRENT.fetch_add(layout.size() as u64, Ordering::Relaxed)
+                        + layout.size() as u64;
                     PEAK.fetch_max(now, Ordering::Relaxed);
                 }
                 pointer
@@ -496,7 +615,11 @@ mod comparison {
             let started = Instant::now();
             let result = phase();
             let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
-            (result, elapsed, PEAK.load(Ordering::Relaxed).saturating_sub(start_bytes))
+            (
+                result,
+                elapsed,
+                PEAK.load(Ordering::Relaxed).saturating_sub(start_bytes),
+            )
         }
 
         fn mib(bytes: u64) -> f64 {
@@ -518,7 +641,8 @@ mod comparison {
                 .collect();
             let flags: Vec<bool> = (0..rows).map(|_| generator.below(7) == 0).collect();
             let original: Vec<u32> = (0..rows as u32).collect();
-            df!["id" => ids, "parent" => parents, "flag" => flags, "row_index" => original].expect("shaped frame")
+            df!["id" => ids, "parent" => parents, "flag" => flags, "row_index" => original]
+                .expect("shaped frame")
         }
 
         fn request<'a>(
@@ -538,19 +662,36 @@ mod comparison {
 
         fn closure_scenario(label: &str, frame: &DataFrame, explain_all: bool) {
             let (relation, extract_ms, extract_bytes) = measure(|| extract(frame));
-            let slots = vec![analysis::InputSlot::complete(analysis::SlotTarget { relation: ROWS, node_id: NODE_ID }, relation)];
+            let slots = vec![analysis::InputSlot::complete(
+                analysis::SlotTarget {
+                    relation: ROWS,
+                    node_id: NODE_ID,
+                },
+                relation,
+            )];
             let program = closure_program();
             let revisions = analysis::Revisions {
                 pipeline: "measurement".to_string(),
                 rules: "measurement".to_string(),
             };
             let standard = request(&program, &slots, &revisions, analysis::Limits::standard());
-            let (evaluation, evaluate_ms, evaluate_bytes) = measure(|| analysis::evaluate(standard));
+            let (evaluation, evaluate_ms, evaluate_bytes) =
+                measure(|| analysis::evaluate(standard));
             let (report, report_ms, report_bytes) = measure(|| evaluation.report());
-            assert!(report.outcome.is_complete(), "{label}: {:?}", report.outcome);
-            let json_bytes = serde_json::to_vec(&report).expect("report serializes").len();
+            assert!(
+                report.outcome.is_complete(),
+                "{label}: {:?}",
+                report.outcome
+            );
+            let json_bytes = serde_json::to_vec(&report)
+                .expect("report serializes")
+                .len();
             let (polars, polars_ms, polars_bytes) = measure(|| polars_closure(frame));
-            assert_eq!(polars.height() as u64, report.violation_count, "{label}: closure sizes agree");
+            assert_eq!(
+                polars.height() as u64,
+                report.violation_count,
+                "{label}: closure sizes agree"
+            );
             println!(
                 "{label}: rows={} closure={} rounds={} work={} | extract {extract_ms:.1} ms peak {:.2} MiB | \
                  evaluate {evaluate_ms:.1} ms peak {:.2} MiB (estimate {:.2} MiB) | report(100 listed, 64 steps) \
@@ -581,12 +722,21 @@ mod comparison {
             limits.max_listed_violations = u32::MAX;
             let evaluation = analysis::evaluate(request(program, slots, revisions, limits));
             let (report, report_ms, report_bytes) = measure(|| evaluation.report());
-            let json_bytes = serde_json::to_vec(&report).expect("report serializes").len();
-            let steps: Vec<usize> = report.violations.iter().map(|violation| violation.explanation.steps.len()).collect();
+            let json_bytes = serde_json::to_vec(&report)
+                .expect("report serializes")
+                .len();
+            let steps: Vec<usize> = report
+                .violations
+                .iter()
+                .map(|violation| violation.explanation.steps.len())
+                .collect();
             let truncated = report
                 .violations
                 .iter()
-                .filter(|violation| violation.explanation.completeness != analysis::ExplanationCompleteness::Complete)
+                .filter(|violation| {
+                    violation.explanation.completeness
+                        != analysis::ExplanationCompleteness::Complete
+                })
                 .count();
             println!(
                 "{label}: explain all {} violations {report_ms:.1} ms ({:.2} us each) peak {:.2} MiB | json {json_bytes} B \
@@ -602,14 +752,26 @@ mod comparison {
 
         fn local_scenario(label: &str, frame: &DataFrame) {
             let relation = extract(frame);
-            let slots = vec![analysis::InputSlot::complete(analysis::SlotTarget { relation: ROWS, node_id: NODE_ID }, relation)];
+            let slots = vec![analysis::InputSlot::complete(
+                analysis::SlotTarget {
+                    relation: ROWS,
+                    node_id: NODE_ID,
+                },
+                relation,
+            )];
             let program = local_program();
             let revisions = analysis::Revisions {
                 pipeline: "measurement".to_string(),
                 rules: "measurement".to_string(),
             };
-            let (report, datalog_ms, datalog_bytes) =
-                measure(|| analysis::analyze(request(&program, &slots, &revisions, analysis::Limits::standard())));
+            let (report, datalog_ms, datalog_bytes) = measure(|| {
+                analysis::analyze(request(
+                    &program,
+                    &slots,
+                    &revisions,
+                    analysis::Limits::standard(),
+                ))
+            });
             let (failed, polars_ms, polars_bytes) =
                 measure(|| polars_failed_rows(frame, "parent <> id OR parent IS NULL"));
             println!(
@@ -626,13 +788,24 @@ mod comparison {
         #[ignore = "prints cost measurements; run explicitly in release mode"]
         fn print_cost_measurements() {
             for rows in [2_000, 20_000, 100_000] {
-                closure_scenario(&format!("forest {rows}"), &shaped_frame(SEEDS[1], rows, false), rows <= 20_000);
+                closure_scenario(
+                    &format!("forest {rows}"),
+                    &shaped_frame(SEEDS[1], rows, false),
+                    rows <= 20_000,
+                );
             }
             for rows in [1_000, 2_000] {
-                closure_scenario(&format!("chain {rows}"), &shaped_frame(SEEDS[2], rows, true), rows <= 1_000);
+                closure_scenario(
+                    &format!("chain {rows}"),
+                    &shaped_frame(SEEDS[2], rows, true),
+                    rows <= 1_000,
+                );
             }
             for rows in [20_000, 100_000] {
-                local_scenario(&format!("generated {rows}"), &generated_frame(SEEDS[3], rows));
+                local_scenario(
+                    &format!("generated {rows}"),
+                    &generated_frame(SEEDS[3], rows),
+                );
             }
         }
     }

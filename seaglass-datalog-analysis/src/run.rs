@@ -136,9 +136,11 @@ impl Evaluation<'_> {
                 resource,
                 violations_so_far: count,
             },
-            Some(crate::engine::Stop::Internal(detail)) => crate::findings::Outcome::InternalError {
-                detail: detail.to_string(),
-            },
+            Some(crate::engine::Stop::Internal(detail)) => {
+                crate::findings::Outcome::InternalError {
+                    detail: detail.to_string(),
+                }
+            }
             None if facts.is_empty() => crate::findings::Outcome::NoViolations,
             None => crate::findings::Outcome::Violations,
         };
@@ -153,8 +155,11 @@ impl Evaluation<'_> {
             max_steps: self.request.limits.max_explanation_steps,
         };
         let listed = crate::widen(self.request.limits.max_listed_violations).min(facts.len());
-        let violations: Vec<crate::findings::Violation> =
-            facts.iter().take(listed).map(|fact| violation(&context, *fact)).collect();
+        let violations: Vec<crate::findings::Violation> = facts
+            .iter()
+            .take(listed)
+            .map(|fact| violation(&context, *fact))
+            .collect();
         let listing = Listing {
             count,
             omitted: count.saturating_sub(violations.len() as u64),
@@ -183,7 +188,10 @@ const fn empty_stats() -> crate::findings::Stats {
 }
 
 /// Violation facts in program violation order, then by tuple value.
-fn violation_facts(plan: &crate::compile::Plan, store: &crate::engine::facts::Store<'_>) -> Vec<u32> {
+fn violation_facts(
+    plan: &crate::compile::Plan,
+    store: &crate::engine::facts::Store<'_>,
+) -> Vec<u32> {
     let mut facts = Vec::new();
     for relation in &plan.violations {
         let start = facts.len();
@@ -195,7 +203,10 @@ fn violation_facts(plan: &crate::compile::Plan, store: &crate::engine::facts::St
     facts
 }
 
-pub(crate) fn violation(context: &crate::witness::Context<'_, '_>, fact: u32) -> crate::findings::Violation {
+pub(crate) fn violation(
+    context: &crate::witness::Context<'_, '_>,
+    fact: u32,
+) -> crate::findings::Violation {
     let relation = context
         .store
         .fact(fact)
@@ -215,7 +226,7 @@ pub(crate) fn violation(context: &crate::witness::Context<'_, '_>, fact: u32) ->
             | crate::domain::Value::Bool(_) => None,
         })
         .collect::<Vec<_>>();
-    debug_assert!(!relation.is_empty(), "violation facts belong to declared relations");
+    debug_assert_ne!(relation, "", "violation facts belong to declared relations");
     debug_assert!(records.len() <= context.store.values(fact).len());
     crate::findings::Violation {
         relation,

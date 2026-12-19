@@ -20,7 +20,7 @@ pub(crate) fn build_verified_command(
     executable: &std::path::Path,
     expected_blake3: Option<&str>,
 ) -> Result<(std::process::Command, AttestedExecutable), String> {
-    debug_assert!(!executable.as_os_str().is_empty());
+    debug_assert_ne!(executable.as_os_str(), "");
     let Some(expected_digest) = expected_blake3 else {
         debug_assert!(expected_blake3.is_none());
         return Ok((
@@ -45,7 +45,7 @@ fn open_and_verify_executable(
     executable: &std::path::Path,
     expected_digest: &str,
 ) -> Result<std::fs::File, String> {
-    debug_assert!(!executable.as_os_str().is_empty());
+    debug_assert_ne!(executable.as_os_str(), "");
     debug_assert_eq!(expected_digest.len(), BLAKE3_HEX_LEN);
     let mut file = std::fs::File::open(executable).map_err(|_| {
         "failed to open process-port executable for BLAKE3 verification".to_string()
@@ -78,7 +78,7 @@ fn command_for_verified_file(
 ) -> std::process::Command {
     let raw_fd = file.as_raw_fd();
     debug_assert!(raw_fd >= 0);
-    debug_assert!(!executable.as_os_str().is_empty());
+    debug_assert_ne!(executable.as_os_str(), "");
     let fd_path = format!("/proc/self/fd/{raw_fd}");
     let mut command = std::process::Command::new(&fd_path);
     command.arg0(executable);
@@ -104,6 +104,6 @@ fn command_for_verified_file(
     executable: &std::path::Path,
     _file: &std::fs::File,
 ) -> std::process::Command {
-    debug_assert!(!executable.as_os_str().is_empty());
+    debug_assert_ne!(executable.as_os_str(), "");
     std::process::Command::new(executable)
 }

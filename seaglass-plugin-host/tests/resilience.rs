@@ -10,7 +10,7 @@ mod support;
 use seaglass_registry_model::ProviderEndpointDispatcher;
 
 fn mock_crashable_source_script(marker_path: &std::path::Path, always_crash: bool) -> String {
-    debug_assert!(!marker_path.as_os_str().is_empty());
+    debug_assert_ne!(marker_path.as_os_str(), "");
     let proto = seaglass_registry_model::PROCESS_PORT_PROTOCOL_VERSION;
     let payload = b"ARROW1-resilient-source-bytes";
     let b64 = seaglass_registry_model::encode_standard_base64(payload);
@@ -51,7 +51,7 @@ fn persistent_source_config(
     executable: &std::path::Path,
     executable_blake3: Option<String>,
 ) -> seaglass_registry_model::ProcessPortHostConfig {
-    debug_assert!(!executable.as_os_str().is_empty());
+    debug_assert_ne!(executable.as_os_str(), "");
     seaglass_registry_model::ProcessPortHostConfig {
         schema_version: seaglass_registry_model::PROCESS_PORT_HOST_CONFIG_SCHEMA_VERSION
             .to_string(),
@@ -89,7 +89,7 @@ fn sample_source_request() -> seaglass_registry_model::SourceRequest {
 }
 
 fn remove_if_present(path: &std::path::Path) {
-    debug_assert!(!path.as_os_str().is_empty());
+    debug_assert_ne!(path.as_os_str(), "");
     match std::fs::remove_file(path) {
         Ok(()) | Err(_) => {}
     }

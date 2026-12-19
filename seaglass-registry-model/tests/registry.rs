@@ -149,7 +149,7 @@ fn missing_category_inventory_returns_empty_list() {
     let matches =
         sorted_transformation_metadata_by_category(&metadata, &TransformationCategory::Data);
 
-    assert!(matches.is_empty());
+    assert_eq!(matches.len(), 0);
 }
 
 #[test]

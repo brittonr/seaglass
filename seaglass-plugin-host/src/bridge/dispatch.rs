@@ -10,7 +10,7 @@ impl ProviderEndpointDispatcher for super::single::ProcessPortHost {
         seaglass_registry_model::SourceResponse,
         seaglass_registry_model::ProviderDispatchError,
     > {
-        debug_assert!(!request.endpoint.is_empty());
+        debug_assert_ne!(request.endpoint, "");
         let (_, endpoint) = self
             .resolve_source_endpoint(&request.provider, &request.endpoint)
             .ok_or_else(|| {
@@ -102,7 +102,7 @@ impl ProviderEndpointDispatcher for super::single::ProcessPortHost {
         request: seaglass_registry_model::SinkRequest,
     ) -> Result<seaglass_registry_model::SinkResponse, seaglass_registry_model::ProviderDispatchError>
     {
-        debug_assert!(!request.endpoint.is_empty());
+        debug_assert_ne!(request.endpoint, "");
         let (_, endpoint) = self
             .resolve_sink_endpoint(&request.provider, &request.endpoint)
             .ok_or_else(|| {
@@ -166,7 +166,7 @@ impl ProviderEndpointDispatcher for super::single::ProcessPortHost {
         seaglass_registry_model::TransformResponse,
         seaglass_registry_model::ProviderDispatchError,
     > {
-        debug_assert!(!request.endpoint.is_empty());
+        debug_assert_ne!(request.endpoint, "");
         let (_, endpoint) = self
             .resolve_transform_endpoint(&request.provider, &request.endpoint)
             .ok_or_else(|| {

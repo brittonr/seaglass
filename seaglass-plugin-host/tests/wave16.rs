@@ -20,8 +20,8 @@ struct TransformStreamSpec<'a> {
 }
 
 fn mock_chunked_transform_script(spec: TransformStreamSpec<'_>) -> String {
-    debug_assert!(!spec.in0.is_empty());
-    debug_assert!(!spec.out1.is_empty());
+    debug_assert_ne!(spec.in0.len(), 0);
+    debug_assert_ne!(spec.out1.len(), 0);
     let proto = seaglass_registry_model::PROCESS_PORT_PROTOCOL_VERSION;
     let hi0 = seaglass_registry_model::process_port_blake3_hex(spec.in0);
     let hi1 = seaglass_registry_model::process_port_blake3_hex(spec.in1);
@@ -127,8 +127,8 @@ fn run_two_batch_transform(
     ),
     Box<dyn std::error::Error>,
 > {
-    debug_assert!(!in0.is_empty());
-    debug_assert!(!in1.is_empty());
+    debug_assert_ne!(in0.len(), 0);
+    debug_assert_ne!(in1.len(), 0);
     let p0 = data_plane_batch(in0, 2)?;
     let p1 = data_plane_batch(in1, 3)?;
     let mut outputs = Vec::new();

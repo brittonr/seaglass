@@ -150,8 +150,8 @@ fn validate_proof_streaming_estimate(
 fn validate_proof_file_artifact(
     fact: &super::first::FileArtifactFact,
 ) -> Result<(), DeterministicExecutionRequestError> {
-    debug_assert!(!EMPTY_ARTIFACT_FORMAT.is_empty());
-    debug_assert!(!EMPTY_ARTIFACT_IDENTITY.is_empty());
+    debug_assert_ne!(EMPTY_ARTIFACT_FORMAT, "");
+    debug_assert_ne!(EMPTY_ARTIFACT_IDENTITY, "");
     validate_proof_text(ProofTextCheck {
         value: &fact.format,
         error: EMPTY_ARTIFACT_FORMAT,

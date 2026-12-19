@@ -45,7 +45,7 @@ pub(crate) struct PersistentSpawnSpec<'a> {
 pub(crate) fn spawn_persistent_child(
     spec: &PersistentSpawnSpec<'_>,
 ) -> Result<std::process::Child, String> {
-    debug_assert!(!spec.executable.as_os_str().is_empty());
+    debug_assert_ne!(spec.executable.as_os_str(), "");
     debug_assert!(MAX_ETXTBSY_ATTEMPTS > 0);
     for attempt in 0..MAX_ETXTBSY_ATTEMPTS {
         let (mut command, _attested) =

@@ -328,9 +328,9 @@ async fn seed_uppercase_pipeline(state: &Arc<AppState>) {
 }
 
 async fn assert_uppercase_process_response(app: &Router, context: &str) -> TestResult<()> {
-    debug_assert!(!context.is_empty(), "assertion context must be set");
-    debug_assert!(
-        !UPPERCASE_INPUT_CSV.is_empty(),
+    debug_assert_ne!(context, "", "assertion context must be set");
+    debug_assert_ne!(
+        UPPERCASE_INPUT_CSV, "",
         "uppercase input fixture must be set"
     );
 
@@ -490,7 +490,8 @@ fn test_pipeline_load_mutates_state_and_returns_response_fields() -> TestResult<
 }
 
 #[test]
-fn test_pipeline_route_rejects_inline_credentials_without_replacing_loaded_pipeline() -> TestResult<()> {
+fn test_pipeline_route_rejects_inline_credentials_without_replacing_loaded_pipeline(
+) -> TestResult<()> {
     run_current_thread_test(async {
         let state = build_state();
         seed_uppercase_pipeline(&state).await;
@@ -505,8 +506,13 @@ fn test_pipeline_route_rejects_inline_credentials_without_replacing_loaded_pipel
           pipeline = [],
         }"#;
 
-        let response = send_request(&app, pipeline_request(source), "inline credential request").await;
-        assert_status(&response, StatusCode::UNPROCESSABLE_ENTITY, "inline credential rejection")?;
+        let response =
+            send_request(&app, pipeline_request(source), "inline credential request").await;
+        assert_status(
+            &response,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "inline credential rejection",
+        )?;
         let body = response_text(response, "rejection response should be UTF-8").await;
         assert!(body.contains("io.source_endpoint"), "{body}");
         assert!(!body.contains("user:password"), "{body}");
@@ -519,13 +525,24 @@ fn test_pipeline_route_rejects_inline_credentials_without_replacing_loaded_pipel
           } },
           pipeline = [],
         }"#;
-        let response = send_request(&app, pipeline_request(malformed_source), "malformed credential request").await;
-        assert_status(&response, StatusCode::UNPROCESSABLE_ENTITY, "malformed credential rejection")?;
+        let response = send_request(
+            &app,
+            pipeline_request(malformed_source),
+            "malformed credential request",
+        )
+        .await;
+        assert_status(
+            &response,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "malformed credential rejection",
+        )?;
         let body = response_text(response, "malformed rejection response should be UTF-8").await;
         assert!(!body.contains("violet-anvil"), "{body}");
 
         let guard = state.pipeline.read().await;
-        let loaded = guard.as_ref().ok_or_else(|| "active pipeline was removed".to_string())?;
+        let loaded = guard
+            .as_ref()
+            .ok_or_else(|| "active pipeline was removed".to_string())?;
         assert_eq!(loaded.source, UPPERCASE_PIPELINE_SOURCE);
         Ok(())
     })

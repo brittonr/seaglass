@@ -23,7 +23,7 @@ pub(crate) fn read_inbound_handoff_file(
     configured_handoff_dir: Option<&std::path::Path>,
     spec: InboundHandoffSpec<'_>,
 ) -> Result<Vec<u8>, String> {
-    debug_assert!(!spec.expected_data_hash.is_empty());
+    debug_assert_ne!(spec.expected_data_hash, "");
     let Some(handoff_dir) = configured_handoff_dir else {
         return Err(
             "process-port artifact_ref rejected: host handoff_dir is not configured".to_string(),

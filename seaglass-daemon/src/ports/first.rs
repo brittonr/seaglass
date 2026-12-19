@@ -107,7 +107,7 @@ pub fn project_session_catalog_with_attestation(
         .collect();
     let provider_count = count_u32(providers.len());
     debug_assert_eq!(usize::try_from(provider_count).ok(), Some(providers.len()));
-    debug_assert!(!providers.is_empty());
+    debug_assert_ne!(providers.len(), 0);
     ProviderCatalogResponse {
         attached: true,
         provider_count,

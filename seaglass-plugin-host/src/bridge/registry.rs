@@ -146,7 +146,7 @@ impl ProviderEndpointHost for super::single::ProcessPortHost {
         seaglass_registry_model::SharedSinkPolicyFacts,
         seaglass_registry_model::ProviderHostError,
     > {
-        debug_assert!(!endpoint.endpoint().is_empty());
+        debug_assert_ne!(endpoint.endpoint(), "");
         let (_, metadata) = self
             .resolve_sink_endpoint(endpoint.provider(), endpoint.endpoint())
             .ok_or_else(|| {
@@ -222,7 +222,7 @@ fn clamp_and_admit_sink_facts(
     seaglass_registry_model::SharedSinkPolicyFacts,
     seaglass_registry_model::ProviderHostError,
 > {
-    debug_assert!(!host.authority_handle.is_empty());
+    debug_assert_ne!(host.authority_handle, "");
     if facts.target.kind != seaglass_registry_model::SharedSinkTargetKind::ExternalProcess {
         return Err(
             seaglass_registry_model::ProviderHostError::BoundaryViolation(

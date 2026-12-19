@@ -1,4 +1,7 @@
-//! Pure Dioxus reactive panel bridging Web Studio to daemon `/process-ports` and `/preview`.
+//! Pure Dioxus reactive panel bridging Web Studio to daemon `/process-ports`, `/preview`, `/offload`, and `/diff`.
+
+mod actions;
+mod workbenchactions;
 
 use dioxus::prelude::*;
 use seaglass_ui::components::buttons::{Button, ButtonSize, ButtonVariant};
@@ -6,15 +9,12 @@ use seaglass_ui::components::studio::{
     StudioCellPinDto, StudioProcessPortsPanel, StudioWorkbenchState,
 };
 
-use crate::services::processports::{
-    attach_process_ports, discover_process_ports, evaluate_live_preview, fetch_process_ports,
-    map_daemon_catalog_to_studio, map_daemon_discover_to_attestation_summary,
-    map_daemon_preview_telemetry, map_daemon_preview_to_studio, map_daemon_reload_to_studio,
-    reload_process_ports, DaemonAttachRequestDto, DaemonLivePreviewRequestDto,
-    DEFAULT_DAEMON_BASE_URL,
+use crate::services::offload::{
+    decide_execution_target, map_offload_status_to_studio, OffloadPolicy,
 };
+use crate::services::processports::{DaemonLivePreviewRequestDto, DEFAULT_DAEMON_BASE_URL};
 
-/// Props for the Web Studio Process-Ports & Live Preview reactive panel.
+/// Props for the Web Studio Process-Ports, Hybrid Offload, and Bidirectional `.ncl` panel.
 #[derive(Props, Clone, PartialEq)]
 pub struct ProcessPortsStudioPanelProps {
     #[props(default = DEFAULT_DAEMON_BASE_URL.to_string())]
@@ -22,167 +22,91 @@ pub struct ProcessPortsStudioPanelProps {
     #[props(default)]
     pub pipeline_source: Option<String>,
     #[props(default)]
+    pub nickel_draft_source: Option<String>,
+    #[props(default)]
     pub attach_config_paths: Vec<String>,
     #[props(default = true)]
     pub is_dry_run: bool,
     #[props(default = 100)]
     pub max_rows: u32,
+    #[props(default = 0)]
+    pub payload_bytes: u64,
+    #[props(default)]
+    pub offload_policy: OffloadPolicy,
+    #[props(default)]
+    pub input_csv: Option<String>,
+    #[props(default)]
+    pub diff_left_csv: Option<String>,
+    #[props(default)]
+    pub diff_right_csv: Option<String>,
+    #[props(default)]
+    pub diff_key_columns: Vec<String>,
 }
 
-/// Reactive Web Studio panel for inspecting attached providers, previewing rows, pinning
-/// redacted diagnostics, and tracing cell provenance against `seaglass-daemon`.
+/// Reactive Web Studio panel for process-port catalogs, live preview, hybrid offload,
+/// semantic table diff, Datalog contracts, and bidirectional `.ncl` diff previews.
 #[component]
 pub fn ProcessPortsStudioPanel(props: ProcessPortsStudioPanelProps) -> Element {
-    let mut state = use_signal(StudioWorkbenchState::default);
+    let initial_decision =
+        decide_execution_target(props.payload_bytes, &props.offload_policy, true);
+    let mut state = use_signal(move || {
+        let mut initial = StudioWorkbenchState::default();
+        initial.set_hybrid_offload(map_offload_status_to_studio(&initial_decision, None));
+        initial
+    });
+    let initial_source = props.pipeline_source.clone().unwrap_or_default();
+    let active_source = use_signal(move || initial_source);
 
-    let refresh_url = props.daemon_base_url.clone();
-    let attach_paths = props.attach_config_paths.clone();
-    let on_refresh_catalog = move |()| {
-        let mut state_signal = state;
-        let url = refresh_url.clone();
-        let config_paths = attach_paths.clone();
-        spawn(async move {
-            state_signal.write().is_loading = true;
-            let result = if config_paths.is_empty() {
-                fetch_process_ports(&url).await
-            } else {
-                attach_process_ports(&url, &DaemonAttachRequestDto { config_paths }).await
+    let on_refresh_catalog = {
+        let url = props.daemon_base_url.clone();
+        let config_paths = props.attach_config_paths.clone();
+        move |()| actions::spawn_refresh_catalog(state, url.clone(), config_paths.clone())
+    };
+    let on_run_preview = {
+        let url = props.daemon_base_url.clone();
+        let is_dry_run = props.is_dry_run;
+        let max_rows = props.max_rows;
+        let input_csv = props.input_csv.clone();
+        move |()| {
+            let source = active_source();
+            let request = DaemonLivePreviewRequestDto {
+                pipeline_source: if source.is_empty() {
+                    None
+                } else {
+                    Some(source)
+                },
+                input_csv: input_csv.clone(),
+                input_rows: None,
+                dry_run: is_dry_run,
+                max_rows,
             };
-            let mut guard = state_signal.write();
-            match result {
-                Ok(catalog) => {
-                    guard.set_providers(map_daemon_catalog_to_studio(&catalog));
-                    guard.status_message = Some(format!(
-                        "Loaded {} attached process-port provider(s).",
-                        catalog.provider_count
-                    ));
-                }
-                Err(error) => {
-                    guard.is_loading = false;
-                    guard.status_message = Some(error.to_string());
-                }
-            }
-        });
+            actions::spawn_run_preview(state, url.clone(), request);
+        }
     };
-
-    let preview_url = props.daemon_base_url.clone();
-    let pipeline_source = props.pipeline_source.clone();
-    let is_dry_run = props.is_dry_run;
-    let max_rows = props.max_rows;
-    let on_run_preview = move |()| {
-        let mut state_signal = state;
-        let url = preview_url.clone();
-        let request = DaemonLivePreviewRequestDto {
-            pipeline_source: pipeline_source.clone(),
-            input_csv: None,
-            input_rows: None,
-            dry_run: is_dry_run,
-            max_rows,
-        };
-        spawn(async move {
-            state_signal.write().is_loading = true;
-            let result = evaluate_live_preview(&url, &request).await;
-            let mut guard = state_signal.write();
-            match result {
-                Ok(response) => {
-                    let row_count = response.total_row_count;
-                    guard.set_preview(map_daemon_preview_to_studio(&response));
-                    guard.set_streaming_telemetry(map_daemon_preview_telemetry(&response));
-                    guard.status_message = Some(format!(
-                        "Live preview evaluated ({row_count} total row(s))."
-                    ));
-                }
-                Err(error) => {
-                    guard.is_loading = false;
-                    guard.status_message = Some(error.to_string());
-                }
-            }
-        });
+    let on_apply_nickel_patch = {
+        let draft = props.nickel_draft_source.clone();
+        move |()| {
+            let next = draft.clone().unwrap_or_else(|| active_source());
+            workbenchactions::apply_nickel_draft(state, active_source, &next);
+        }
     };
-
-    let discover_url = props.daemon_base_url.clone();
-    let on_discover_ports = move |_| {
-        let mut state_signal = state;
-        let url = discover_url.clone();
-        spawn(async move {
-            state_signal.write().is_loading = true;
-            let result = discover_process_ports(&url).await;
-            let mut guard = state_signal.write();
-            match result {
-                Ok(discovered) => {
-                    let summary = map_daemon_discover_to_attestation_summary(&discovered);
-                    guard.set_attestation_summary(summary);
-                    guard.is_loading = false;
-                    guard.status_message = Some(format!(
-                        "Discovered {} descriptor(s) ({} pinned match, {} drift).",
-                        discovered.discovered_count,
-                        discovered.pinned_match_count,
-                        discovered.pinned_drift_count
-                    ));
-                }
-                Err(error) => {
-                    guard.is_loading = false;
-                    guard.status_message = Some(error.to_string());
-                }
-            }
-        });
+    let on_discard_nickel_patch = move |()| {
+        state.write().set_nickel_patch_preview(None);
     };
-
-    let reload_url = props.daemon_base_url.clone();
-    let on_reload_ports = move |_| {
-        let mut state_signal = state;
-        let url = reload_url.clone();
-        spawn(async move {
-            state_signal.write().is_loading = true;
-            let result = reload_process_ports(&url).await;
-            let mut guard = state_signal.write();
-            match result {
-                Ok(reloaded) => {
-                    let (providers, summary) = map_daemon_reload_to_studio(&reloaded);
-                    guard.set_providers(providers);
-                    guard.set_attestation_summary(summary);
-                    guard.status_message = Some(format!(
-                        "Hot-reloaded {} provider(s) ({} pinned, {} drifted).",
-                        reloaded.reloaded_count, reloaded.pinned_count, reloaded.drifted_count
-                    ));
-                }
-                Err(error) => {
-                    guard.is_loading = false;
-                    guard.status_message = Some(error.to_string());
-                }
-            }
-        });
-    };
-
     let on_select_pin = move |pin: StudioCellPinDto| {
         state.write().select_cell(pin.row_index, pin.column);
     };
-
     let on_select_column = move |column: String| {
         state.write().selected_column = Some(column);
     };
 
-    let is_loading = state().is_loading;
-
     rsx! {
         div {
             class: "web-process-ports-studio-container",
-            div {
-                class: "web-process-ports-actions",
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    scale: ButtonSize::Small,
-                    is_disabled: is_loading,
-                    onclick: on_discover_ports,
-                    "Discover Ports"
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    scale: ButtonSize::Small,
-                    is_disabled: is_loading,
-                    onclick: on_reload_ports,
-                    "Hot-Reload Ports"
-                }
+            StudioActionsBar {
+                panel_props: props.clone(),
+                state,
+                active_source,
             }
             StudioProcessPortsPanel {
                 state: state(),
@@ -190,7 +114,99 @@ pub fn ProcessPortsStudioPanel(props: ProcessPortsStudioPanelProps) -> Element {
                 on_run_preview,
                 on_select_pin,
                 on_select_column,
+                on_apply_nickel_patch,
+                on_discard_nickel_patch,
                 testid: Some("web-process-ports-studio-panel"),
+            }
+        }
+    }
+}
+
+#[component]
+fn StudioActionsBar(
+    panel_props: ProcessPortsStudioPanelProps,
+    state: Signal<StudioWorkbenchState>,
+    active_source: Signal<String>,
+) -> Element {
+    let is_loading = state().is_loading;
+    let discover_url = panel_props.daemon_base_url.clone();
+    let reload_url = panel_props.daemon_base_url.clone();
+    let offload_url = panel_props.daemon_base_url.clone();
+    let diff_url = panel_props.daemon_base_url.clone();
+    let input_csv = panel_props.input_csv.clone();
+    let left_csv = panel_props.diff_left_csv.clone();
+    let right_csv = panel_props.diff_right_csv.clone();
+    let key_columns = panel_props.diff_key_columns.clone();
+    let draft = panel_props.nickel_draft_source.clone();
+
+    rsx! {
+        div {
+            class: "web-process-ports-actions",
+            Button {
+                variant: ButtonVariant::Secondary,
+                scale: ButtonSize::Small,
+                is_disabled: is_loading,
+                onclick: move |_| actions::spawn_discover_ports(state, discover_url.clone()),
+                "Discover Ports"
+            }
+            Button {
+                variant: ButtonVariant::Secondary,
+                scale: ButtonSize::Small,
+                is_disabled: is_loading,
+                onclick: move |_| actions::spawn_reload_ports(state, reload_url.clone()),
+                "Hot-Reload Ports"
+            }
+            Button {
+                variant: ButtonVariant::Primary,
+                scale: ButtonSize::Small,
+                is_disabled: is_loading,
+                onclick: move |_| {
+                    workbenchactions::spawn_hybrid_offload(
+                        state,
+                        workbenchactions::HybridOffloadAction {
+                            daemon_base_url: offload_url.clone(),
+                            payload_bytes: panel_props.payload_bytes,
+                            policy: panel_props.offload_policy,
+                            pipeline_ncl: active_source(),
+                            input_csv: input_csv.clone(),
+                        },
+                    );
+                },
+                "Run Hybrid Offload"
+            }
+            Button {
+                variant: ButtonVariant::Secondary,
+                scale: ButtonSize::Small,
+                is_disabled: is_loading,
+                onclick: move |_| {
+                    workbenchactions::spawn_table_diff(
+                        state,
+                        workbenchactions::TableDiffAction {
+                            daemon_base_url: diff_url.clone(),
+                            left_csv: left_csv.clone(),
+                            right_csv: right_csv.clone(),
+                            key_columns: key_columns.clone(),
+                        },
+                    );
+                },
+                "Run Table Diff"
+            }
+            Button {
+                variant: ButtonVariant::Secondary,
+                scale: ButtonSize::Small,
+                is_disabled: is_loading,
+                onclick: move |_| {
+                    let current = active_source();
+                    let next = draft.clone().unwrap_or_else(|| current.clone());
+                    workbenchactions::preview_nickel_diff(
+                        state,
+                        workbenchactions::NickelDiffPreviewInput {
+                            current_source: &current,
+                            draft_source: &next,
+                        },
+                    );
+                },
+                "Preview .ncl Diff"
             }
         }
     }

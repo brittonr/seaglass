@@ -58,8 +58,8 @@ fn source_config(
 }
 
 fn mock_source_ref_script(spec: SourceRefScriptSpec<'_>) -> String {
-    debug_assert!(!spec.artifact_ref.is_empty());
-    debug_assert!(!spec.data_hash.is_empty());
+    debug_assert_ne!(spec.artifact_ref, "");
+    debug_assert_ne!(spec.data_hash, "");
     let schema_hash = seaglass_registry_model::process_port_blake3_hex(b"id:int64");
     let params_hash = seaglass_registry_model::process_port_blake3_hex(b"{}");
     let extra_b64 = if spec.include_base64 {

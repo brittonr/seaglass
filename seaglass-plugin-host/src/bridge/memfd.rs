@@ -175,7 +175,7 @@ pub(crate) fn read_inbound_sealed(
     spec: super::verify::InboundHandoffSpec<'_>,
     expected_child_pid: Option<u32>,
 ) -> Result<Vec<u8>, String> {
-    debug_assert!(!spec.expected_data_hash.is_empty());
+    debug_assert_ne!(spec.expected_data_hash, "");
     seaglass_registry_model::validate_process_port_memfd_ref(spec.artifact_ref)
         .map_err(|error| error.message)?;
     if spec.expected_byte_count > spec.max_payload_bytes {

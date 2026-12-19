@@ -88,7 +88,7 @@ pub(super) fn render_runtime_table_csv_with_limit(
     max_bytes: usize,
 ) -> Result<seaglass_platform_core::download::payload::Exported<String>, super::RuntimePortError> {
     debug_assert!(max_bytes > 0);
-    debug_assert!(!plan.column_names.is_empty());
+    debug_assert_ne!(plan.column_names.len(), 0);
     super::validate_export_plan_matches_table(plan, table)?;
     if plan
         .column_names

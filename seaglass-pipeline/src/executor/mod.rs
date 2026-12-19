@@ -17,8 +17,7 @@ use options::{
     missing_replay_timestamp_error, options_with_execution_timestamp,
     require_execution_timestamp_for_replay,
 };
-use polars::prelude::{DataFrame, SchemaRef};
-use polars_io::SerReader;
+use polars::prelude::DataFrame;
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
 #[cfg(test)]
 use seaglass_pipeline_runtime_state::NodeRuntimeCacheState;
@@ -36,25 +35,30 @@ pub(crate) mod artifact_digest;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod async_data_loading;
 pub mod audit_receipt;
+mod bounds;
 pub mod cache_strategy;
 pub mod dag_traversal;
 pub mod data_format;
 pub mod data_loading;
 pub mod dataframe_cache;
 pub mod decision_report;
+mod delimited;
 pub mod deterministic_request;
 pub mod errors;
 pub mod frame_digest;
 #[path = "input/resolver.rs"]
 pub mod input_resolver;
 pub mod lazy_utils;
+mod lex;
 pub mod materialization;
 pub mod memory_budget;
 mod ndjson_source;
 pub mod node_execution;
 pub mod node_processor;
+pub mod ooc;
 pub mod options;
 pub mod orchestrator;
+mod ordinal;
 pub mod output_path_policy;
 mod parquet_source;
 pub mod pipeline_format;
@@ -71,10 +75,14 @@ pub mod provider_receipts {
         ProviderSourceReceipt, ProviderTransformReceipt,
     };
 }
+mod ragged;
 #[cfg(test)]
 pub(crate) mod replay_properties;
+mod rollup;
 pub mod runtime_state;
 pub mod scheduler;
+mod slicing;
+mod sniff;
 pub mod transformation_executor;
 pub mod transformations;
 pub mod validation;
@@ -109,6 +117,12 @@ pub use deterministic_request::{
 };
 pub use errors::{ExecutionFailureReceiptError, ExecutorError};
 pub use node_execution::apply_node_processing;
+pub use ooc::{
+    execute_chunked_parquet_to_parquet, first_eager_only_operator, plan_out_of_core_execution,
+    rolling_dataframe_blake3, stream_lazy_frame_with_budget, LazyStreamRequest,
+    OutOfCoreParquetRunResult, OutOfCorePlan, OutOfCorePlanRequest, OutOfCoreStreamResult,
+    OutOfCoreTelemetry, ParquetChunkRunRequest, RollingFrameHasher, StreamingMemoryBudget,
+};
 pub use options::{ExecutionOptions, RuntimeExtensionPolicy, SteelRuntimePolicy};
 pub use output_path_policy::{OutputPathPolicy, RelativeOutputPath};
 pub use pipeline_format::{
@@ -598,224 +612,6 @@ fn failure_receipt_error_with_report(
             Box::new(report),
         ),
         Err(error) => ExecutionFailureReceiptError::ReceiptConstruction(error.into()),
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ExecutionSinkLimits {
-    max_rows: usize,
-    max_columns: usize,
-    max_schema_fields: usize,
-    max_estimated_bytes: usize,
-}
-
-impl Default for ExecutionSinkLimits {
-    fn default() -> Self {
-        Self {
-            max_rows: DEFAULT_EXECUTION_SINK_MAX_ROWS,
-            max_columns: DEFAULT_EXECUTION_SINK_MAX_COLUMNS,
-            max_schema_fields: DEFAULT_EXECUTION_SINK_MAX_SCHEMA_FIELDS,
-            max_estimated_bytes: DEFAULT_EXECUTION_SINK_MAX_ESTIMATED_BYTES,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ExecutionSinkShape {
-    row_count: usize,
-    column_count: usize,
-    schema_field_count: usize,
-    estimated_byte_count: usize,
-    has_empty_column_name: bool,
-}
-
-impl ExecutionSinkShape {
-    fn from_dataframe(dataframe: &DataFrame) -> Self {
-        let row_count = dataframe.height();
-        let column_count = dataframe.width();
-        let schema_field_count = dataframe.columns().len();
-        let estimated_byte_count = dataframe.estimated_size();
-        let has_empty_column_name = dataframe
-            .columns()
-            .iter()
-            .any(|column| column.name().as_str().trim().is_empty());
-        Self {
-            row_count,
-            column_count,
-            schema_field_count,
-            estimated_byte_count,
-            has_empty_column_name,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ExecutionSinkPolicyRequest<'a> {
-    pipeline: &'a Pipeline,
-    plan: &'a planner::ExecutionSinkPlan,
-    limits: ExecutionSinkLimits,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ExecutionSinkResultRequest<'a> {
-    sink: planner::SinkPolicy,
-    output: &'a SharedDataFrame,
-    limits: ExecutionSinkLimits,
-}
-
-/// Configurable execution sink bounds, with caller-requested overrides.
-fn execution_sink_limits(options: &ExecutionOptions) -> ExecutionSinkLimits {
-    let defaults = ExecutionSinkLimits::default();
-    ExecutionSinkLimits {
-        max_rows: options.max_output_rows.unwrap_or(defaults.max_rows),
-        max_estimated_bytes: options
-            .max_output_estimated_bytes
-            .unwrap_or(defaults.max_estimated_bytes),
-        ..defaults
-    }
-}
-
-fn validate_execution_sink_policy(
-    request: ExecutionSinkPolicyRequest<'_>,
-) -> Result<(), ExecutorError> {
-    validate_execution_sink_limits(request.limits)?;
-    // Name the streaming format rejection first: the shared admission's generic
-    // `sink target does not support requested format` hid the `.xls` guidance
-    // ("use .xlsx") that the streaming writer has.
-    if matches!(request.plan.policy, planner::SinkPolicy::StreamingFile) {
-        validate_streaming_file_sink_policy(request.pipeline, request.plan.allow_overwrite)?;
-    }
-    validate_shared_execution_sink_plan(request.plan)?;
-    match request.plan.policy {
-        planner::SinkPolicy::Memory => Ok(()),
-        planner::SinkPolicy::NativeFile => {
-            validate_native_file_sink_policy(request.pipeline, request.plan.allow_overwrite)
-        }
-        planner::SinkPolicy::StreamingFile | planner::SinkPolicy::ProviderEndpoint => Ok(()),
-    }
-}
-
-fn validate_shared_execution_sink_plan(
-    plan: &planner::ExecutionSinkPlan,
-) -> Result<(), ExecutorError> {
-    let decision =
-        seaglass_registry_model::evaluate_shared_sink_policy(&plan.shared_policy_facts());
-    if decision.admitted {
-        return Ok(());
-    }
-    Err(ExecutorError::Configuration(format!(
-        "shared sink admission denied {:?}: {}",
-        decision.denial_class,
-        decision
-            .diagnostic
-            .unwrap_or_else(|| "no diagnostic".to_string())
-    )))
-}
-
-fn validate_native_file_sink_policy(
-    pipeline: &Pipeline,
-    allow_overwrite: bool,
-) -> Result<(), ExecutorError> {
-    let output_file = pipeline.io.output_file().ok_or_else(|| {
-        ExecutorError::Configuration("No output file specified for native file sink".to_string())
-    })?;
-    let output_path = RelativeOutputPath::try_from(output_file)?;
-    output_path_policy::validate_default_output_path(&output_path, allow_overwrite)?;
-    Ok(())
-}
-
-fn validate_streaming_file_sink_policy(
-    pipeline: &Pipeline,
-    allow_overwrite: bool,
-) -> Result<(), ExecutorError> {
-    let output_file = pipeline.io.output_file().ok_or_else(|| {
-        ExecutorError::Configuration("No output file specified for streaming mode".to_string())
-    })?;
-    let output_path = RelativeOutputPath::try_from(output_file)?;
-    // A real streaming run carries `false` here (the planner refuses `--overwrite` for it);
-    // a dry run carries `true` because it publishes nothing.
-    output_path_policy::validate_default_output_path(&output_path, allow_overwrite)
-        .map_err(output_path_policy::streaming_overwrite_rejection)?;
-    crate::streaming::writer::validate_streaming_sink_policy(
-        crate::streaming::writer::StreamingSinkPolicyRequest {
-            file_path: &output_path,
-            format: pipeline.io.output_format.as_str(),
-            limits: crate::streaming::writer::StreamingSinkLimits::default(),
-        },
-    )?;
-    Ok(())
-}
-
-fn validate_execution_sink_result(
-    request: ExecutionSinkResultRequest<'_>,
-) -> Result<(), ExecutorError> {
-    match request.sink {
-        planner::SinkPolicy::Memory
-        | planner::SinkPolicy::NativeFile
-        | planner::SinkPolicy::StreamingFile
-        | planner::SinkPolicy::ProviderEndpoint => {
-            let shape = ExecutionSinkShape::from_dataframe(request.output.as_ref());
-            validate_execution_sink_shape(shape, request.limits)
-        }
-    }
-}
-
-fn validate_execution_sink_limits(limits: ExecutionSinkLimits) -> Result<(), ExecutorError> {
-    if limits.max_columns == 0 {
-        return Err(ExecutorError::Configuration(
-            "execution sink max_columns must be positive".to_string(),
-        ));
-    }
-    if limits.max_schema_fields == 0 {
-        return Err(ExecutorError::Configuration(
-            "execution sink max_schema_fields must be positive".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-fn validate_execution_sink_shape(
-    shape: ExecutionSinkShape,
-    limits: ExecutionSinkLimits,
-) -> Result<(), ExecutorError> {
-    if shape.has_empty_column_name {
-        return Err(ExecutorError::Configuration(format!(
-            "execution sink schema contains an empty column name ({})",
-            errors::EMPTY_COLUMN_NAME_HINT
-        )));
-    }
-    if shape.row_count > limits.max_rows {
-        // Rows are not bytes: `--max-output-rows` deserves a row-count message.
-        return Err(ExecutorError::OutputRowLimitExceeded {
-            rows: saturating_usize_to_u64(shape.row_count),
-            limit: saturating_usize_to_u64(limits.max_rows),
-        });
-    }
-    if shape.column_count > limits.max_columns {
-        return Err(ExecutorError::Configuration(format!(
-            "execution sink has {} columns, exceeding limit {}",
-            shape.column_count, limits.max_columns
-        )));
-    }
-    if shape.schema_field_count > limits.max_schema_fields {
-        return Err(ExecutorError::Configuration(format!(
-            "execution sink has {} schema fields, exceeding limit {}",
-            shape.schema_field_count, limits.max_schema_fields
-        )));
-    }
-    if shape.estimated_byte_count > limits.max_estimated_bytes {
-        return Err(ExecutorError::MemoryBudgetExceeded {
-            requested_bytes: saturating_usize_to_u64(shape.estimated_byte_count),
-            limit_bytes: saturating_usize_to_u64(limits.max_estimated_bytes),
-        });
-    }
-    Ok(())
-}
-
-fn saturating_usize_to_u64(value: usize) -> u64 {
-    match u64::try_from(value) {
-        Ok(converted) => converted,
-        Err(_) => u64::MAX,
     }
 }
 
@@ -1311,17 +1107,17 @@ fn execute_validated_pipeline_with_options_phased(
         "file execution plan must retain explicit overwrite authority"
     );
     log_policy_selection(&plan);
-    validate_execution_sink_policy(ExecutionSinkPolicyRequest {
+    bounds::validate_execution_sink_policy(bounds::ExecutionSinkPolicyRequest {
         pipeline: validated.as_ref(),
         plan: &plan.sink_plan,
-        limits: execution_sink_limits(&options),
+        limits: bounds::execution_sink_limits(&options),
     })
     .map_err(|error| ExecutionPhaseError::new("sink_policy", error))?;
     for extra_plan in plan.extra_sink_plans.values() {
-        validate_execution_sink_policy(ExecutionSinkPolicyRequest {
+        bounds::validate_execution_sink_policy(bounds::ExecutionSinkPolicyRequest {
             pipeline: validated.as_ref(),
             plan: extra_plan,
-            limits: execution_sink_limits(&options),
+            limits: bounds::execution_sink_limits(&options),
         })
         .map_err(|error| ExecutionPhaseError::new("sink_policy", error))?;
     }
@@ -1467,10 +1263,10 @@ fn execute_validated_pipeline_with_options_phased(
             ExecutionPhaseError::with_snapshot("validation", error, validated.as_ref(), facts),
         ));
     }
-    validate_execution_sink_result(ExecutionSinkResultRequest {
+    bounds::validate_execution_sink_result(bounds::ExecutionSinkResultRequest {
         sink: plan.sink_plan.policy,
         output: &result.output,
-        limits: execution_sink_limits(&options),
+        limits: bounds::execution_sink_limits(&options),
     })
     .map_err(|error| attach_provider_receipts(ExecutionPhaseError::new("sink_result", error)))?;
 
@@ -1528,10 +1324,10 @@ fn execute_validated_pipeline_with_options_phased(
                 .get_node_by_id(alias)
                 .and_then(|node| node.output_df.as_ref())
                 .unwrap_or(&result.output);
-            validate_execution_sink_result(ExecutionSinkResultRequest {
+            bounds::validate_execution_sink_result(bounds::ExecutionSinkResultRequest {
                 sink: extra_plan.policy,
                 output: sink_frame,
-                limits: execution_sink_limits(&options),
+                limits: bounds::execution_sink_limits(&options),
             })
             .map_err(|error| {
                 let mut phase_error =
@@ -1643,11 +1439,11 @@ fn execute_source_bounded_streaming(
     }
 
     let start = source_bounded_execution_start_time();
-    let mut source = SourceBoundedFileSource::new(validated.as_ref(), &options)
+    let mut source = rollup::SourceBoundedFileSource::new(validated.as_ref(), &options)
         .map_err(|error| ExecutionPhaseError::new("streaming_source", error))?;
     let mut writer = streaming_writer_for_source_bounded_pipeline(
         validated.as_ref(),
-        streaming_file_sink_limits(&options),
+        slicing::streaming_file_sink_limits(&options),
     )
     .map_err(|error| {
         ExecutionPhaseError::with_snapshot(
@@ -1661,7 +1457,7 @@ fn execute_source_bounded_streaming(
     let chunk_plan = planner::build_execution_plan(validated.as_ref(), &chunk_options, &facts)
         .map_err(|error| ExecutionPhaseError::new("planning", error))?;
     let mut accumulator =
-        SourceBoundedResultAccumulator::new(SourceBoundedPreviewPolicy::default())
+        rollup::SourceBoundedResultAccumulator::new(rollup::SourceBoundedPreviewPolicy::standard())
             .map_err(|error| ExecutionPhaseError::new("streaming_output", error))?;
     let mut nodes_executed = 0usize;
     let mut cache_hits = 0usize;
@@ -1683,7 +1479,10 @@ fn execute_source_bounded_streaming(
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
             Err(error) => {
-                attach_chunk_validation_reports(validation_reports, &mut final_pipeline_state);
+                rollup::attach_chunk_validation_reports(
+                    validation_reports,
+                    &mut final_pipeline_state,
+                );
                 return Err(ExecutionPhaseError::with_snapshot(
                     "streaming_source",
                     error,
@@ -1708,7 +1507,10 @@ fn execute_source_bounded_streaming(
         ) {
             Ok(result) => result,
             Err(error) => {
-                attach_chunk_validation_reports(validation_reports, &mut final_pipeline_state);
+                rollup::attach_chunk_validation_reports(
+                    validation_reports,
+                    &mut final_pipeline_state,
+                );
                 return Err(ExecutionPhaseError::with_snapshot(
                     "execution",
                     error,
@@ -1719,19 +1521,23 @@ fn execute_source_bounded_streaming(
         };
         // Count each node's rows from the start of its input, as an in-memory run does,
         // before fail-mode diagnostics or the merged report quote them.
-        offset_chunk_validation_rows(&validation_reports, &mut chunk_pipeline);
+        rollup::offset_chunk_validation_rows(&validation_reports, &mut chunk_pipeline);
         let mut chunk_rejected = chunk_result.rejected_rows.clone();
-        offset_chunk_rejected_rows(&validation_reports, &chunk_pipeline, &mut chunk_rejected)
-            .map_err(|error| ExecutionPhaseError::new("validation", error))?;
+        rollup::offset_chunk_rejected_rows(
+            &validation_reports,
+            &chunk_pipeline,
+            &mut chunk_rejected,
+        )
+        .map_err(|error| ExecutionPhaseError::new("validation", error))?;
         let validation_failure = validation::ensure_validation_outcome(&chunk_pipeline).err();
-        merge_chunk_validation_reports(&mut validation_reports, &mut chunk_pipeline);
+        rollup::merge_chunk_validation_reports(&mut validation_reports, &mut chunk_pipeline);
         streamed_rejected.extend(chunk_rejected);
         if let Some(error) = validation_failure {
             if let Some(path) = validated.as_ref().validation.rejected_output.clone() {
                 publish_rejected_rows(&path, &streamed_rejected, options.allow_output_overwrite)
                     .map_err(|publish| ExecutionPhaseError::new("validation", publish))?;
             }
-            attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
+            rollup::attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
             return Err(ExecutionPhaseError::with_snapshot(
                 "validation",
                 error,
@@ -1740,7 +1546,7 @@ fn execute_source_bounded_streaming(
             ));
         }
         if let Err(error) = writer.write_chunk(chunk_result.output.as_ref()) {
-            attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
+            rollup::attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
             return Err(ExecutionPhaseError::with_snapshot(
                 "sink",
                 error,
@@ -1759,7 +1565,7 @@ fn execute_source_bounded_streaming(
             chunk_digest,
         ));
         if let Err(error) = accumulator.observe_chunk(chunk_result.output.as_ref()) {
-            attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
+            rollup::attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
             return Err(ExecutionPhaseError::with_snapshot(
                 "streaming_output",
                 error,
@@ -1781,9 +1587,12 @@ fn execute_source_bounded_streaming(
         publish_rejected_rows(&path, &streamed_rejected, options.allow_output_overwrite)
             .map_err(|error| ExecutionPhaseError::new("validation", error))?;
     }
-    truncate_merged_validation_details(&mut validation_reports, &validated.as_ref().validation)
-        .map_err(|error| ExecutionPhaseError::new("validation", error))?;
-    attach_chunk_validation_reports(validation_reports, &mut final_pipeline_state);
+    rollup::truncate_merged_validation_details(
+        &mut validation_reports,
+        &validated.as_ref().validation,
+    )
+    .map_err(|error| ExecutionPhaseError::new("validation", error))?;
+    rollup::attach_chunk_validation_reports(validation_reports, &mut final_pipeline_state);
     let prepared = writer.prepare_source_bounded().map_err(|error| {
         ExecutionPhaseError::with_snapshot(
             "sink",
@@ -1804,7 +1613,7 @@ fn execute_source_bounded_streaming(
             sink_publication_failed_facts(validated.as_ref(), &facts),
         )
     })?;
-    let finalized_facts = source_bounded_result_facts(
+    let finalized_facts = rollup::source_bounded_result_facts(
         &staged_source_bounded_sink_artifact_facts(validated.as_ref(), &facts, staged_path),
         &output_contract,
     )
@@ -1910,579 +1719,6 @@ fn publish_rejected_rows(
     data_format::write_rejected_rows(&mut combined, path, allow_overwrite).map(|_exported| ())
 }
 
-/// Shift a chunk's rejected-row numbers by the rows the node validated before it.
-fn offset_chunk_rejected_rows(
-    accumulated: &[crate::validation::ValidationReport],
-    pipeline: &Pipeline,
-    rejected: &mut [(String, DataFrame)],
-) -> Result<(), ExecutorError> {
-    for (node_id, frame) in rejected.iter_mut() {
-        let Some(index) = pipeline
-            .pipeline
-            .iter()
-            .position(|node| &node.id == node_id)
-        else {
-            continue;
-        };
-        let offset = accumulated
-            .get(index)
-            .map(|report| u64::try_from(report.rows_checked()).unwrap_or(u64::MAX))
-            .unwrap_or_default();
-        if offset == 0 {
-            continue;
-        }
-        let rows = frame.column("_seaglass_row").map_err(|error| {
-            ExecutorError::ValidationFailed(format!(
-                "rejected rows for node '{node_id}' lost their row column: {error}"
-            ))
-        })?;
-        let shifted: Vec<u64> = rows
-            .u64()
-            .map_err(|error| {
-                ExecutorError::ValidationFailed(format!(
-                    "rejected rows for node '{node_id}' have non-integer row numbers: {error}"
-                ))
-            })?
-            .iter()
-            .map(|row| row.unwrap_or_default().saturating_add(offset))
-            .collect();
-        let shifted = polars::prelude::Column::new("_seaglass_row".into(), shifted);
-        frame.with_column(shifted).map_err(|error| {
-            ExecutorError::ValidationFailed(format!(
-                "failed to shift rejected row numbers for node '{node_id}': {error}"
-            ))
-        })?;
-    }
-    Ok(())
-}
-
-fn offset_chunk_validation_rows(
-    accumulated: &[crate::validation::ValidationReport],
-    chunk_pipeline: &mut Pipeline,
-) {
-    debug_assert_eq!(accumulated.len(), chunk_pipeline.pipeline.len());
-    for (total, node) in accumulated.iter().zip(&mut chunk_pipeline.pipeline) {
-        if let Some(report) = node.validation_report.as_mut() {
-            validation::offset_report_rows(report, total.rows_checked());
-        }
-    }
-}
-
-fn merge_chunk_validation_reports(
-    accumulated: &mut [crate::validation::ValidationReport],
-    chunk_pipeline: &mut Pipeline,
-) {
-    debug_assert_eq!(accumulated.len(), chunk_pipeline.pipeline.len());
-    for (total, node) in accumulated.iter_mut().zip(&mut chunk_pipeline.pipeline) {
-        if let Some(mut report) = node.validation_report.take() {
-            // A rule that cannot run reports the same execution error in every chunk; keep the
-            // first and drop the repeats, so a streamed run reports it once like an in-memory
-            // run instead of once per chunk.
-            report.warnings.retain(|warning| {
-                !warning.contains(EXECUTION_ERROR_WARNING_MARKER)
-                    || !total.warnings.iter().any(|existing| existing == warning)
-            });
-            total.absorb_bounded(report, SOURCE_BOUNDED_VALIDATION_SAMPLE_LIMIT);
-        }
-    }
-}
-
-/// Text every warn-mode "this rule could not run" finding starts with.
-const EXECUTION_ERROR_WARNING_MARKER: &str = "Validation execution error:";
-
-/// Apply the run-wide detail limits to the merged per-node validation reports.
-///
-/// Each chunk applies the configured limit to its own findings, so a merged report held
-/// one detail per violating chunk (four with `max_errors_count = 1` over four violating
-/// chunks) instead of the single detail an in-memory run records. The cumulative totals
-/// are untouched, so `omitted_issue_counts` grows to match.
-fn truncate_merged_validation_details(
-    reports: &mut [crate::validation::ValidationReport],
-    config: &crate::schema::ValidationConfig,
-) -> Result<(), ExecutorError> {
-    let policy = validation::validation_execution_policy(config)?;
-    for report in reports.iter_mut() {
-        report.errors.truncate(policy.max_errors_count);
-        report.warnings.truncate(policy.max_warnings_count);
-    }
-    Ok(())
-}
-
-fn attach_chunk_validation_reports(
-    accumulated: Vec<crate::validation::ValidationReport>,
-    pipeline: &mut Pipeline,
-) {
-    debug_assert_eq!(accumulated.len(), pipeline.pipeline.len());
-    for (total, node) in accumulated.into_iter().zip(&mut pipeline.pipeline) {
-        node.validation_report = Some(total);
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct SourceBoundedPreviewPolicy {
-    row_limit: usize,
-}
-
-impl Default for SourceBoundedPreviewPolicy {
-    fn default() -> Self {
-        Self {
-            row_limit: DEFAULT_SOURCE_BOUNDED_PREVIEW_ROW_LIMIT,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SourceBoundedResultAccumulator {
-    policy: SourceBoundedPreviewPolicy,
-    chunk_count: u64,
-    row_count: u64,
-    schema_columns: Vec<String>,
-    preview_row_count: u64,
-}
-
-impl SourceBoundedResultAccumulator {
-    fn new(policy: SourceBoundedPreviewPolicy) -> Result<Self, ExecutorError> {
-        validate_source_bounded_preview_policy(policy)?;
-        Ok(Self {
-            policy,
-            chunk_count: 0,
-            row_count: 0,
-            schema_columns: Vec::new(),
-            preview_row_count: 0,
-        })
-    }
-
-    fn observe_chunk(&mut self, chunk: &DataFrame) -> Result<(), ExecutorError> {
-        if self.schema_columns.is_empty() {
-            self.schema_columns = chunk
-                .get_column_names()
-                .into_iter()
-                .map(ToString::to_string)
-                .collect();
-        }
-
-        let chunk_rows = usize_to_u64(chunk.height(), "source-bounded chunk row count")?;
-        self.row_count = self
-            .row_count
-            .checked_add(chunk_rows)
-            .ok_or_else(|| source_bounded_counter_overflow("row count"))?;
-        self.chunk_count = self
-            .chunk_count
-            .checked_add(1)
-            .ok_or_else(|| source_bounded_counter_overflow("chunk count"))?;
-        let preview_limit =
-            usize_to_u64(self.policy.row_limit, "source-bounded preview row limit")?;
-        let remaining_preview_rows = preview_limit.saturating_sub(self.preview_row_count);
-        let preview_rows = chunk_rows.min(remaining_preview_rows);
-        self.preview_row_count = self
-            .preview_row_count
-            .checked_add(preview_rows)
-            .ok_or_else(|| source_bounded_counter_overflow("preview row count"))?;
-        Ok(())
-    }
-
-    fn finish(&self, pipeline: &Pipeline) -> ExecutionOutputContract {
-        ExecutionOutputContract::SourceBoundedFileSink(SourceBoundedOutputSummary {
-            artifact_identity: pipeline
-                .io
-                .output_file()
-                .map(receipt_safe_file_artifact_identity),
-            row_count: self.row_count,
-            chunk_count: self.chunk_count,
-            schema_columns: self.schema_columns.clone(),
-            preview_row_count: self.preview_row_count,
-            omitted_full_output_reason: SOURCE_BOUNDED_OMITTED_FULL_OUTPUT_REASON.to_string(),
-        })
-    }
-}
-
-fn validate_source_bounded_preview_policy(
-    policy: SourceBoundedPreviewPolicy,
-) -> Result<(), ExecutorError> {
-    if policy.row_limit == 0 {
-        return Err(ExecutorError::Configuration(
-            "source-bounded preview row limit must be greater than zero".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-fn usize_to_u64(value: usize, label: &str) -> Result<u64, ExecutorError> {
-    u64::try_from(value).map_err(|_| {
-        ExecutorError::Configuration(format!(
-            "{label} exceeds u64 range for source-bounded result facts"
-        ))
-    })
-}
-
-fn source_bounded_counter_overflow(label: &str) -> ExecutorError {
-    ExecutorError::Configuration(format!(
-        "source-bounded {label} exceeded u64 range while summarizing output"
-    ))
-}
-
-fn source_bounded_result_facts(
-    facts: &planner::ExecutionFacts,
-    output_contract: &ExecutionOutputContract,
-) -> Result<planner::ExecutionFacts, ExecutorError> {
-    let ExecutionOutputContract::SourceBoundedFileSink(summary) = output_contract else {
-        return Ok(facts.clone());
-    };
-    let chunk_count = usize::try_from(summary.chunk_count).map_err(|_| {
-        ExecutorError::Configuration(
-            "source-bounded chunk count exceeds platform capacity for planner facts".to_string(),
-        )
-    })?;
-
-    let mut result = facts.clone();
-    result.streaming_chunk_estimate = planner::StreamingChunkEstimate::Known {
-        chunks: chunk_count,
-    };
-    result.streaming_progress =
-        planner::StreamingProgressFacts::from_row_count(summary.row_count, None)
-            .map_err(|error| ExecutorError::Configuration(error.diagnostic().to_string()))?;
-    Ok(result)
-}
-
-// One source exists per execution, so variant size does not multiply; boxing would only
-// add an indirection on every chunk read.
-#[allow(clippy::large_enum_variant)]
-enum SourceBoundedFileSource {
-    Csv(SourceBoundedCsvSource<std::fs::File>),
-    Ndjson(ndjson_source::SourceBoundedNdjsonSource<std::io::BufReader<std::fs::File>>),
-    Parquet(parquet_source::SourceBoundedParquetSource),
-}
-
-impl SourceBoundedFileSource {
-    fn new(pipeline: &Pipeline, options: &ExecutionOptions) -> Result<Self, ExecutorError> {
-        match pipeline.io.input_format.as_str() {
-            "parquet" => parquet_source::SourceBoundedParquetSource::new(pipeline, options)
-                .map(Self::Parquet),
-            "json"
-                if pipeline
-                    .io
-                    .input_files()
-                    .first()
-                    .is_some_and(|path| planner::is_explicit_ndjson_path(path)) =>
-            {
-                ndjson_source::SourceBoundedNdjsonSource::new(pipeline, options).map(Self::Ndjson)
-            }
-            _ => SourceBoundedCsvSource::new(pipeline, options).map(Self::Csv),
-        }
-    }
-
-    fn next_chunk(&mut self) -> Result<Option<DataFrame>, ExecutorError> {
-        match self {
-            Self::Csv(source) => source.next_chunk(),
-            Self::Ndjson(source) => source.next_chunk(),
-            Self::Parquet(source) => source.next_chunk(),
-        }
-    }
-}
-
-/// Bytes read from a CSV source per refill.
-const CSV_SOURCE_READ_BLOCK_BYTES: usize = 4 * 1024 * 1024;
-/// Records that pin Polars' inferred schema (the eager inference window).
-const CSV_SOURCE_SCHEMA_SAMPLE_RECORDS: usize = 100;
-/// csv-core scratch for field bytes; boundary scanning discards field contents.
-const CSV_SOURCE_FIELD_SCRATCH_BYTES: usize = 64 * 1024;
-/// csv-core scratch for field end offsets.
-const CSV_SOURCE_FIELD_END_SLOTS: usize = 1024;
-
-/// Functional core: describe a failed chunk read.
-///
-/// A value that contradicts the column types pinned by the sample cannot widen
-/// its column mid-stream, so name the remedy instead of Polars' advice for the
-/// eager reader. A record with more fields than the header gets the shared
-/// ragged-record text; the chunk holds no line numbers of the file.
-fn csv_chunk_error(error: &polars::prelude::PolarsError, delimiter: u8) -> ExecutorError {
-    if data_loading::is_overlong_csv_record(error) {
-        return ExecutorError::DataLoading(format!(
-            "Failed to read CSV chunk: {}",
-            data_loading::overlong_csv_record_text(None, delimiter, true)
-        ));
-    }
-    if !data_loading::is_csv_type_conflict(error) {
-        return ExecutorError::DataLoading(format!("Failed to read CSV chunk: {error}"));
-    }
-    let message = error.to_string();
-    let conflict = message.lines().next().unwrap_or_default();
-    ExecutorError::DataLoading(format!(
-        "Failed to read CSV chunk: {conflict}. Source-bounded streaming fixes column types from the first {CSV_SOURCE_SCHEMA_SAMPLE_RECORDS} records; rerun without --enable-streaming to infer them from the whole file"
-    ))
-}
-
-/// One CSV source handle for the whole run. csv-core finds quote-aware record
-/// boundaries without allocating per record, and each chunk's raw bytes go
-/// straight to Polars. The first 100 records pin Polars' inferred schema, even
-/// when the output chunk size is smaller, so later chunks cannot reinterpret a
-/// column.
-struct SourceBoundedCsvSource<R: std::io::Read> {
-    input: R,
-    boundaries: csv_core::Reader,
-    /// Raw source bytes starting at the next unemitted record boundary.
-    buffer: Vec<u8>,
-    field_scratch: Vec<u8>,
-    end_scratch: Vec<usize>,
-    delimiter: u8,
-    chunk_size: usize,
-    schema: SchemaRef,
-    has_header: bool,
-    input_finished: bool,
-    finished: bool,
-    emitted_empty: bool,
-    header_only: bool,
-}
-
-impl SourceBoundedCsvSource<std::fs::File> {
-    fn new(pipeline: &Pipeline, options: &ExecutionOptions) -> Result<Self, ExecutorError> {
-        let input_path = pipeline.io.input_files().first().ok_or_else(|| {
-            ExecutorError::Configuration(
-                "source-bounded streaming requires exactly one file input".to_string(),
-            )
-        })?;
-        let default_policy;
-        let policy = if let Some(policy) = options.input_load_policy.as_ref() {
-            policy
-        } else {
-            default_policy =
-                data_loading::FileLoadPolicy::for_input_files(pipeline.io.input_files());
-            &default_policy
-        };
-        let path = data_loading::validate_input_path(input_path, policy)?;
-        let label = data_loading::input_file_label(&path);
-        let file = std::fs::File::open(&path).map_err(|error| {
-            ExecutorError::IoError(format!("Failed to open CSV source: {error}"))
-        })?;
-        // The source keeps raw bytes, so its prefix guard runs here; name the input like the
-        // whole-file loader does instead of reporting an anonymous `CSV input is not CSV text`.
-        let delimiter = data_loading::pipeline_csv_delimiter(&pipeline.io.delimiter)?;
-        let source = Self::from_reader(
-            file,
-            pipeline.io.has_header,
-            delimiter,
-            source_bounded_chunk_size(options)?,
-        )
-        .map_err(|error| data_loading::name_csv_input(error, &label))?;
-        if source.header_only {
-            data_loading::warn_header_only_csv(&label);
-        }
-        data_loading::warn_duplicated_raw_csv_headers(
-            &label,
-            &path,
-            &data_loading::DataLoadConfig {
-                format: data_loading::DataFormat::Csv,
-                has_header: pipeline.io.has_header,
-                csv_delimiter: delimiter,
-                excel_sheet_name: None,
-                json_row_pointer: None,
-                json_column_paths: None,
-                xml_row_path: None,
-                xml_column_paths: None,
-            },
-        );
-        data_loading::warn_blank_csv_records(&path);
-        Ok(source)
-    }
-}
-
-impl<R: std::io::Read> SourceBoundedCsvSource<R> {
-    fn from_reader(
-        input: R,
-        has_header: bool,
-        delimiter: u8,
-        chunk_size: usize,
-    ) -> Result<Self, ExecutorError> {
-        if chunk_size == 0 {
-            return Err(ExecutorError::Configuration(
-                "CSV chunk size must be positive".to_string(),
-            ));
-        }
-        let mut source = Self {
-            input,
-            boundaries: csv_core::ReaderBuilder::new().delimiter(delimiter).build(),
-            buffer: Vec::new(),
-            field_scratch: vec![0; CSV_SOURCE_FIELD_SCRATCH_BYTES],
-            end_scratch: vec![0; CSV_SOURCE_FIELD_END_SLOTS],
-            delimiter,
-            chunk_size,
-            schema: SchemaRef::default(),
-            has_header,
-            input_finished: false,
-            finished: false,
-            emitted_empty: false,
-            header_only: false,
-        };
-        let (header_end, header_records) = source.scan_records(0, usize::from(has_header))?;
-        let (sample_end, sample_records) =
-            source.scan_records(header_end, CSV_SOURCE_SCHEMA_SAMPLE_RECORDS)?;
-        // A header with no data records samples no values, so every column reads as text.
-        source.header_only = header_records > 0 && sample_records == 0;
-        data_loading::reject_unsupported_csv_prefix(&source.buffer)?;
-        if header_records == 0 && sample_records == 0 {
-            return Err(ExecutorError::DataLoading(
-                "CSV source has no header or data".to_string(),
-            ));
-        }
-        let mut options = data_loading::csv_read_options_with_delimiter(has_header, delimiter);
-        options.raise_if_empty = false;
-        let mut sample = std::io::Cursor::new(&source.buffer[..sample_end]);
-        let options = data_loading::keep_zero_padded_columns_as_text(options, &mut sample);
-        let mut sample_df = options
-            .into_reader_with_file_handle(sample)
-            .finish()
-            .map_err(|error| {
-                if !data_loading::is_overlong_csv_record(&error) {
-                    // A quote still open at the end of the sample swallowed the rest of
-                    // the records; name the line it opens on instead of Polars' offset.
-                    let opened =
-                        data_loading::unclosed_csv_quote_line(&source.buffer[..sample_end], b'"')
-                            .ok()
-                            .flatten();
-                    return ExecutorError::DataLoading(match opened {
-                        Some(line) => format!(
-                            "Failed to infer CSV source schema: {}",
-                            data_loading::unclosed_csv_quote_text(line, b'"')
-                        ),
-                        None => format!("Failed to infer CSV source schema: {error}"),
-                    });
-                }
-                // The sample starts at the top of the file, so its lines are the file's.
-                let record = data_loading::first_overlong_csv_record(
-                    &source.buffer[..sample_end],
-                    delimiter,
-                    Some(b'"'),
-                )
-                .ok()
-                .flatten();
-                ExecutorError::DataLoading(format!(
-                    "Failed to infer CSV source schema: {}",
-                    data_loading::overlong_csv_record_text(record.as_ref(), delimiter, has_header)
-                ))
-            })?;
-        if has_header {
-            if let Some(names) =
-                data_loading::csv_header_names(&source.buffer[..header_end], delimiter, b'"')
-            {
-                data_loading::rename_csv_headers(&mut sample_df, &names).map_err(|error| {
-                    ExecutorError::DataLoading(format!("Failed to repair CSV header: {error}"))
-                })?;
-            }
-        }
-        source.schema = sample_df.schema().clone();
-        source.buffer.drain(..header_end);
-        Ok(source)
-    }
-
-    fn next_chunk(&mut self) -> Result<Option<DataFrame>, ExecutorError> {
-        if self.finished {
-            return Ok(None);
-        }
-        let (chunk_end, records) = self.scan_records(0, self.chunk_size)?;
-        if records == 0 {
-            self.finished = true;
-            if self.has_header && !self.emitted_empty {
-                self.emitted_empty = true;
-                return Ok(Some(DataFrame::empty_with_schema(&self.schema)));
-            }
-            return Ok(None);
-        }
-        self.emitted_empty = true;
-        let mut options = data_loading::csv_read_options_with_delimiter(false, self.delimiter);
-        options.raise_if_empty = false;
-        options.schema = Some(self.schema.clone());
-        let chunk = options
-            .into_reader_with_file_handle(std::io::Cursor::new(&self.buffer[..chunk_end]))
-            .finish()
-            .map_err(|error| csv_chunk_error(&error, self.delimiter))?;
-        self.buffer.drain(..chunk_end);
-        Ok(Some(chunk))
-    }
-
-    /// Scan from `start` (a record boundary) until `max_records` complete
-    /// records or end of input. Returns the byte offset after the last complete
-    /// record and the number of records found, refilling the buffer as needed.
-    fn scan_records(
-        &mut self,
-        start: usize,
-        max_records: usize,
-    ) -> Result<(usize, usize), ExecutorError> {
-        debug_assert!(start <= self.buffer.len());
-        self.boundaries.reset();
-        let mut position = start;
-        let mut record_end = start;
-        let mut records = 0;
-        while records < max_records {
-            if position == self.buffer.len() && !self.input_finished {
-                self.fill_block()?;
-                continue;
-            }
-            let (result, consumed, _, _) = self.boundaries.read_record(
-                &self.buffer[position..],
-                &mut self.field_scratch,
-                &mut self.end_scratch,
-            );
-            position += consumed;
-            match result {
-                csv_core::ReadRecordResult::Record => {
-                    records += 1;
-                    position = self.consume_crlf_tail(position)?;
-                    record_end = position;
-                }
-                csv_core::ReadRecordResult::End => break,
-                csv_core::ReadRecordResult::InputEmpty
-                | csv_core::ReadRecordResult::OutputFull
-                | csv_core::ReadRecordResult::OutputEndsFull => {}
-            }
-        }
-        debug_assert!(record_end <= self.buffer.len());
-        Ok((record_end, records))
-    }
-
-    /// csv-core ends a CRLF record at the `\r` and discards the `\n` on its
-    /// next read. Keep the pair in one chunk: a chunk starting with a stray
-    /// `\n` makes Polars emit an extra empty row.
-    fn consume_crlf_tail(&mut self, position: usize) -> Result<usize, ExecutorError> {
-        debug_assert!(position <= self.buffer.len());
-        if position == 0 || self.buffer[position - 1] != b'\r' {
-            return Ok(position);
-        }
-        if position == self.buffer.len() && !self.input_finished {
-            self.fill_block()?;
-        }
-        if self.buffer.get(position) == Some(&b'\n') {
-            return Ok(position + 1);
-        }
-        Ok(position)
-    }
-
-    /// Append up to one block of source bytes; marks end of input on EOF.
-    fn fill_block(&mut self) -> Result<(), ExecutorError> {
-        let filled_before = self.buffer.len();
-        self.buffer
-            .resize(filled_before + CSV_SOURCE_READ_BLOCK_BYTES, 0);
-        let mut filled = filled_before;
-        while filled < self.buffer.len() {
-            match self.input.read(&mut self.buffer[filled..]) {
-                Ok(0) => {
-                    self.input_finished = true;
-                    break;
-                }
-                Ok(count) => filled += count,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(error) => {
-                    self.buffer.truncate(filled);
-                    return Err(ExecutorError::DataLoading(format!(
-                        "Failed to read CSV source: {error}"
-                    )));
-                }
-            }
-        }
-        self.buffer.truncate(filled);
-        Ok(())
-    }
-}
-
 fn source_bounded_chunk_size(options: &ExecutionOptions) -> Result<usize, ExecutorError> {
     let config = options.effective_streaming_config();
     let chunk_size = usize::try_from(config.chunk_size).map_err(|_| {
@@ -2577,10 +1813,10 @@ pub fn preflight_pipeline_with_options_and_facts(
         &facts,
         input_data_provided,
     )?;
-    validate_execution_sink_policy(ExecutionSinkPolicyRequest {
+    bounds::validate_execution_sink_policy(bounds::ExecutionSinkPolicyRequest {
         pipeline: validated.as_ref(),
         plan: &plan.sink_plan,
-        limits: ExecutionSinkLimits::default(),
+        limits: bounds::ExecutionSinkLimits::standard(),
     })?;
     let decision_report =
         decision_report::build_execution_decision_report(decision_report::DecisionReportInput {
@@ -2863,78 +2099,6 @@ fn prepare_execution_input(
     Ok(None)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct DataFrameRowChunk {
-    offset: i64,
-    len: usize,
-}
-
-fn streaming_output_row_chunks(
-    row_count: usize,
-    max_chunk_rows: usize,
-) -> Result<Vec<DataFrameRowChunk>, ExecutorError> {
-    if max_chunk_rows == 0 {
-        return Err(ExecutorError::Configuration(
-            "streaming output chunk row limit must be positive".to_string(),
-        ));
-    }
-
-    if row_count == 0 {
-        return Ok(vec![DataFrameRowChunk { offset: 0, len: 0 }]);
-    }
-
-    let chunk_count = row_count.saturating_add(max_chunk_rows.saturating_sub(1)) / max_chunk_rows;
-    let mut chunks = Vec::with_capacity(chunk_count);
-    let mut start = 0usize;
-    while start < row_count {
-        let remaining = row_count.saturating_sub(start);
-        let len = remaining.min(max_chunk_rows);
-        chunks.push(DataFrameRowChunk {
-            offset: row_offset_to_i64(start)?,
-            len,
-        });
-        start = start.saturating_add(len);
-    }
-    Ok(chunks)
-}
-
-fn row_offset_to_i64(offset: usize) -> Result<i64, ExecutorError> {
-    i64::try_from(offset).map_err(|_| {
-        ExecutorError::Configuration(format!(
-            "streaming output row offset {offset} exceeds platform slice capacity"
-        ))
-    })
-}
-
-/// Native file sink bounds: the writer defaults, with caller-requested overrides.
-///
-/// The execution sink admits an output against the requested bounds first; the
-/// writer applies its own bounds afterwards, so both must honor the same request.
-fn native_file_sink_limits(options: &ExecutionOptions) -> data_format::NativeFileSinkLimits {
-    let defaults = data_format::NativeFileSinkLimits::default();
-    data_format::NativeFileSinkLimits {
-        max_rows: options.max_output_rows.unwrap_or(defaults.max_rows),
-        max_estimated_bytes: options
-            .max_output_estimated_bytes
-            .unwrap_or(defaults.max_estimated_bytes),
-        ..defaults
-    }
-}
-
-/// Streaming file sink bounds: the writer defaults, with caller-requested overrides.
-fn streaming_file_sink_limits(
-    options: &ExecutionOptions,
-) -> crate::streaming::writer::StreamingSinkLimits {
-    let defaults = crate::streaming::writer::StreamingSinkLimits::default();
-    crate::streaming::writer::StreamingSinkLimits {
-        max_rows: options.max_output_rows.unwrap_or(defaults.max_rows),
-        max_estimated_bytes: options
-            .max_output_estimated_bytes
-            .unwrap_or(defaults.max_estimated_bytes),
-        ..defaults
-    }
-}
-
 fn publish_execution_sink_output(
     pipeline: &Pipeline,
     result: &ExecutionResult,
@@ -2951,7 +2115,7 @@ fn publish_execution_sink_output(
                 pipeline,
                 result,
                 plan.allow_overwrite,
-                native_file_sink_limits(options),
+                slicing::native_file_sink_limits(options),
             )?;
             // The execution receipt is built from this sink plan after publication.
             debug_assert_eq!(
@@ -2960,11 +2124,13 @@ fn publish_execution_sink_output(
             );
             Ok(None)
         }
-        planner::SinkPolicy::StreamingFile => {
-            write_streaming_output(pipeline, result, streaming_file_sink_limits(options))
-                .map(|()| None)
-                .map_err(Into::into)
-        }
+        planner::SinkPolicy::StreamingFile => write_streaming_output(
+            pipeline,
+            result,
+            slicing::streaming_file_sink_limits(options),
+        )
+        .map(|()| None)
+        .map_err(Into::into),
         planner::SinkPolicy::ProviderEndpoint => {
             let endpoint = pipeline.io.sink_endpoint().ok_or_else(|| {
                 ExecutorError::Configuration("provider sink endpoint is missing".into())
@@ -3014,8 +2180,11 @@ fn write_streaming_output(
 ) -> Result<(), ExecutorError> {
     let mut writer = streaming_writer_for_pipeline(pipeline, limits)?;
     let output_df = result.output.as_ref();
-    for chunk in streaming_output_row_chunks(output_df.height(), limits.max_chunk_rows)? {
-        let output_chunk = output_df.slice(chunk.offset, chunk.len);
+    for chunk in slicing::streaming_output_row_chunks(slicing::RowChunkPlanRequest {
+        total_rows: output_df.height(),
+        max_chunk_rows: limits.max_chunk_rows,
+    })? {
+        let output_chunk = output_df.slice(chunk.start_row_index, chunk.len_rows);
         writer.write_chunk(&output_chunk)?;
     }
     writer.finalize()?;
@@ -3244,6 +2413,21 @@ pub fn reapply_node_transformations_at(
 
 #[cfg(test)]
 mod tests {
+    use super::bounds::{
+        execution_sink_limits, saturating_usize_to_u64, validate_execution_sink_policy,
+        validate_execution_sink_result, validate_execution_sink_shape,
+        validate_native_file_sink_policy, ExecutionSinkLimits, ExecutionSinkPolicyRequest,
+        ExecutionSinkResultRequest, ExecutionSinkShape,
+    };
+    use super::delimited::{
+        CsvSourceParams, SourceBoundedCsvSource, CSV_SOURCE_READ_BLOCK_BYTES,
+        CSV_SOURCE_SCHEMA_SAMPLE_RECORDS,
+    };
+    use super::rollup::{
+        merge_chunk_validation_reports, usize_to_u64, SourceBoundedPreviewPolicy,
+        SourceBoundedResultAccumulator,
+    };
+    use super::slicing::{streaming_output_row_chunks, DataFrameRowChunk, RowChunkPlanRequest};
     use super::*;
     use chrono::TimeZone;
     use polars::prelude::*;
@@ -3519,22 +2703,25 @@ mod tests {
         const THIRD_OFFSET: i64 = 200_000;
         const FINAL_CHUNK_ROWS: usize = 50_001;
 
-        let chunks = streaming_output_row_chunks(TOTAL_ROWS, MAX_CHUNK_ROWS)?;
+        let chunks = streaming_output_row_chunks(RowChunkPlanRequest {
+            total_rows: TOTAL_ROWS,
+            max_chunk_rows: MAX_CHUNK_ROWS,
+        })?;
 
         assert_eq!(
             chunks,
             vec![
                 DataFrameRowChunk {
-                    offset: 0,
-                    len: MAX_CHUNK_ROWS,
+                    start_row_index: 0,
+                    len_rows: MAX_CHUNK_ROWS,
                 },
                 DataFrameRowChunk {
-                    offset: SECOND_OFFSET,
-                    len: MAX_CHUNK_ROWS,
+                    start_row_index: SECOND_OFFSET,
+                    len_rows: MAX_CHUNK_ROWS,
                 },
                 DataFrameRowChunk {
-                    offset: THIRD_OFFSET,
-                    len: FINAL_CHUNK_ROWS,
+                    start_row_index: THIRD_OFFSET,
+                    len_rows: FINAL_CHUNK_ROWS,
                 },
             ]
         );
@@ -3545,15 +2732,28 @@ mod tests {
     fn streaming_output_row_chunks_preserve_empty_result() -> Result<(), ExecutorError> {
         const MAX_CHUNK_ROWS: usize = 100_000;
 
-        let chunks = streaming_output_row_chunks(0, MAX_CHUNK_ROWS)?;
+        let chunks = streaming_output_row_chunks(RowChunkPlanRequest {
+            total_rows: 0,
+            max_chunk_rows: MAX_CHUNK_ROWS,
+        })?;
 
-        assert_eq!(chunks, vec![DataFrameRowChunk { offset: 0, len: 0 }]);
+        assert_eq!(
+            chunks,
+            vec![DataFrameRowChunk {
+                start_row_index: 0,
+                len_rows: 0
+            }]
+        );
         Ok(())
     }
 
     #[test]
     fn streaming_output_row_chunks_reject_zero_limit() {
-        let error = streaming_output_row_chunks(1, 0).expect_err("zero limit must fail closed");
+        let error = streaming_output_row_chunks(RowChunkPlanRequest {
+            total_rows: 1,
+            max_chunk_rows: 0,
+        })
+        .expect_err("zero limit must fail closed");
 
         assert!(
             matches!(error, ExecutorError::Configuration(message) if message.contains("positive"))
@@ -4049,9 +3249,11 @@ mod tests {
                 .expect("supported CSV should parse eagerly");
             let mut source = SourceBoundedCsvSource::from_reader(
                 std::io::Cursor::new(content.as_bytes()),
-                has_header,
-                b',',
-                1,
+                CsvSourceParams {
+                    has_header,
+                    separator: b',',
+                    chunk_rows: 1,
+                },
             )
             .expect("same CSV should open incrementally");
             let mut rows = 0;
@@ -4068,9 +3270,11 @@ mod tests {
             );
             let bounded = SourceBoundedCsvSource::from_reader(
                 std::io::Cursor::new(content.as_bytes()),
-                has_header,
-                b',',
-                1,
+                CsvSourceParams {
+                    has_header,
+                    separator: b',',
+                    chunk_rows: 1,
+                },
             );
             assert!(
                 bounded.is_err(),
@@ -4103,9 +3307,11 @@ mod tests {
                 input: std::io::Cursor::new(input.as_bytes()),
                 bytes_read: std::sync::Arc::clone(&bytes_read),
             },
-            true,
-            b',',
-            7,
+            CsvSourceParams {
+                has_header: true,
+                separator: b',',
+                chunk_rows: 7,
+            },
         )
         .expect("bounded CSV source should open");
         let mut rows = 0;
@@ -4141,9 +3347,11 @@ mod tests {
         assert_eq!(input.as_bytes()[CSV_SOURCE_READ_BLOCK_BYTES - 1], b'\r');
         let mut source = SourceBoundedCsvSource::from_reader(
             std::io::Cursor::new(input.into_bytes()),
-            true,
-            b',',
-            1,
+            CsvSourceParams {
+                has_header: true,
+                separator: b',',
+                chunk_rows: 1,
+            },
         )
         .expect("bounded CSV source should open");
         let mut lengths = Vec::new();
@@ -4168,7 +3376,7 @@ mod tests {
         let first = df!("value" => [1_i64, 2]).expect("first chunk should build");
         let second = df!("value" => [3_i64]).expect("second chunk should build");
         let mut accumulator = SourceBoundedResultAccumulator::new(SourceBoundedPreviewPolicy {
-            row_limit: PREVIEW_ROW_LIMIT,
+            max_preview_rows: PREVIEW_ROW_LIMIT,
         })
         .expect("valid preview policy should initialize accumulator");
 
@@ -4191,9 +3399,10 @@ mod tests {
 
     #[test]
     fn source_bounded_preview_policy_rejects_zero_limit() {
-        let error =
-            SourceBoundedResultAccumulator::new(SourceBoundedPreviewPolicy { row_limit: 0 })
-                .expect_err("zero preview limit should fail closed");
+        let error = SourceBoundedResultAccumulator::new(SourceBoundedPreviewPolicy {
+            max_preview_rows: 0,
+        })
+        .expect_err("zero preview limit should fail closed");
 
         assert!(matches!(error, ExecutorError::Configuration(_)));
         assert!(error.to_string().contains("preview row limit"));

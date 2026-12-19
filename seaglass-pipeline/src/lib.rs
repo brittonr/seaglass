@@ -137,8 +137,15 @@ pub mod type_inference;
 pub mod services;
 
 pub mod engine_owner {
-    pub use crate::executor::{materialization_owner, output_policy_owner, planner_owner};
+    pub use crate::executor::{materialization_owner, ooc, output_policy_owner, planner_owner};
 }
+
+pub use crate::executor::ooc::{
+    execute_chunked_parquet_to_parquet, first_eager_only_operator, plan_out_of_core_execution,
+    rolling_dataframe_blake3, stream_lazy_frame_with_budget, LazyStreamRequest,
+    OutOfCoreParquetRunResult, OutOfCorePlan, OutOfCorePlanRequest, OutOfCoreStreamResult,
+    OutOfCoreTelemetry, ParquetChunkRunRequest, RollingFrameHasher, StreamingMemoryBudget,
+};
 
 pub mod logical_owner {
     pub use crate::logical::{BackendCapabilities, LogicalFeature, LogicalOperation, LogicalPlan};

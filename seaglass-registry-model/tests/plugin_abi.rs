@@ -359,9 +359,9 @@ fn abi_version_policy_classifies_current_deprecated_removed_and_future_versions(
         assert_eq!(decision.accepted, accepted);
         if let Some(code) = code {
             assert_eq!(decision.diagnostics[0].code, code);
-            assert!(!decision.diagnostics[0].next_step.is_empty());
+            assert_ne!(decision.diagnostics[0].next_step, "");
         } else {
-            assert!(decision.diagnostics.is_empty());
+            assert_eq!(decision.diagnostics.len(), 0);
         }
     }
 }
@@ -493,7 +493,7 @@ fn plugin_trust_evaluator_admits_complete_evidence() -> TestResult {
 
     assert_eq!(decision.state, PluginTrustDecisionState::Admitted);
     assert!(decision.admitted);
-    assert!(decision.diagnostics.is_empty());
+    assert_eq!(decision.diagnostics.len(), 0);
     Ok(())
 }
 
@@ -1260,7 +1260,7 @@ fn plugin_dynamic_phase_admits_only_shipped_declarative_phase_with_all_evidence(
 
     assert!(admitted.admitted);
     assert_eq!(admitted.status, PluginDynamicPhaseStatus::Shipped);
-    assert!(admitted.diagnostics.is_empty());
+    assert_eq!(admitted.diagnostics.len(), 0);
 }
 
 #[test]
@@ -1695,7 +1695,7 @@ fn plugin_sink_semantics_accept_supported_write_modes() {
     for declaration in supported {
         let validation = validate_plugin_sink_declaration(&declaration);
         assert!(validation.admitted, "{declaration:?}");
-        assert!(validation.diagnostics.is_empty(), "{declaration:?}");
+        assert_eq!(validation.diagnostics.len(), 0, "{declaration:?}");
     }
 }
 
@@ -1827,7 +1827,7 @@ fn plugin_sink_receipts_require_idempotency_for_idempotent_modes() {
     .expect_err("idempotent receipts require idempotency keys");
 
     assert_eq!(error.code, "plugin_sink_receipt_idempotency_missing");
-    assert!(!error.message.is_empty());
+    assert_ne!(error.message, "");
 }
 
 #[test]
@@ -2437,8 +2437,8 @@ fn plan_lowered_receipt(
     operation: String,
     capabilities_used: Vec<ProviderCapability>,
 ) -> ExecutionReceipt {
-    debug_assert!(!manifest.provider.name.is_empty());
-    debug_assert!(!operation.is_empty());
+    debug_assert_ne!(manifest.provider.name, "");
+    debug_assert_ne!(operation, "");
     ExecutionReceipt {
         provider: manifest.provider.name,
         provider_version: manifest.provider.version,
@@ -3104,7 +3104,7 @@ fn assert_plan_limit_errors(abi_bounds: AbiLimits) {
         required_capabilities: vec![ProviderCapability::PureTransformPlan],
     };
     assert_eq!(deep_plan.steps.len(), 1);
-    assert!(!deep_plan.required_capabilities.is_empty());
+    assert_ne!(deep_plan.required_capabilities.len(), 0);
     assert_limit_error(validate_transform_plan(
         &deep_plan,
         AbiLimits {

@@ -18,7 +18,25 @@
 //! versus authority-boundary failures without exposing executor types to hosts.
 
 pub mod adapters;
+mod provenance;
 mod run;
+mod tabcompare;
+pub mod diff {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use crate::tabcompare::diff_tabular_files;
+    pub use crate::tabcompare::{
+        diff_csv_bytes, diff_json_rows, diff_runtime_tables, CellChangeKind, ColumnTypeChange,
+        TableDiffCellChange, TableDiffError, TableDiffOptions, TableDiffReport,
+        DEFAULT_MAX_SAMPLE_CHANGES, MAX_CELL_PREVIEW_CHARS, MAX_SAMPLE_CHANGES_LIMIT,
+        TABLE_DIFF_SCHEMA_VERSION,
+    };
+}
+pub mod lineage {
+    pub use crate::provenance::{
+        evaluate_referential_contracts, ContractViolation, DatalogContractCheckResult, LineageEdge,
+        LineageGraph, ReferentialContractRule, CONTRACT_REPORT_SCHEMA_VERSION,
+    };
+}
 pub mod execution {
     pub use crate::run::first::{
         CacheConfig, ExecutionFacts, FactSource, FileArtifactDirection, FileArtifactFact,

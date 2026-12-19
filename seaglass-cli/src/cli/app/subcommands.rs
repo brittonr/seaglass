@@ -416,3 +416,182 @@ pub(super) fn process_ports() -> clap::Command {
                 .action(clap::ArgAction::SetTrue),
         )
 }
+
+pub(super) fn tui() -> clap::Command {
+    clap::Command::new("tui")
+        .about("Launch the instant terminal table explorer for CSV, Parquet, JSON, or Arrow IPC")
+        .long_about(
+            "Inspect CSV, Parquet, JSON/NDJSON, or Arrow IPC files in a zero-dependency\n\
+             terminal table explorer with live filtering, column stats, and cell-pinned\n\
+             diagnostics. Pass --snapshot to render one deterministic frame and exit 0.\n\n\
+             Examples:\n  \
+             seaglass-cli tui data.csv\n  \
+             seaglass-cli tui data.parquet --filter region=US --max-rows 200 --snapshot",
+        )
+        .arg(
+            clap::Arg::new("input")
+                .help("Input tabular file (.csv, .tsv, .parquet, .json, .ndjson, .arrow, .ipc)")
+                .index(1)
+                .required(true),
+        )
+        .arg(
+            clap::Arg::new("filter")
+                .long("filter")
+                .value_name("EXPR")
+                .help("Initial substring or column=value filter expression"),
+        )
+        .arg(
+            clap::Arg::new("max-rows")
+                .long("max-rows")
+                .value_name("N")
+                .help("Maximum rows loaded into the explorer viewport (default: 500)"),
+        )
+        .arg(
+            clap::Arg::new("snapshot")
+                .long("snapshot")
+                .help("Render a single deterministic plain-text frame to stdout and exit 0")
+                .action(clap::ArgAction::SetTrue),
+        )
+}
+
+pub(super) fn connections() -> clap::Command {
+    clap::Command::new("connections")
+        .about("List built-in lakehouse connectors and external process-port capabilities")
+        .long_about(
+            "Report the unified capability-checked catalog of built-in connectors\n\
+             (local-file, duckdb, sqlite, postgres, mysql, s3, http-webhook) alongside\n\
+             any host-authorized external process ports.\n\n\
+             Examples:\n  \
+             seaglass-cli connections\n  \
+             seaglass-cli connections --json\n  \
+             seaglass-cli connections --discover ./ports --json",
+        )
+        .arg(
+            clap::Arg::new("provider-port")
+                .long("provider-port")
+                .value_name("FILE")
+                .help("Host-authorized process-port config file to attach (repeatable)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("discover")
+                .long("discover")
+                .value_name("DIR")
+                .help("Host-authorized directory to scan for *.process-port.{json,ncl} descriptors (repeatable)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit machine-readable JSON connector catalog")
+                .action(clap::ArgAction::SetTrue),
+        )
+}
+
+pub(super) fn compile() -> clap::Command {
+    clap::Command::new("compile")
+        .about("Compile a pipeline into a deterministic BLAKE3-sealed bundle or verify a bundle")
+        .long_about(
+            "Compile a Nickel (.ncl) pipeline into a reproducible, content-addressed bundle\n\
+             directory containing pipeline.ncl, plan.canonical.json, and manifest.json\n\
+             sealed with bundle_digest_b3. Pass --verify <DIR> to re-hash and verify\n\
+             fail-closed against any tampering, missing file, symlink, or path traversal.\n\n\
+             Examples:\n  \
+             seaglass-cli compile pipeline.ncl --out ./dist/bundle\n  \
+             seaglass-cli compile --verify ./dist/bundle --json",
+        )
+        .arg(
+            clap::Arg::new("pipeline")
+                .help("Pipeline definition file (.ncl) to compile")
+                .index(1),
+        )
+        .arg(
+            clap::Arg::new("out")
+                .long("out")
+                .short('o')
+                .value_name("DIR")
+                .help("Output directory for the compiled pipeline bundle"),
+        )
+        .arg(
+            clap::Arg::new("verify")
+                .long("verify")
+                .value_name("DIR")
+                .help("Verify an existing compiled bundle directory fail-closed"),
+        )
+        .arg(
+            clap::Arg::new("lib-path")
+                .long("lib-path")
+                .value_name("DIR")
+                .help("Directory for Nickel import resolution (repeatable)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("overwrite")
+                .long("overwrite")
+                .help("Permit replacing files inside an existing non-empty --out directory")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit machine-readable JSON compile or verify report")
+                .action(clap::ArgAction::SetTrue),
+        )
+}
+
+pub(super) fn diff() -> clap::Command {
+    clap::Command::new("diff")
+        .about("Compare two tabular files for schema drift and row/cell mutations")
+        .long_about(
+            "Compute a deterministic semantic table diff between two CSV, TSV, JSON,\n\
+             NDJSON, Parquet, or Arrow IPC files. Raw cell values are redacted by default\n\
+             unless --show-values is supplied. Pass --fail-on-diff to exit with code 2\n\
+             when drift is detected.\n\n\
+             Examples:\n  \
+             seaglass-cli diff left.csv right.csv --key id\n  \
+             seaglass-cli diff left.parquet right.parquet --json --receipt diff.receipt.json --fail-on-diff",
+        )
+        .arg(
+            clap::Arg::new("left")
+                .help("Left (baseline) tabular file")
+                .index(1)
+                .required(true),
+        )
+        .arg(
+            clap::Arg::new("right")
+                .help("Right (candidate) tabular file")
+                .index(2)
+                .required(true),
+        )
+        .arg(
+            clap::Arg::new("key")
+                .long("key")
+                .value_name("COL")
+                .help("Primary key column name for row alignment (repeatable)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit canonical seaglass.table-diff.v1 JSON report to stdout")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            clap::Arg::new("receipt")
+                .long("receipt")
+                .value_name("FILE")
+                .help("Write the BLAKE3-sealed seaglass.table-diff.v1 JSON receipt to FILE"),
+        )
+        .arg(
+            clap::Arg::new("show-values")
+                .long("show-values")
+                .help("Include bounded raw cell previews in sample changes (redacted by default)")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            clap::Arg::new("fail-on-diff")
+                .long("fail-on-diff")
+                .help("Exit with code 2 when any schema or row drift is detected")
+                .action(clap::ArgAction::SetTrue),
+        )
+}

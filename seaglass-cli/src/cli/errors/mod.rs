@@ -129,6 +129,9 @@ pub enum Error {
         #[from]
         source: serde_json::Error,
     },
+
+    #[error("Table diff detected drift: {summary}")]
+    DiffDriftDetected { summary: String },
 }
 
 /// Drop the stage name the caller adds again.
@@ -455,6 +458,7 @@ impl Error {
             Error::Io { .. } => "io",
             Error::ConfigParse { .. } => "parsing",
             Error::JsonSerialization { .. } => "serialization",
+            Error::DiffDriftDetected { .. } => "diff",
         }
     }
 }

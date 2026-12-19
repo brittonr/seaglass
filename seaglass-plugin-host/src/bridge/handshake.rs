@@ -118,7 +118,7 @@ pub(crate) fn perform_manifest_exchange(
             );
         }
     };
-    debug_assert!(!manifest.provider.name.is_empty());
+    debug_assert_ne!(manifest.provider.name, "");
     Ok((manifest, persistent_session))
 }
 

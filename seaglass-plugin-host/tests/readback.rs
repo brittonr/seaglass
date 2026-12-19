@@ -41,8 +41,8 @@ fn source_config(script: &support::TempScript) -> seaglass_registry_model::Proce
 }
 
 fn mock_source_port_script(spec: MockSourceSpec<'_>) -> String {
-    debug_assert!(!spec.provider_name.is_empty());
-    debug_assert!(!spec.data_hash.is_empty());
+    debug_assert_ne!(spec.provider_name, "");
+    debug_assert_ne!(spec.data_hash, "");
     let b64 = seaglass_registry_model::encode_standard_base64(spec.payload_bytes);
     let schema_hash = seaglass_registry_model::process_port_blake3_hex(b"id:int64,name:string");
     let params_hash = seaglass_registry_model::process_port_blake3_hex(
@@ -75,7 +75,7 @@ esac"#,
 fn invoke_mock_source(
     spec: MockSourceSpec<'_>,
 ) -> Result<seaglass_registry_model::SourceResponse, Box<dyn std::error::Error>> {
-    debug_assert!(!spec.provider_name.is_empty());
+    debug_assert_ne!(spec.provider_name, "");
     let script = support::TempScript::new(&mock_source_port_script(spec))?;
     let host =
         seaglass_plugin_host::process_port::ProcessPortHost::from_config(source_config(&script))?;
@@ -98,7 +98,7 @@ fn invoke_mock_source(
             seaglass_registry_model::ProviderCapability::ProcessSpawn,
         ],
     })?;
-    debug_assert!(!response.output.data_hash.is_empty());
+    debug_assert_ne!(response.output.data_hash, "");
     Ok(response)
 }
 

@@ -35,9 +35,13 @@ pub enum ExtractionError {
 type Extracted<T> = Result<T, ExtractionError>;
 
 /// Extract `spec.columns` from `frame` as one relation snapshot.
-pub fn extract(frame: &polars::prelude::DataFrame, spec: &FrameColumns<'_>) -> Extracted<crate::snapshot::Relation> {
+pub fn extract(
+    frame: &polars::prelude::DataFrame,
+    spec: &FrameColumns<'_>,
+) -> Extracted<crate::snapshot::Relation> {
     let height = frame.height();
-    let mut cells: Vec<Vec<crate::domain::Value>> = vec![Vec::with_capacity(spec.columns.len()); height];
+    let mut cells: Vec<Vec<crate::domain::Value>> =
+        vec![Vec::with_capacity(spec.columns.len()); height];
     for (name, declared) in spec.columns {
         let values = column_values(&series(frame, name)?, name, *declared)?;
         debug_assert_eq!(values.len(), height);
@@ -53,10 +57,14 @@ pub fn extract(frame: &polars::prelude::DataFrame, spec: &FrameColumns<'_>) -> E
     let rows = cells
         .into_iter()
         .zip(original_rows)
-        .map(|(values, original_row)| crate::snapshot::Row { values, original_row })
+        .map(|(values, original_row)| crate::snapshot::Row {
+            values,
+            original_row,
+        })
         .collect();
     let columns = spec.columns.iter().map(|(_, declared)| *declared).collect();
-    crate::snapshot::Relation::new(columns, spec.schema_version, rows).map_err(ExtractionError::Shape)
+    crate::snapshot::Relation::new(columns, spec.schema_version, rows)
+        .map_err(ExtractionError::Shape)
 }
 
 fn series(frame: &polars::prelude::DataFrame, name: &str) -> Extracted<polars::prelude::Series> {
@@ -106,7 +114,7 @@ fn typed_values(
     name: &str,
     declared: crate::domain::ValueType,
 ) -> Extracted<Vec<crate::domain::Value>> {
-    debug_assert!(!name.is_empty());
+    debug_assert_ne!(name, "");
     let cell = |value: Option<crate::domain::Value>| value.unwrap_or(crate::domain::Value::Null);
     let values: Vec<crate::domain::Value> = match declared {
         crate::domain::ValueType::Int => {
@@ -114,15 +122,24 @@ fn typed_values(
                 .strict_cast(&polars::prelude::DataType::Int64)
                 .map_err(|_| mismatch(name))?;
             let chunked = widened.i64().map_err(|_| mismatch(name))?;
-            chunked.iter().map(|value| cell(value.map(crate::domain::Value::Int))).collect()
+            chunked
+                .iter()
+                .map(|value| cell(value.map(crate::domain::Value::Int)))
+                .collect()
         }
         crate::domain::ValueType::Text => {
             let chunked = series.str().map_err(|_| mismatch(name))?;
-            chunked.iter().map(|value| cell(value.map(crate::domain::Value::text))).collect()
+            chunked
+                .iter()
+                .map(|value| cell(value.map(crate::domain::Value::text)))
+                .collect()
         }
         crate::domain::ValueType::Bool => {
             let chunked = series.bool().map_err(|_| mismatch(name))?;
-            chunked.iter().map(|value| cell(value.map(crate::domain::Value::Bool))).collect()
+            chunked
+                .iter()
+                .map(|value| cell(value.map(crate::domain::Value::Bool)))
+                .collect()
         }
         crate::domain::ValueType::Record => return Err(mismatch(name)),
     };
@@ -162,7 +179,10 @@ fn source_type(dtype: &polars::prelude::DataType) -> Option<crate::domain::Value
         .iter()
         .filter(|is_family| **is_family)
         .count();
-    debug_assert!(families <= 1, "a dtype belongs to at most one fragment family");
+    debug_assert!(
+        families <= 1,
+        "a dtype belongs to at most one fragment family"
+    );
     let mapped = [
         (is_integer, crate::domain::ValueType::Int),
         (is_text, crate::domain::ValueType::Text),
@@ -186,5 +206,8 @@ fn original_rows(frame: &polars::prelude::DataFrame, name: &str) -> Extracted<Ve
         .strict_cast(&polars::prelude::DataType::UInt64)
         .map_err(|_| refuse())?;
     let chunked = widened.u64().map_err(|_| refuse())?;
-    chunked.iter().map(|cell| cell.map(Some).ok_or_else(refuse)).collect()
+    chunked
+        .iter()
+        .map(|cell| cell.map(Some).ok_or_else(refuse))
+        .collect()
 }

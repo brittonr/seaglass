@@ -53,6 +53,37 @@ SEAGLASS_CONFORMANCE_PORT_BIN=/path/to/provider \
   cargo test --locked -p seaglass-plugin-host --test conformancekit
 ```
 
+## CLI Explorer, Semantic Diff, Connectors & Bundle Compiler
+
+`seaglass-cli` includes built-in commands for inspecting datasets, verifying drift, auditing connector capabilities, and packaging reproducible pipeline bundles:
+
+- **Instant Terminal TUI (`tui`)**: zero-dependency Unicode/ANSI table explorer for CSV, TSV, Parquet, JSON/NDJSON, and Arrow IPC with live filtering, column profile stats overlay, cell-pinned diagnostic inspector, and deterministic non-interactive `--snapshot` rendering.
+- **Semantic Table Diff (`diff`)**: delegates to `seaglass-runtime` to detect schema drift, row additions/removals/modifications, and per-column cell mutation counts, emitting BLAKE3-sealed `seaglass.table-diff.v1` receipts with raw cell values redacted by default (`--show-values` opt-in, `--fail-on-diff` exits with code 2 on drift).
+- **Unified Connector Catalog (`connections`)**: reports the capability-checked matrix across all 7 built-in connectors (`local-file`, `duckdb`, `sqlite`, `postgres`, `mysql`, `s3`, `http-webhook`) alongside any host-authorized `--provider-port` or `--discover` external process ports.
+- **Reproducible Pipeline Bundle Compiler (`compile`)**: compiles a Nickel pipeline into a deterministic, content-addressed directory (`pipeline.ncl`, `plan.canonical.json`, `manifest.json` sealed with `bundle_digest_b3`); `--verify` re-hashes every artifact and fails closed on any tamper, missing file, symlink, or path traversal.
+
+```bash
+# Instant terminal table explorer (interactive or deterministic --snapshot)
+seaglass-cli tui data.parquet --filter region=US --max-rows 200 --snapshot
+
+# Semantic table diff with redacted BLAKE3 receipt and CI drift gate
+seaglass-cli diff baseline.csv candidate.csv --key id --receipt diff.receipt.json --fail-on-diff
+
+# Unified built-in + external process-port connector catalog
+seaglass-cli connections --json
+
+# Compile and verify a reproducible BLAKE3-sealed pipeline bundle
+seaglass-cli compile pipeline.ncl --out ./dist-bundle
+seaglass-cli compile --verify ./dist-bundle --json
+```
+
+## Out-of-Core Streaming, Datalog Lineage & AI Workbench
+
+- **Out-of-Core Chunked Streaming (`seaglass-pipeline`)**: bounded-memory chunk planning (`StreamingMemoryBudget`, `OutOfCorePlan`, `OutOfCoreTelemetry`), Parquet-to-Parquet chunked streaming and spill-bounded `LazyFrame` execution with chunk-boundary-invariant rolling BLAKE3 integrity parity and explicit eager-operator fallback reporting.
+- **Cell-Level Lineage & Datalog Contracts (`seaglass-runtime`, `seaglass-datalog-analysis`)**: unified native + out-of-process `LineageGraph` (`trace_column_origins`, `impacted_columns`) and positive-Datalog referential contract verification (`ForeignKey`, `Unique`, `NotNull`, `FunctionalDependency`, `AcyclicHierarchy`) with BLAKE3-sealed receipts.
+- **Verifiable AI Data Workbench & Hybrid Daemon Offload (`seaglass-daemon`)**: zero-PII schema profiling (`POST /ai/profile`, MCP `seaglass_profile_schema`), deterministic Nickel pipeline synthesis validated fail-closed (`POST /ai/synthesize`, MCP `seaglass_synthesize_pipeline`), semantic diff (`POST /diff`, MCP `seaglass_diff_tables`), and bounded native Arrow IPC execution offload (`POST /offload/execute`).
+- **Single-Binary Releases (GitHub Actions)**: tagged `v*` releases build stripped `seaglass-cli`, `seaglass-run`, and `seaglass-daemon` binaries for Linux (`x86_64`) and macOS (`aarch64`) with SHA-256 and BLAKE3 checksums and zero bundled examples or training data.
+
 ## Headless use
 
 `seaglass-run` is the bounded batch entrypoint. Supply your own pipeline and input

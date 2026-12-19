@@ -11,7 +11,7 @@ pub struct PipelineValidationError {
 impl PipelineValidationError {
     fn new(reason: impl Into<String>) -> Self {
         let reason = reason.into();
-        debug_assert!(!reason.is_empty());
+        debug_assert_ne!(reason, "");
         Self { reason }
     }
 
@@ -89,7 +89,7 @@ mod tests {
 
         let pipeline = result.expect("valid loader result must pass through");
         assert_eq!(pipeline.metadata.description, EXPECTED_DESCRIPTION);
-        assert!(pipeline.pipeline.is_empty());
+        assert_eq!(pipeline.pipeline.len(), 0);
     }
 
     #[test]

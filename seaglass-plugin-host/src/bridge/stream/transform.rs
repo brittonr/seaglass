@@ -55,8 +55,8 @@ pub(super) fn execute_chunked(
     next_batch: NextBatchFn<'_>,
     on_batch: OnBatchFn<'_>,
 ) -> Result<BatchSummary, DispatchErr> {
-    debug_assert!(!request.provider.is_empty());
-    debug_assert!(!request.endpoint.is_empty());
+    debug_assert_ne!(request.provider, "");
+    debug_assert_ne!(request.endpoint, "");
     let mut guard = host
         .session
         .lock()
@@ -136,7 +136,7 @@ fn send_batch(
     state: &mut BatchState,
     on_batch: OnBatchFn<'_>,
 ) -> Result<Option<BatchSummary>, DispatchErr> {
-    debug_assert!(!ctx.request.provider.is_empty());
+    debug_assert_ne!(ctx.request.provider, "");
     debug_assert!(ctx.effective_limits.max_payload_bytes > 0);
     let (mut wire_payload, _handoff_guard) = super::decode::poison_on_err(
         session,
@@ -181,7 +181,7 @@ fn verify_and_emit(
     state: &mut BatchState,
     on_batch: OnBatchFn<'_>,
 ) -> Result<Option<BatchSummary>, DispatchErr> {
-    debug_assert!(!check.next_rolling_in.is_empty());
+    debug_assert_ne!(check.next_rolling_in, "");
     debug_assert!(ctx.effective_limits.max_payload_bytes > 0);
     let (data_plane, output_schema, receipt, next_rolling_out) =
         verify_batch_headers_and_payload(ctx, &check, state)?;
@@ -230,7 +230,7 @@ fn verify_batch_headers_and_payload(
     check: &BatchVerification,
     state: &mut BatchState,
 ) -> Result<VerifiedBatchParts, DispatchErr> {
-    debug_assert!(!check.next_rolling_in.is_empty());
+    debug_assert_ne!(check.next_rolling_in, "");
     debug_assert!(ctx.effective_limits.max_rows > 0);
     let parts = &check.parts;
     let is_meta_matching = parts.batch_index == check.batch_index

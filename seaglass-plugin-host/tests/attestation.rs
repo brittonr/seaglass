@@ -10,7 +10,7 @@ mod support;
 use seaglass_registry_model::ProviderEndpointDispatcher;
 
 fn mock_attested_source_script(marker: &str) -> String {
-    debug_assert!(!marker.is_empty());
+    debug_assert_ne!(marker, "");
     let proto = seaglass_registry_model::PROCESS_PORT_PROTOCOL_VERSION;
     let payload = marker.as_bytes();
     let digest = seaglass_registry_model::process_port_blake3_hex(payload);

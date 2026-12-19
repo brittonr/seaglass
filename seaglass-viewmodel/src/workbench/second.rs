@@ -182,7 +182,7 @@ fn project_endpoint(
         parameter_names.len(),
         endpoint.parameter_schema.fields.len()
     );
-    debug_assert!(!endpoint.name.is_empty());
+    debug_assert_ne!(endpoint.name, "");
     super::first::StudioProviderEndpoint {
         name: endpoint.name.clone(),
         mode: endpoint.mode,

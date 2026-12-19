@@ -1,0 +1,208 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build Release Archive (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero SSH git URLs in Cargo.lock
+        run: |
+          if grep -n 'git+ssh://' Cargo.lock; then
+            echo "Found forbidden SSH git dependency in Cargo.lock" >&2
+            exit 1
+          fi
+
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install b3sum
+        uses: taiki-e/install-action@v2
+        with:
+          tool: b3sum
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build stripped release binaries
+        run: |
+          cargo build --locked --release --target "${{ matrix.target }}" \
+            -p seaglass-cli --bin seaglass-cli --bin seaglass-run
+          cargo build --locked --release --target "${{ matrix.target }}" \
+            -p seaglass-daemon --bin seaglass-daemon
+
+      - name: Smoke-check built binaries
+        run: |
+          set -euo pipefail
+          BIN_DIR="target/${{ matrix.target }}/release"
+          for bin in seaglass-cli seaglass-run seaglass-daemon; do
+            test -x "${BIN_DIR}/${bin}"
+            "${BIN_DIR}/${bin}" --help >/dev/null
+          done
+
+      - name: Package clean release archive and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="dev-${GITHUB_SHA:0:7}"
+          fi
+          TARGET="${{ matrix.target }}"
+          STAGE_NAME="seaglass-${VERSION}-${TARGET}"
+          STAGE_DIR="dist/stage/${STAGE_NAME}"
+          ARCHIVE="dist/${STAGE_NAME}.tar.gz"
+          BIN_DIR="target/${TARGET}/release"
+
+          rm -rf dist
+          mkdir -p "${STAGE_DIR}"
+
+          cp "${BIN_DIR}/seaglass-cli" "${STAGE_DIR}/seaglass-cli"
+          cp "${BIN_DIR}/seaglass-run" "${STAGE_DIR}/seaglass-run"
+          cp "${BIN_DIR}/seaglass-daemon" "${STAGE_DIR}/seaglass-daemon"
+          cp LICENSE "${STAGE_DIR}/LICENSE"
+          chmod 0755 \
+            "${STAGE_DIR}/seaglass-cli" \
+            "${STAGE_DIR}/seaglass-run" \
+            "${STAGE_DIR}/seaglass-daemon"
+          chmod 0644 "${STAGE_DIR}/LICENSE"
+
+          COPYFILE_DISABLE=1 tar -C dist/stage -czf "${ARCHIVE}" "${STAGE_NAME}"
+
+          # Fail-closed audit: ensure archive contains ONLY the allowlisted
+          # binaries and LICENSE, with zero bundled examples or training data.
+          EXPECTED=$(printf '%s\n' \
+            "${STAGE_NAME}/LICENSE" \
+            "${STAGE_NAME}/seaglass-cli" \
+            "${STAGE_NAME}/seaglass-daemon" \
+            "${STAGE_NAME}/seaglass-run" \
+            | LC_ALL=C sort)
+          ACTUAL=$(tar -tzf "${ARCHIVE}" | sed 's|^\./||' | grep -v '/$' | LC_ALL=C sort)
+          if [[ "${ACTUAL}" != "${EXPECTED}" ]]; then
+            echo "Archive member audit failed: unexpected or excluded files found" >&2
+            echo "Expected:" >&2
+            printf '%s\n' "${EXPECTED}" >&2
+            echo "Actual:" >&2
+            printf '%s\n' "${ACTUAL}" >&2
+            exit 1
+          fi
+
+          (
+            cd dist
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "${STAGE_NAME}.tar.gz" > "${STAGE_NAME}.tar.gz.sha256"
+            else
+              shasum -a 256 "${STAGE_NAME}.tar.gz" > "${STAGE_NAME}.tar.gz.sha256"
+            fi
+            b3sum "${STAGE_NAME}.tar.gz" > "${STAGE_NAME}.tar.gz.b3"
+          )
+
+      - name: Upload target release archive and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist/seaglass-*.tar.gz
+            dist/seaglass-*.tar.gz.sha256
+            dist/seaglass-*.tar.gz.b3
+          if-no-files-found: error
+
+  publish:
+    name: Verify Checksums & Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download target release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Install b3sum
+        uses: taiki-e/install-action@v2
+        with:
+          tool: b3sum
+
+      - name: Consolidate and verify SHA-256 and BLAKE3 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          LC_ALL=C sort -k 2,2 seaglass-*.tar.gz.sha256 > SHA256SUMS.txt
+          LC_ALL=C sort -k 2,2 seaglass-*.tar.gz.b3 > BLAKE3SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          b3sum -c BLAKE3SUMS.txt
+
+          # Re-verify zero bundled examples or training data in every archive.
+          for archive in seaglass-*.tar.gz; do
+            prefix="${archive%.tar.gz}"
+            expected=$(printf '%s\n' \
+              "${prefix}/LICENSE" \
+              "${prefix}/seaglass-cli" \
+              "${prefix}/seaglass-daemon" \
+              "${prefix}/seaglass-run" \
+              | LC_ALL=C sort)
+            actual=$(tar -tzf "${archive}" | sed 's|^\./||' | grep -v '/$' | LC_ALL=C sort)
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "Release archive content audit failed for ${archive}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Upload consolidated release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: seaglass-release-bundle
+          path: |
+            dist/seaglass-*.tar.gz
+            dist/SHA256SUMS.txt
+            dist/BLAKE3SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/seaglass-*.tar.gz
+            dist/SHA256SUMS.txt
+            dist/BLAKE3SUMS.txt

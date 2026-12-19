@@ -191,10 +191,7 @@ fn save_runtime_table_output_reports_writer_failure() {
 
     match error {
         RuntimeOutputError::OutputWrite { reason } => {
-            assert!(
-                !reason.is_empty(),
-                "writer failure should include a diagnostic"
-            );
+            assert_ne!(reason, "", "writer failure should include a diagnostic");
         }
         other => panic!("expected output write failure, got {other:?}"),
     }

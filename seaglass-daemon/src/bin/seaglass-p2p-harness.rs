@@ -77,7 +77,7 @@ fn main() -> std::process::ExitCode {
 
 async fn run_cli() -> HarnessResult<()> {
     let cli = Cli::parse();
-    assert!(!cli.evidence_dir.as_os_str().is_empty());
+    assert_ne!(cli.evidence_dir.as_os_str(), "");
     assert!(cli.evidence_dir.components().next().is_some());
     let run = run_harness().await?;
     write_artifacts(cli.evidence_dir, run).await?;
@@ -88,9 +88,9 @@ async fn run_harness() -> HarnessResult<HarnessRun> {
     let positive = positive_path().await?;
     let malformed = malformed_path().await?;
     let disconnect = disconnect_path().await?;
-    assert!(!positive.log.is_empty());
-    assert!(!malformed.log.is_empty());
-    assert!(!disconnect.log.is_empty());
+    assert_ne!(positive.log, "");
+    assert_ne!(malformed.log, "");
+    assert_ne!(disconnect.log, "");
     let transcript = json!({
         "positive": positive.transcript,
         "malformed_unauthorized": malformed.transcript,
@@ -331,7 +331,7 @@ fn endpoint_addr(endpoint: &Endpoint) -> EndpointAddr {
 }
 
 async fn write_artifacts(evidence_dir: PathBuf, run: HarnessRun) -> HarnessResult<()> {
-    assert!(!evidence_dir.as_os_str().is_empty());
+    assert_ne!(evidence_dir.as_os_str(), "");
     assert!(evidence_dir.components().next().is_some());
     tokio::fs::create_dir_all(&evidence_dir).await?;
     let summary = serde_json::to_string_pretty(&run.summary)?;

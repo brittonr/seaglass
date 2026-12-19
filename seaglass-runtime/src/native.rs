@@ -64,7 +64,7 @@ pub fn canonicalize_authorized_config_paths(
             ),
         );
     }
-    debug_assert!(!requested_paths.is_empty());
+    debug_assert_ne!(requested_paths.len(), 0);
     debug_assert!(!authorized_roots.is_empty() || !authorized_files.is_empty());
     let canonical_roots = canonicalize_authorized_roots(authorized_roots)?;
     let canonical_files = canonicalize_authorized_files(authorized_files)?;
@@ -102,7 +102,7 @@ pub fn attach_authorized_process_ports_from_files(
     let canonical_paths =
         canonicalize_authorized_config_paths(requested_paths, authorized_roots, authorized_files)?;
     debug_assert_eq!(canonical_paths.len(), requested_paths.len());
-    debug_assert!(!canonical_paths.is_empty());
+    debug_assert_ne!(canonical_paths.len(), 0);
     attach_process_ports_from_files(canonical_paths.as_slice())
 }
 
@@ -141,7 +141,7 @@ pub fn attach_process_ports_from_files(
             "at least one process-port host config file is required".to_string(),
         ));
     }
-    debug_assert!(!paths.is_empty());
+    debug_assert_ne!(paths.len(), 0);
     let configs = paths
         .iter()
         .map(|path| load_process_port_config_file(path.as_path()))
@@ -232,7 +232,7 @@ pub(crate) fn load_process_port_config_file(
             )
         })?
     };
-    debug_assert!(!bytes.is_empty());
+    debug_assert_ne!(bytes.len(), 0);
     seaglass_registry_model::decode_process_port_host_config_json(&bytes)
         .map_err(|error| seaglass_registry_model::ProviderHostError::Configuration(error.message))
 }

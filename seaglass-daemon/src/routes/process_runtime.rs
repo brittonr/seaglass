@@ -185,8 +185,8 @@ mod tests {
         .expect_err("missing transformation column should fail through runtime");
 
         match error {
-            ProcessRuntimeError::Execution { reason } => assert!(
-                !reason.is_empty(),
+            ProcessRuntimeError::Execution { reason } => assert_ne!(
+                reason, "",
                 "runtime execution error should keep a structured reason"
             ),
             other => panic!("expected execution error, got {other:?}"),

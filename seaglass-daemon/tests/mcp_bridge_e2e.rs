@@ -160,7 +160,7 @@ impl McpBridgeHarness {
             .expect("bridge stderr collector exists")
             .join()
             .expect("bridge stderr collector joins");
-        assert!(stderr.is_empty(), "bridge stderr was not empty: {stderr}");
+        assert_eq!(stderr, "", "bridge stderr was not empty: {stderr}");
     }
 }
 

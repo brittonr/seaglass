@@ -1,13 +1,17 @@
 // src/bin/cli/commands/mod.rs
 
+pub mod compile;
+pub mod connections;
 pub mod contracts;
 pub mod convert;
+pub mod diff;
 pub mod executor_managed;
 pub mod generate;
 pub mod list;
 pub mod new;
 pub mod processports;
 pub mod schema;
+pub mod tui;
 pub mod validate;
 
 /// UTF-8 BOM bytes accepted at the start of a JSON document.

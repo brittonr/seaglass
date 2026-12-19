@@ -34,6 +34,7 @@ use crate::schema::Pipeline;
 
 use super::frame_digest::FrameDigestMemo;
 use super::materialization::MaterializationPolicy;
+use super::ooc::OutOfCoreTelemetry;
 use super::planner::{
     ExecutionFacts, ExecutionPlan, FactSource, FileArtifactDirection, FileArtifactFact,
     PolicyOutcome, SchedulerPolicy, SinkPolicy, StreamingChunkEstimate, StreamingExecutionMode,
@@ -71,6 +72,10 @@ const FORBIDDEN_RECEIPT_VALUE_MARKERS: &[&str] = &[
     "token=",
 ];
 const COMPATIBILITY_MODE_IDENTITY: &str = "compatibility_execution_options_v1";
+
+const fn default_none<T>() -> Option<T> {
+    None
+}
 
 /// Full-width audit digest with an explicit algorithm label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,8 +173,19 @@ pub struct ExecutionReceipt {
     pub cache_hits: u64,
     /// Aggregate cache misses visible at the executor boundary.
     pub cache_misses: u64,
+    /// Optional out-of-core chunked streaming telemetry observed during execution.
+    #[serde(default = "default_none", skip_serializing_if = "Option::is_none")]
+    pub out_of_core: Option<OutOfCoreTelemetry>,
     /// Redaction-safe execution diagnostics and fixed engine-policy context.
     pub diagnostics: Vec<String>,
+}
+
+impl ExecutionReceipt {
+    /// Attach validated out-of-core streaming telemetry to this receipt.
+    pub fn with_out_of_core(mut self, telemetry: OutOfCoreTelemetry) -> Self {
+        self.out_of_core = Some(telemetry);
+        self
+    }
 }
 /// Observed export publication; position identifies the effect without exposing a private path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -758,6 +774,7 @@ pub fn empty_execution_receipt() -> ExecutionReceipt {
         nodes: Vec::new(),
         cache_hits: 0,
         cache_misses: 0,
+        out_of_core: None,
         diagnostics: canonical_diagnostics(&[]),
     }
 }
@@ -870,10 +887,21 @@ pub fn build_execution_receipt_with_all_provider_receipts(
         ),
         cache_hits: input.cache.hits,
         cache_misses: input.cache.misses,
+        out_of_core: None,
         diagnostics: canonical_diagnostics(input.diagnostics),
     };
     validated_receipt_projection(&receipt)?;
     Ok(receipt)
+}
+
+/// Attach out-of-core telemetry to an existing receipt and re-verify redaction invariants.
+pub fn attach_out_of_core_telemetry(
+    receipt: &mut ExecutionReceipt,
+    telemetry: OutOfCoreTelemetry,
+) -> Result<(), AuditReceiptError> {
+    receipt.out_of_core = Some(telemetry);
+    validated_receipt_projection(receipt)?;
+    Ok(())
 }
 
 /// Build a stable failure receipt including any already-published export effects.

@@ -113,7 +113,7 @@ pub async fn send_agent_rpc_request(
 ) -> AgentResult<AgentRpcReply> {
     request.validate()?;
     assert_eq!(request.protocol_version, AGENT_RPC_PROTOCOL_VERSION);
-    assert!(!request.request_id.is_empty());
+    assert_ne!(request.request_id, "");
     let connection = endpoint
         .connect(remote_addr, IROH_AGENT_RPC_ALPN.as_bytes())
         .await
@@ -144,7 +144,7 @@ pub async fn send_agent_rpc_request(
 
     let reply_bytes = read_frame(&mut recv).await?;
     let reply = decode_reply(&reply_bytes)?;
-    assert!(!reply.request_id.is_empty());
+    assert_ne!(reply.request_id, "");
     assert_eq!(reply.protocol_version, request.protocol_version);
     if reply.request_id != request.request_id {
         return Err(AgentError::validation(

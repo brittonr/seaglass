@@ -129,7 +129,7 @@ fn discovery_enforces_depth_bound_and_ignores_non_descriptors() {
 
     let entries = super::discover_authorized_process_ports(&[root.path().to_path_buf()])
         .expect("discover bounded");
-    assert!(entries.is_empty());
+    assert_eq!(entries.len(), 0);
     assert_eq!(
         super::ProcessPortAttestationStatus::PinnedMatch.as_str(),
         "pinned_match"
@@ -154,8 +154,9 @@ fn discovery_skips_symlinks_escaping_authorized_root() {
 
     let entries = super::discover_authorized_process_ports(&[authorized.path().to_path_buf()])
         .expect("discover safely");
-    assert!(
-        entries.is_empty(),
+    assert_eq!(
+        entries.len(),
+        0,
         "escaping symlinks must never be discovered: {entries:?}"
     );
 }
@@ -163,7 +164,7 @@ fn discovery_skips_symlinks_escaping_authorized_root() {
 #[test]
 fn inspect_single_file_and_empty_roots_succeed() {
     let empty = super::discover_authorized_process_ports(&[]).expect("empty roots");
-    assert!(empty.is_empty());
+    assert_eq!(empty.len(), 0);
 
     let dir = tempfile::tempdir().expect("dir");
     let bin = dir.path().join("tool");

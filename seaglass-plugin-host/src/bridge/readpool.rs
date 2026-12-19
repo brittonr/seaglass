@@ -110,7 +110,7 @@ impl ProcessPortReadPool {
         seaglass_registry_model::SourceResponse,
         seaglass_registry_model::ProviderDispatchError,
     > {
-        debug_assert!(!request.endpoint.is_empty());
+        debug_assert_ne!(request.endpoint, "");
         let slot = self.slots.get(usize::from(slot_index)).ok_or_else(|| {
             seaglass_registry_model::ProviderDispatchError::provider(
                 "process-port read pool slot index out of bounds",

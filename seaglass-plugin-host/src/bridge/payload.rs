@@ -77,7 +77,7 @@ impl super::single::ProcessPortHost {
         ),
         seaglass_registry_model::ProviderDispatchError,
     > {
-        debug_assert!(!input.data_hash.is_empty());
+        debug_assert_ne!(input.data_hash, "");
         let actual_len = u64::try_from(bytes.len()).map_err(|_| {
             seaglass_registry_model::ProviderDispatchError::provider(
                 "data-plane byte_count exceeds u64 bounds",
@@ -145,7 +145,7 @@ impl super::single::ProcessPortHost {
         seaglass_registry_model::DataPlanePayload,
         seaglass_registry_model::ProviderDispatchError,
     > {
-        debug_assert!(!op_name.is_empty());
+        debug_assert_ne!(op_name, "");
         if !matches!(
             output.format,
             seaglass_registry_model::DataPlaneFormat::Parquet

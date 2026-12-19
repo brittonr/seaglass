@@ -75,14 +75,18 @@ mod tests {
 
     const MALFORMED_NICKEL: &str = "let x = in";
     const MISSING_IMPORT_NICKEL: &str = r#"import "missing.ncl""#;
+    const VALID_PIPELINE_NICKEL: &str = r#"{
+  version = "0.1.0",
+  metadata = { name = "Studio Sample Pipeline", version = "0.1.0" },
+  pipeline = [{ id = "node-1", name = "Select Columns" }],
+}"#;
     const EXPECTED_EXAMPLE_NODE_COUNT: usize = 1;
     const EXPECTED_EXAMPLE_VERSION: &str = "0.1.0";
 
     #[test]
     fn apply_nickel_source_accepts_valid_pipeline_source() {
-        let source = include_str!("../../../examples/example_pipeline.ncl");
-
-        let restored = apply_nickel_source(source).expect("evaluate valid pipeline source");
+        let restored =
+            apply_nickel_source(VALID_PIPELINE_NICKEL).expect("evaluate valid pipeline source");
 
         assert_eq!(restored.pipeline.len(), EXPECTED_EXAMPLE_NODE_COUNT);
         assert_eq!(restored.version.to_string(), EXPECTED_EXAMPLE_VERSION);
@@ -183,8 +187,8 @@ mod tests {
 
     #[test]
     fn bidirectional_visual_preview_and_external_sync_roundtrip() {
-        let initial = include_str!("../../../examples/example_pipeline.ncl");
-        let mut edited = apply_nickel_source(initial).expect("parse initial example");
+        let initial = VALID_PIPELINE_NICKEL;
+        let mut edited = apply_nickel_source(initial).expect("parse initial pipeline");
         edited.metadata.name = "Updated Studio Pipeline".to_string();
 
         let (next_source, patches) =

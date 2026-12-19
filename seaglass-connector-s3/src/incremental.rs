@@ -19,11 +19,11 @@ macro_rules! s3_incremental_methods {
                     "S3 incremental read exceeded host-approved object count",
                 ));
             }
-            let aggregate_capacity_bytes = usize::try_from(target.max_aggregate_bytes)
-                .map_err(|error| local_endpoint_failed("s3 incremental read", error))?;
+            let limits = effective_limits(self.limits, request.limits);
             let hash_slots = usize::try_from(target.max_objects)
                 .map_err(|error| local_endpoint_failed("s3 incremental read", error))?;
-            let mut aggregate = Vec::with_capacity(aggregate_capacity_bytes);
+            let mut window =
+                S3WindowTable::new("s3 incremental read", target.format, limits.max_rows);
             let mut object_hashes = Vec::with_capacity(hash_slots);
             let mut total_object_bytes = 0_u64;
             for entry in &inventory.entries {
@@ -71,16 +71,17 @@ macro_rules! s3_incremental_methods {
                     object.version.as_deref(),
                     object_bytes,
                 )));
-                aggregate.extend_from_slice(&object.bytes);
+                window.push_object(&object.bytes)?;
             }
+            let encoded = window.finish()?;
             let payload = local_payload(
                 target.format,
-                aggregate,
-                &s3_incremental_artifact_ref(&target),
+                encoded.bytes,
+                &s3_incremental_artifact_ref(self.policy.backend, &target),
                 local_hash_json(&(target.prefix, target.read_mode, target.policy_version)),
-                Some(inventory.object_count),
+                Some(encoded.row_count),
             );
-            validate_data_plane_payload(&payload, effective_limits(self.limits, request.limits))
+            validate_data_plane_payload(&payload, limits)
                 .map_err(|error| local_endpoint_failed("s3 incremental read", error.message))?;
             let next_bookmark_hash = s3_incremental_next_bookmark_hash(
                 &target,
@@ -105,6 +106,7 @@ macro_rules! s3_incremental_methods {
             );
             receipt.endpoint_ref = Some(s3_incremental_receipt_endpoint_ref(
                 S3IncrementalReceiptFacts {
+                    backend: self.policy.backend,
                     target: &target,
                     inventory: &inventory,
                     payload_bytes: payload.byte_count,

@@ -49,14 +49,14 @@ fn validate_state_trace_dependencies(
         validate_state_trace_dependency_field(
             node,
             FIELD_INPUT_SOURCE,
-            node.input_source.as_deref(),
+            node.input_source.as_ref(),
             final_states,
             violations,
         );
         validate_state_trace_dependency_field(
             node,
             FIELD_JOIN_SOURCE,
-            node.join_source.as_deref(),
+            node.join_source.as_ref(),
             final_states,
             violations,
         );
@@ -68,11 +68,11 @@ fn validate_state_trace_dependencies(
 fn validate_state_trace_dependency_field(
     node: &NodeGraphFact,
     field: &str,
-    source: Option<&str>,
+    source: Option<&SourceGraphFact>,
     final_states: &std::collections::BTreeMap<String, String>,
     violations: &mut Vec<PipelineGraphViolation>,
 ) {
-    let Some(reference) = source.and_then(normalized_node_reference) else {
+    let Some(reference) = source.and_then(SourceGraphFact::node_reference) else {
         return;
     };
     let Some(reference_state) = final_states.get(reference) else {

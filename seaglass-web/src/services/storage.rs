@@ -22,7 +22,7 @@ pub mod storage {
 
     /// Get a value from localStorage (WASM implementation)
     ///
-    /// Tiger Style: This function returns Option for ergonomic "get or nothing" semantics,
+    /// This function returns Option for ergonomic "get or nothing" semantics,
     /// but logs errors to console instead of silently discarding them.
     pub fn get<T: DeserializeOwned>(key: &str) -> Option<T> {
         let storage = crate::services::browser_platform::BrowserLocalStorage;

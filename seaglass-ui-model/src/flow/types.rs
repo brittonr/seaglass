@@ -2,6 +2,8 @@
 //!
 //! Functional core: pure data types and conversion functions.
 
+use seaglass_kernel::editor::PortRole;
+
 /// A convenient 2D point in UI/world coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UiPoint {
@@ -66,6 +68,12 @@ impl PortKind {
     }
 }
 
+impl From<PortRole> for PortKind {
+    fn from(role: PortRole) -> Self {
+        Self::from_is_output(role.is_output())
+    }
+}
+
 /// Stable reference to a visible node port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct PortRef {
@@ -98,50 +106,16 @@ impl PortRef {
 /// Active stable port connection state.
 pub type PendingPort = Option<PortRef>;
 
-/// Semantic role of a flow node port.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum FlowPortRole {
-    /// Primary data input for a node.
-    PrimaryInput,
-    /// Join/secondary data input for a node.
-    JoinInput,
-    /// Matched/primary data output from a node.
-    MatchedOutput,
-    /// Unmatched ConditionalSplit output from a node.
-    UnmatchedOutput,
-}
-
-impl FlowPortRole {
-    /// Whether this role is an output endpoint in the rendered graph.
-    pub const fn is_output(self) -> bool {
-        matches!(self, Self::MatchedOutput | Self::UnmatchedOutput)
-    }
-
-    /// Whether this role is an input endpoint in the rendered graph.
-    pub const fn is_input(self) -> bool {
-        !self.is_output()
-    }
-
-    /// Compatibility direction for older ordinal port hit-testing.
-    pub const fn port_kind(self) -> PortKind {
-        if self.is_output() {
-            PortKind::Output
-        } else {
-            PortKind::Input
-        }
-    }
-}
-
 /// Typed endpoint fact carried from rendered ports into command-relevant flow logic.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct FlowEndpoint {
     node_id: String,
-    role: FlowPortRole,
+    role: PortRole,
 }
 
 impl FlowEndpoint {
     /// Create a typed endpoint fact.
-    pub fn new(node_id: impl Into<String>, role: FlowPortRole) -> Self {
+    pub fn new(node_id: impl Into<String>, role: PortRole) -> Self {
         Self {
             node_id: node_id.into(),
             role,
@@ -154,7 +128,7 @@ impl FlowEndpoint {
     }
 
     /// Semantic port role.
-    pub const fn role(&self) -> FlowPortRole {
+    pub const fn role(&self) -> PortRole {
         self.role
     }
 }
@@ -165,13 +139,13 @@ pub enum FlowConnectionIntent {
     /// Source output should become the target primary input.
     PrimaryInput {
         source_node_id: String,
-        source_role: FlowPortRole,
+        source_role: PortRole,
         target_node_id: String,
     },
     /// Source output should become the target join input.
     JoinInput {
         source_node_id: String,
-        source_role: FlowPortRole,
+        source_role: PortRole,
         target_node_id: String,
     },
 }
@@ -200,8 +174,8 @@ pub enum FlowConnectionIntentError {
         "flow endpoint roles are not connectable: source={source_role:?}, target={target_role:?}"
     )]
     UnsupportedEndpointRoles {
-        source_role: FlowPortRole,
-        target_role: FlowPortRole,
+        source_role: PortRole,
+        target_role: PortRole,
     },
     /// A compatibility value used an old or malformed string convention.
     #[error("malformed compatibility endpoint value: {value}")]
@@ -242,17 +216,17 @@ pub fn flow_connection_intent(
     }
 
     match target.role() {
-        FlowPortRole::PrimaryInput => Ok(FlowConnectionIntent::PrimaryInput {
+        PortRole::PrimaryInput => Ok(FlowConnectionIntent::PrimaryInput {
             source_node_id: source.node_id().to_string(),
             source_role: source.role(),
             target_node_id: target.node_id().to_string(),
         }),
-        FlowPortRole::JoinInput => Ok(FlowConnectionIntent::JoinInput {
+        PortRole::JoinInput => Ok(FlowConnectionIntent::JoinInput {
             source_node_id: source.node_id().to_string(),
             source_role: source.role(),
             target_node_id: target.node_id().to_string(),
         }),
-        FlowPortRole::MatchedOutput | FlowPortRole::UnmatchedOutput => {
+        PortRole::MatchedOutput | PortRole::UnmatchedOutput => {
             Err(FlowConnectionIntentError::UnsupportedEndpointRoles {
                 source_role: source.role(),
                 target_role: target.role(),
@@ -268,12 +242,12 @@ pub fn flow_connection_intent(
         reason = "invalid compatibility roles preserve owned input text in diagnostics"
     )
 )]
-fn compatibility_role(value: &str) -> Result<FlowPortRole, FlowConnectionIntentError> {
+fn compatibility_role(value: &str) -> Result<PortRole, FlowConnectionIntentError> {
     match value {
-        "primary-input" => Ok(FlowPortRole::PrimaryInput),
-        "join-input" => Ok(FlowPortRole::JoinInput),
-        "matched-output" => Ok(FlowPortRole::MatchedOutput),
-        "unmatched-output" => Ok(FlowPortRole::UnmatchedOutput),
+        "primary-input" => Ok(PortRole::PrimaryInput),
+        "join-input" => Ok(PortRole::JoinInput),
+        "matched-output" => Ok(PortRole::MatchedOutput),
+        "unmatched-output" => Ok(PortRole::UnmatchedOutput),
         _ => Err(FlowConnectionIntentError::InvalidPortKind {
             value: value.to_string(),
         }),
@@ -307,7 +281,7 @@ pub fn command_payload_for_intent(intent: &FlowConnectionIntent) -> FlowConnecti
             source_role,
             target_node_id,
         } => {
-            if *source_role == FlowPortRole::UnmatchedOutput {
+            if *source_role == PortRole::UnmatchedOutput {
                 return FlowConnectionCommandPayload::UnmatchedPrimary {
                     from_id: source_node_id.clone(),
                     to_id: target_node_id.clone(),
@@ -324,7 +298,7 @@ pub fn command_payload_for_intent(intent: &FlowConnectionIntent) -> FlowConnecti
             source_role,
             target_node_id,
         } => {
-            if *source_role == FlowPortRole::UnmatchedOutput {
+            if *source_role == PortRole::UnmatchedOutput {
                 return FlowConnectionCommandPayload::UnmatchedJoin {
                     from_id: source_node_id.clone(),
                     to_id: target_node_id.clone(),
@@ -351,14 +325,28 @@ mod typed_endpoint_tests {
     const MATCHED_OUTPUT_KIND: &str = "matched-output";
     const INVALID_KIND: &str = "side-output";
 
-    fn endpoint(node_id: &str, role: FlowPortRole) -> FlowEndpoint {
+    fn endpoint(node_id: &str, role: PortRole) -> FlowEndpoint {
         FlowEndpoint::new(node_id, role)
     }
 
     #[test]
+    fn legacy_ui_role_json_decodes_with_kernel_role_and_correct_direction() {
+        for (json, expected_kind) in [
+            ("\"PrimaryInput\"", PortKind::Input),
+            ("\"JoinInput\"", PortKind::Input),
+            ("\"MatchedOutput\"", PortKind::Output),
+            ("\"UnmatchedOutput\"", PortKind::Output),
+        ] {
+            let role: PortRole = serde_json::from_str(json).unwrap();
+            assert_eq!(PortKind::from(role), expected_kind);
+            assert_eq!(serde_json::to_string(&role).unwrap(), json);
+        }
+    }
+
+    #[test]
     fn matched_output_to_primary_input_creates_primary_intent() {
-        let source = endpoint(SOURCE_ID, FlowPortRole::MatchedOutput);
-        let target = endpoint(TARGET_ID, FlowPortRole::PrimaryInput);
+        let source = endpoint(SOURCE_ID, PortRole::MatchedOutput);
+        let target = endpoint(TARGET_ID, PortRole::PrimaryInput);
 
         let intent = flow_connection_intent(&source, &target);
 
@@ -366,7 +354,7 @@ mod typed_endpoint_tests {
             intent,
             Ok(FlowConnectionIntent::PrimaryInput {
                 source_node_id: SOURCE_ID.to_string(),
-                source_role: FlowPortRole::MatchedOutput,
+                source_role: PortRole::MatchedOutput,
                 target_node_id: TARGET_ID.to_string(),
             })
         );
@@ -374,8 +362,8 @@ mod typed_endpoint_tests {
 
     #[test]
     fn unmatched_output_to_primary_input_creates_unmatched_primary_payload() {
-        let source = endpoint(SOURCE_ID, FlowPortRole::UnmatchedOutput);
-        let target = endpoint(TARGET_ID, FlowPortRole::PrimaryInput);
+        let source = endpoint(SOURCE_ID, PortRole::UnmatchedOutput);
+        let target = endpoint(TARGET_ID, PortRole::PrimaryInput);
 
         let intent = flow_connection_intent(&source, &target);
 
@@ -390,8 +378,8 @@ mod typed_endpoint_tests {
 
     #[test]
     fn matched_output_to_join_input_creates_standard_join_payload() {
-        let source = endpoint(SOURCE_ID, FlowPortRole::MatchedOutput);
-        let target = endpoint(TARGET_ID, FlowPortRole::JoinInput);
+        let source = endpoint(SOURCE_ID, PortRole::MatchedOutput);
+        let target = endpoint(TARGET_ID, PortRole::JoinInput);
 
         let intent = flow_connection_intent(&source, &target);
 
@@ -406,8 +394,8 @@ mod typed_endpoint_tests {
 
     #[test]
     fn unmatched_output_to_join_input_creates_unmatched_join_payload() {
-        let source = endpoint(SOURCE_ID, FlowPortRole::UnmatchedOutput);
-        let target = endpoint(TARGET_ID, FlowPortRole::JoinInput);
+        let source = endpoint(SOURCE_ID, PortRole::UnmatchedOutput);
+        let target = endpoint(TARGET_ID, PortRole::JoinInput);
 
         let intent = flow_connection_intent(&source, &target);
 
@@ -422,24 +410,24 @@ mod typed_endpoint_tests {
 
     #[test]
     fn output_to_output_rejects_same_direction_intent() {
-        let source = endpoint(SOURCE_ID, FlowPortRole::MatchedOutput);
-        let target = endpoint(TARGET_ID, FlowPortRole::UnmatchedOutput);
+        let source = endpoint(SOURCE_ID, PortRole::MatchedOutput);
+        let target = endpoint(TARGET_ID, PortRole::UnmatchedOutput);
 
         let intent = flow_connection_intent(&source, &target);
 
         assert_eq!(
             intent,
             Err(FlowConnectionIntentError::UnsupportedEndpointRoles {
-                source_role: FlowPortRole::MatchedOutput,
-                target_role: FlowPortRole::UnmatchedOutput,
+                source_role: PortRole::MatchedOutput,
+                target_role: PortRole::UnmatchedOutput,
             })
         );
     }
 
     #[test]
     fn empty_endpoint_id_rejects_intent() {
-        let source = endpoint(EMPTY_ID, FlowPortRole::MatchedOutput);
-        let target = endpoint(TARGET_ID, FlowPortRole::PrimaryInput);
+        let source = endpoint(EMPTY_ID, PortRole::MatchedOutput);
+        let target = endpoint(TARGET_ID, PortRole::PrimaryInput);
 
         let intent = flow_connection_intent(&source, &target);
 
@@ -452,7 +440,7 @@ mod typed_endpoint_tests {
 
         assert_eq!(
             endpoint,
-            Ok(FlowEndpoint::new(SOURCE_ID, FlowPortRole::MatchedOutput))
+            Ok(FlowEndpoint::new(SOURCE_ID, PortRole::MatchedOutput))
         );
     }
 

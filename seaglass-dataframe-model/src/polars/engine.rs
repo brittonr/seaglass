@@ -119,7 +119,7 @@ pub fn ensure_supported_process_engine() -> PolarsResult<StreamingOverrideFacts>
     Ok(facts)
 }
 
-/// Extension trait used by every first-party production `LazyFrame` collection.
+/// Every production `LazyFrame` collection; Seaglass chunking is not Polars streaming, keep it off.
 pub trait InMemoryCollect {
     /// Collect with explicit `Engine::InMemory` after the override preflight.
     fn collect_in_memory(self) -> PolarsResult<DataFrame>;

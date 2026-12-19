@@ -18,7 +18,7 @@ macro_rules! s3_inventory_methods {
             let payload = local_payload(
                 DataPlaneFormat::ArrowIpc,
                 bytes,
-                &s3_inventory_artifact_ref(&target),
+                &s3_inventory_artifact_ref(self.policy.backend, &target),
                 local_hash_json(&schema),
                 Some(inventory.object_count),
             );
@@ -37,7 +37,7 @@ macro_rules! s3_inventory_methods {
                 None,
                 None,
             );
-            receipt.endpoint_ref = Some(s3_inventory_receipt_endpoint_ref(&target, &inventory));
+            receipt.endpoint_ref = Some(s3_inventory_receipt_endpoint_ref(self.policy.backend, &target, &inventory));
             receipt.credential_ref_hash = Some(hash_sensitive_ref_redacted(target.credential_ref));
             Ok(SourceResponse {
                 output_schema: schema,

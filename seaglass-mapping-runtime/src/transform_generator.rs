@@ -18,6 +18,7 @@ use thiserror::Error;
 
 const DEFAULT_TRANSFORMATION_INDEX: u32 = 0;
 const FACTORY_PARAM_DELIMITER: &str = ",";
+const MAPPING_RENAME_TRANSFORMATION: &str = "RenameColumn";
 
 /// Factory function type for creating transformations from parameters.
 /// Injected by callers to avoid coupling mapping to services.
@@ -53,10 +54,11 @@ pub struct TransformGenerator;
 impl From<MappingPlanError> for TransformGeneratorError {
     fn from(error: MappingPlanError) -> Self {
         match error {
-            MappingPlanError::TransformationNotFound(name) => Self::TransformationNotFound(name),
             MappingPlanError::MultipleSourcesNotSupported(name) => {
                 Self::MultipleSourcesNotSupported(name)
             }
+            MappingPlanError::InvalidConcatenate(message) => Self::InvalidParameter(message),
+            MappingPlanError::InvalidRename(message) => Self::InvalidParameter(message),
             MappingPlanError::InvalidOutputMode(mode) => Self::InvalidOutputMode(mode),
         }
     }
@@ -76,7 +78,9 @@ impl TransformGenerator {
         mapping: &FieldMapping,
         catalog: &C,
     ) -> Result<Transformation, TransformGeneratorError> {
-        let _registered = lookup_transformation(catalog, &mapping.transformation_type)?;
+        if mapping.transformation_type != MAPPING_RENAME_TRANSFORMATION {
+            let _registered = lookup_transformation(catalog, &mapping.transformation_type)?;
+        }
         Self::transformation_from_mapping(mapping)
     }
 
@@ -92,7 +96,7 @@ impl TransformGenerator {
     pub fn generate_transformation_from_intent(
         intent: &MappingTransformIntent,
     ) -> Result<Transformation, TransformGeneratorError> {
-        pipeline_transformation_from_intent(intent).map_err(Into::into)
+        pipeline_transformation_from_intent(intent)
     }
 
     /// Lower a backend-neutral mapping intent through an explicit catalog.
@@ -117,9 +121,8 @@ impl TransformGenerator {
         mapping: &FieldMapping,
         catalog: &C,
     ) -> Result<Expr, TransformGeneratorError> {
-        let registry_transform = lookup_transformation(catalog, &mapping.transformation_type)?;
         let intent = MappingTransformPlanner::intent_from_mapping(mapping)?;
-        polars_expr_from_intent(&intent, &registry_transform)
+        Self::generate_polars_expr_from_intent_with_catalog(&intent, catalog)
     }
 
     /// Generate a Polars expression from a backend-neutral mapping intent.
@@ -137,6 +140,9 @@ impl TransformGenerator {
         intent: &MappingTransformIntent,
         catalog: &C,
     ) -> Result<Expr, TransformGeneratorError> {
+        if intent.transformation_type == MAPPING_RENAME_TRANSFORMATION {
+            return Ok(col(&intent.source_column).alias(&intent.target_field));
+        }
         let registry_transform = lookup_transformation(catalog, &intent.transformation_type)?;
         polars_expr_from_intent(intent, &registry_transform)
     }
@@ -151,7 +157,11 @@ impl TransformGenerator {
         // Get column
         let column = match &mapping.source_field {
             FieldReference::Single(field) => field.clone(),
-            FieldReference::Multiple(_) => String::new(), // Handle specially in factory
+            FieldReference::Multiple(_) => {
+                return Err(TransformGeneratorError::MultipleSourcesNotSupported(
+                    mapping.transformation_type.clone(),
+                ));
+            }
         };
 
         // Prepare parameters for factory
@@ -181,10 +191,15 @@ impl TransformGenerator {
 
 fn pipeline_transformation_from_intent(
     intent: &MappingTransformIntent,
-) -> Result<Transformation, MappingPlanError> {
+) -> Result<Transformation, TransformGeneratorError> {
+    if intent.multi_source_columns.is_some() {
+        return Err(TransformGeneratorError::MultipleSourcesNotSupported(
+            intent.transformation_type.clone(),
+        ));
+    }
     Ok(Transformation {
         type_name: intent.transformation_type.parse().map_err(|_| {
-            MappingPlanError::TransformationNotFound(intent.transformation_type.clone())
+            TransformGeneratorError::TransformationNotFound(intent.transformation_type.clone())
         })?,
         column: intent.source_column.clone(),
         description: format!(
@@ -212,6 +227,11 @@ fn polars_expr_from_intent(
     intent: &MappingTransformIntent,
     registry_transform: &ArcTransformation,
 ) -> Result<Expr, TransformGeneratorError> {
+    if let Some(columns) = &intent.multi_source_columns {
+        let separator = intent.params.get("separator").map_or("", String::as_str);
+        let sources = columns.iter().map(|field| col(field.as_str())).collect::<Vec<_>>();
+        return Ok(concat_str(sources, separator, true).alias(&intent.target_field));
+    }
     let transformation = TransformGenerator::generate_transformation_from_intent(intent)?;
     let args = TransformationArgs {
         column: transformation.column.clone(),

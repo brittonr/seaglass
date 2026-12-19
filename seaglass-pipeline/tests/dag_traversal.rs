@@ -24,7 +24,7 @@ fn some_or_return<T>(value: Option<T>, context: &str) -> Option<T> {
 }
 
 fn node(node_id: &str) -> Node {
-    Node::new(node_id, node_id)
+    Node::new((node_id).try_into().expect("valid fixture ID"), node_id)
 }
 
 struct NodeLink<'a> {
@@ -33,14 +33,14 @@ struct NodeLink<'a> {
 }
 
 fn node_with_source(link: NodeLink<'_>) -> Node {
-    let mut node = Node::new(link.node_id, link.node_id);
-    node.input_source = InputSource::Node(link.source_id.to_string());
+    let mut node = Node::new((link.node_id).try_into().expect("valid fixture ID"), link.node_id);
+    node.input_source = InputSource::Node((link.source_id.to_string()).try_into().expect("valid fixture ID"));
     node
 }
 
 fn node_unmatched(link: NodeLink<'_>) -> Node {
-    let mut node = Node::new(link.node_id, link.node_id);
-    node.input_source = InputSource::NodeUnmatched(link.source_id.to_string());
+    let mut node = Node::new((link.node_id).try_into().expect("valid fixture ID"), link.node_id);
+    node.input_source = InputSource::NodeUnmatched((link.source_id.to_string()).try_into().expect("valid fixture ID"));
     node
 }
 

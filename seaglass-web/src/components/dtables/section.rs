@@ -2,16 +2,16 @@
 
 use dioxus::prelude::*;
 use dioxus_radio::prelude::*;
-use seaglass_viewmodel::display::domain_types::{Pipeline, SharedDataFrame, ValidationReport};
+use seaglass_viewmodel::display::domain_types::{FrameHandle, Pipeline, ValidationReport};
 
 use crate::commands::CommandHistory;
 use crate::components::virtual_table::VirtualDataTable;
 use crate::models::DataChannel;
 
+use super::TableSelectionSignals;
 use super::empty_states::NoDataAvailable;
 use super::profile_row::ProfileStatsRow;
 use super::table::DataTable;
-use super::TableSelectionSignals;
 
 const VIRTUAL_TABLE_THRESHOLD: usize = 50;
 
@@ -19,8 +19,8 @@ const VIRTUAL_TABLE_THRESHOLD: usize = 50;
 #[component]
 pub fn NodeDataView(
     node_id: String,
-    output_df: Option<SharedDataFrame>,
-    input_df: Option<SharedDataFrame>,
+    output_df: Option<FrameHandle>,
+    input_df: Option<FrameHandle>,
     vr: Option<ValidationReport>,
     selection: TableSelectionSignals,
     global_radio: Radio<Pipeline, DataChannel>,
@@ -46,19 +46,19 @@ pub fn NodeDataView(
 /// Component to display a valid DataFrame
 #[component]
 pub fn DisplayDataFrame(
-    df: SharedDataFrame,
+    df: FrameHandle,
     node_id: String,
     vr: Option<ValidationReport>,
     selection: TableSelectionSignals,
     global_radio: Radio<Pipeline, DataChannel>,
     command_history_radio: Radio<CommandHistory, DataChannel>,
 ) -> Element {
-    if df.height() == 0 || df.width() == 0 {
+    if df.shared().height() == 0 || df.shared().width() == 0 {
         return rsx! { NoDataAvailable {} };
     }
 
-    let height = df.height();
-    let width = df.width();
+    let height = df.shared().height();
+    let width = df.shared().width();
 
     // Generate subtitle directly without memoization to ensure it updates
     let row_text = match height {
@@ -94,7 +94,7 @@ pub fn DataFrameSection(
     subtitle: String,
     row_text: String,
     col_text: String,
-    df: SharedDataFrame,
+    df: FrameHandle,
     node_id: String,
     vr: Option<ValidationReport>,
     selection: TableSelectionSignals,
@@ -106,7 +106,7 @@ pub fn DataFrameSection(
     let profile_data = use_memo(move || {
         if *show_profile.read() {
             match seaglass_dataframe_display_adapter::column_profiles_from_dataframe(
-                &df_for_profile,
+                df_for_profile.shared(),
             ) {
                 Ok(profiles) => profiles,
                 Err(error) => {
@@ -136,7 +136,7 @@ pub fn DataFrameSection(
 
             // Use virtual scrolling for datasets with more rows than fit in a typical viewport
             // Virtual scrolling provides better performance and memory efficiency
-            if df.height() > VIRTUAL_TABLE_THRESHOLD {
+            if df.shared().height() > VIRTUAL_TABLE_THRESHOLD {
                 VirtualDataTable {
                     df,
                     id: node_id,

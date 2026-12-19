@@ -204,6 +204,7 @@ pub fn opt_in_env(id: &str) -> &'static str {
             "SEAGLASS_POSTGRES_LIVE_SMOKE=1 or SEAGLASS_POSTGRES_RUST_ADAPTER_LIVE_SMOKE=1"
         }
         HTTP_WEBHOOK_CONNECTOR_ID => "SEAGLASS_HTTP_WEBHOOK_LIVE_SMOKE=1",
+        MYSQL_CONNECTOR_ID => "SEAGLASS_MYSQL_RUST_ADAPTER_LIVE_SMOKE=1",
         _ => "none",
     }
 }

@@ -31,11 +31,13 @@ where
         PluginManifest {
             abi_version: PLUGIN_ABI_VERSION.to_string(),
             provider: ProviderMetadata {
-                name: S3_OBJECT_STORE_PROVIDER_NAME.to_string(),
+                name: self.policy.backend.provider_name().to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
-                display_name: "Seaglass S3-compatible object store".to_string(),
-                description: "Experimental S3-compatible object-store source/sink provider"
-                    .to_string(),
+                display_name: self.policy.backend.display_name().to_string(),
+                description: format!(
+                    "Experimental {} object-store source/sink provider",
+                    self.policy.backend.display_name()
+                ),
                 adapter: ProviderAdapterKind::TrustedNative,
                 capabilities: vec![
                     ProviderCapability::SourceRead,
@@ -59,6 +61,7 @@ where
                 EndpointMode::Sink,
                 ProviderCapability::SinkWrite,
             )],
+            transform_endpoints: Vec::new(),
         }
     }
 
@@ -74,7 +77,7 @@ where
             &request.allowed_capabilities,
             &self.allowed_capabilities,
         )?;
-        if request.provider != S3_OBJECT_STORE_PROVIDER_NAME {
+        if request.provider != self.policy.backend.provider_name() {
             return Err(local_endpoint_failed(
                 "s3 source",
                 "unknown S3 source provider",
@@ -102,7 +105,7 @@ where
         let payload = local_payload(
             format,
             object.bytes,
-            &s3_artifact_ref(&target),
+            &s3_artifact_ref(self.policy.backend, &target),
             local_hash_json(&(
                 target.bucket,
                 target.key,
@@ -127,6 +130,7 @@ where
             None,
         );
         receipt.endpoint_ref = Some(s3_receipt_endpoint_ref(S3ReceiptFacts {
+            backend: self.policy.backend,
             target: &target,
             etag: object.etag.as_deref(),
             version: object.version.as_deref(),

@@ -1,6 +1,7 @@
 //! Export menu shell for validation display downloads.
 
 use dioxus::prelude::*;
+use seaglass_platform_core::download::payload::Exported;
 
 const RULE_FORMAT_COUNT: usize = 2;
 
@@ -52,7 +53,10 @@ fn Dropdown(
                         let context_label = operation_context.clone();
                         move |_| {
                             match download_result(format, &result_snapshot, pipeline_label.clone(), context_label.clone()) {
-                                Ok(filename) => tracing::info!("Export successful: {filename}"),
+                                Ok(result) => tracing::info!(
+                                    "Export successful: {} (CSV formula policy: {:?})",
+                                    result.content, result.csv_formula_policy
+                                ),
                                 Err(error) => tracing::error!("{error}"),
                             }
                             show_menu.set(false);
@@ -108,7 +112,7 @@ fn download_result(
     result: &super::model::ResultData,
     pipeline_name: Option<String>,
     operation_context: Option<String>,
-) -> Result<String, String> {
+) -> Result<Exported<String>, String> {
     let (content, filename) =
         seaglass_validation_viewmodel::validation_export_logic::build_validation_export(
             result,
@@ -120,11 +124,14 @@ fn download_result(
     crate::services::download_facade::download_text(
         crate::services::download_facade::DownloadRequest {
             filename: &filename,
-            content: &content,
+            content: &content.content,
         },
     )
     .map_err(|error| format!("Export failed: {error}"))?;
-    Ok(filename)
+    Ok(Exported {
+        content: filename,
+        csv_formula_policy: content.csv_formula_policy,
+    })
 }
 
 fn download_rules(

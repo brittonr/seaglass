@@ -167,27 +167,57 @@
     }
 
     #[test]
-    fn pure_graph_validation_rejects_indices_that_disagree_with_array_order() {
+    fn pure_graph_validation_accepts_unsorted_transform_indices_but_rejects_unsorted_validations() {
         let value = serde_json::json!({
             "pipeline": [{
                 "id": NODE_A,
                 "transformations": [
                     {"type": "Trim", "index": 2},
-                    {"type": "Uppercase", "index": 1}
+                    {"type": "UpperCase", "index": 1},
+                    {"type": "LowerCase", "index": 1}
                 ],
                 "validations": [
                     {"name": "first", "error_message": "first", "index": 3},
-                    {"name": "second", "error_message": "second", "index": 2}
+                    {"name": "second", "error_message": "second", "index": 2},
+                    {"name": "third", "error_message": "third", "index": 2}
                 ]
             }]
         });
-        let kinds = validation_kinds(&value);
-
-        assert!(kinds.contains(&PipelineGraphViolationKind::OutOfOrderIndex));
+        let validation = validate_pipeline_graph_value(&value);
+        assert_eq!(
+            validation.violations
+                .iter()
+                .filter(|violation| violation.kind == PipelineGraphViolationKind::OutOfOrderIndex)
+                .map(|violation| violation.field.as_str())
+                .collect::<Vec<_>>(),
+            ["validations"]
+        );
+        assert_eq!(
+            validation.violations
+                .iter()
+                .filter(|violation| violation.kind == PipelineGraphViolationKind::DuplicateIndex)
+                .map(|violation| violation.field.as_str())
+                .collect::<Vec<_>>(),
+            ["validations"]
+        );
+        // The message names the repeated position and the stdlib helper that fixes it, so
+        // two default-indexed V.* helpers do not leave the author guessing.
+        assert_eq!(
+            validation
+                .violations
+                .iter()
+                .filter(|violation| violation.kind == PipelineGraphViolationKind::DuplicateIndex)
+                .map(|violation| violation.message.as_str())
+                .collect::<Vec<_>>(),
+            [format!(
+                "validations[2].index 2 is duplicated on node '{NODE_A}'; give each rule a distinct index or wrap the list in V.with_indices"
+            )
+            .as_str()]
+        );
     }
 
     #[test]
-    fn pure_graph_validation_rejects_duplicate_fractional_and_negative_indices() {
+    fn pure_graph_validation_rejects_fractional_negative_and_wrong_typed_indices() {
         let value = serde_json::json!({
             "pipeline": [{
                 "id": NODE_A,
@@ -206,7 +236,7 @@
 
         assert!(kinds.contains(&PipelineGraphViolationKind::NegativeIndex));
         assert!(kinds.contains(&PipelineGraphViolationKind::FractionalIndex));
-        assert!(kinds.contains(&PipelineGraphViolationKind::DuplicateIndex));
+        assert!(!kinds.contains(&PipelineGraphViolationKind::DuplicateIndex));
         assert!(kinds.contains(&PipelineGraphViolationKind::WrongIndexType));
     }
 

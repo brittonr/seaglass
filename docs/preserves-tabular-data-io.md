@@ -17,6 +17,20 @@ The stable unsupported diagnostic states that Preserves is typed interchange onl
 
 Detection does not imply execution support. Preserves values may contain records, dictionaries, sets, nested values, annotations, or embedded values; none of those shapes supplies table semantics by itself.
 
+JSON-projected interchange DTOs decode only bounded JSON-compatible Preserves
+values: finite numbers, strings, booleans, null, sequences, and dictionaries
+with unique string keys. Unknown records, symbols, duplicate keys, nonfinite
+numbers, and integers outside 64-bit range fail closed. Tagged numeric records
+from `serde_json/arbitrary_precision` are validated on decode; new encodings
+normalize numbers to Preserves numeric atoms regardless of Cargo feature
+unification. Envelope schema version and kind are checked before projection.
+
+PipelineSpec Preserves interchange uses `seaglass.pipeline-spec.v2`: its payload
+is a named-field dictionary, so optional I/O settings retain their meaning.
+Version 1 serialized positional records with omitted optional fields and cannot
+be decoded unambiguously; v1 inputs are rejected rather than guessed. Export a
+pipeline through JSON or `.sg`, then serialize it to Preserves v2.
+
 ## Promotion requirements
 
 A future schema-bound Preserves tabular source or sink pilot must be a separate reviewed change. It must provide all of the following before either extension enters an executable support matrix:

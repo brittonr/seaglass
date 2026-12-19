@@ -5,16 +5,21 @@
 
 mod adapter;
 mod facts;
+mod flat;
 mod json_limits;
+mod mapped;
+mod unique;
 
 pub use adapter::{
-    detect_json_format, materialize_json_facts_to_dataframe, read_json_to_dataframe,
+    detect_json_format, ensure_flat_json_dataframe, materialize_json_facts_to_dataframe, read_json_to_dataframe,
 };
 pub use facts::{JsonFormatFacts, JsonTabularLayout, detect_json_format_facts};
+pub use flat::admit_flat_json_rows;
 pub use json_limits::{
     DEFAULT_MAX_JSON_NESTING_DEPTH, DEFAULT_MAX_JSON_SOURCE_BYTES,
     DEFAULT_MAX_JSON_STRUCTURAL_TOKENS, JsonReadLimits, JsonStructureFacts, admit_json_read,
 };
+pub use mapped::{read_mapped_json_to_dataframe, validate_mapped_json_selectors};
 
 #[cfg(test)]
 mod tests {
@@ -94,6 +99,11 @@ mod tests {
 
         assert_eq!(dataframe.height(), EXPECTED_JSON_ROWS);
         assert_eq!(dataframe.width(), EXPECTED_JSON_COLUMNS);
+    }
+
+    #[test]
+    fn nested_json_requires_explicit_column_paths() {
+        assert!(read_json_to_dataframe(br#"[{"profile":{"name":"Ada"}}]"#).is_err());
     }
 
     #[test]

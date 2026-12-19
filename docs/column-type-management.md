@@ -89,4 +89,4 @@ The `Date` preview reports the invalid row and disables the conversion. Correct 
 
 ## Verification coverage
 
-Column type behavior is covered by focused unit, web, parity, and live browser checks. The implementation plan and command list live in [COLUMN_TYPE_MANAGEMENT_PLAN.md](COLUMN_TYPE_MANAGEMENT_PLAN.md).
+Column type behavior is covered by focused unit, web, parity, and live browser checks.

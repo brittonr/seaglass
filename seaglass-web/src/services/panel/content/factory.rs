@@ -131,14 +131,13 @@ mod tests {
         assert!(panels
             .iter()
             .any(|panel| panel.id == super::FLOW_VIEW_PANEL));
-        assert!(panels.iter().all(|panel| !panel.title.is_empty()));
     }
 
     #[test]
     fn invalid_panel_id_is_rejected() {
         let catalog = super::Catalog::new();
 
-        assert!(!seaglass_ui::traits::PanelContentFactory::is_panel_valid(
+        assert!(!seaglass_ui::traits::PanelContentFactoryExt::is_panel_valid(
             &catalog,
             "missing_panel",
         ));

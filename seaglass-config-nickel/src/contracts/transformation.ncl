@@ -16,7 +16,7 @@ let Common = import "common.ncl" in
     params | { .. } | optional,
     where_clause | String | optional,
     validate | { .. } | optional,
-    output_mode | Common.OutputModeCompatibility | optional,
+    output_mode | Common.OutputModeStrict | optional,
     index | Number,
   },
 

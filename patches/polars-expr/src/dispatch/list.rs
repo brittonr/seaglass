@@ -4,6 +4,7 @@ use polars_core::error::{PolarsResult, polars_bail, polars_ensure};
 use polars_core::prelude::{
     ChunkExpandAtIndex, Column, DataType, IDX_DTYPE, IntoColumn, ListChunked, SortOptions,
 };
+use polars_core::scalar::Scalar;
 use polars_core::utils::CustomIterTools;
 use polars_ops::prelude::{ListNameSpaceImpl, slice_broadcast_list};
 use polars_plan::dsl::{ColumnsUdf, ReshapeDimension, SpecialEq};
@@ -138,7 +139,19 @@ pub(super) fn slice(args: &mut [Column]) -> PolarsResult<Column> {
     let list_ca = s.list()?;
     let offset_s = &args[1];
     let length_s = &args[2];
+    // Empty arguments broadcast with scalars to zero rows; retain other shape checks.
+    if args.iter().any(|column| column.is_empty())
+        && args.iter().all(|column| column.len() <= 1)
+    {
+        return Ok(Column::new_empty(s.name().clone(), s.dtype()));
+    }
 
+    let finish = |mut out: ListChunked| {
+        out.rename(s.name().clone());
+        let out = out.into_column();
+        // All-NULL iterators can infer List(Null); slicing must preserve the source dtype.
+        if out.dtype() != s.dtype() { out.cast(s.dtype()) } else { Ok(out) }
+    };
     let target_len = offset_s.len().max(length_s.len());
     if list_ca.len() == 1 && target_len > 1 {
         let single_list = list_ca.get_as_series(0);
@@ -154,26 +167,34 @@ pub(super) fn slice(args: &mut [Column]) -> PolarsResult<Column> {
             s.name().clone(),
             list_ca.inner_dtype(),
         );
-        return Ok(out.into_column());
+        return finish(out);
     }
 
-    let mut out: ListChunked = match (offset_s.len(), length_s.len()) {
+    let null_result = || {
+        Column::new_scalar(s.name().clone(), Scalar::null(s.dtype().clone()), list_ca.len())
+    };
+    let out: ListChunked = match (offset_s.len(), length_s.len()) {
         (1, 1) => {
-            let offset = offset_s.get(0).unwrap().try_extract::<i64>()?;
-            let slice_len = length_s
-                .get(0)
-                .unwrap()
-                .extract::<usize>()
-                .unwrap_or(usize::MAX);
+            let offset = offset_s.get(0)?;
+            let offset = if offset.is_null() { None } else { Some(offset.try_extract::<i64>()?) };
+            let length = length_s.get(0)?;
+            let Some(offset) = offset.filter(|_| !length.is_null()) else {
+                return Ok(null_result());
+            };
+            let slice_len = length.extract::<usize>().unwrap_or(usize::MAX);
             return Ok(list_ca.lst_slice(offset, slice_len).into_column());
         },
         (1, length_slice_len) => {
             check_slice_arg_shape(length_slice_len, list_ca.len(), "length")?;
-            let offset = offset_s.get(0).unwrap().try_extract::<i64>()?;
+            let offset = offset_s.get(0)?;
             // cast to i64 as it is more likely that it is that dtype
             // instead of usize/u64 (we never need that max length)
             let length_ca = length_s.cast(&DataType::Int64)?;
             let length_ca = length_ca.i64().unwrap();
+            if offset.is_null() {
+                return Ok(null_result());
+            }
+            let offset = offset.try_extract::<i64>()?;
 
             list_ca
                 .amortized_iter()
@@ -186,13 +207,13 @@ pub(super) fn slice(args: &mut [Column]) -> PolarsResult<Column> {
         },
         (offset_len, 1) => {
             check_slice_arg_shape(offset_len, list_ca.len(), "offset")?;
-            let length_slice = length_s
-                .get(0)
-                .unwrap()
-                .extract::<usize>()
-                .unwrap_or(usize::MAX);
+            let length = length_s.get(0)?;
             let offset_ca = offset_s.cast(&DataType::Int64)?;
             let offset_ca = offset_ca.i64().unwrap();
+            if length.is_null() {
+                return Ok(null_result());
+            }
+            let length_slice = length.extract::<usize>().unwrap_or(usize::MAX);
             list_ca
                 .amortized_iter()
                 .zip(offset_ca.iter())
@@ -227,8 +248,7 @@ pub(super) fn slice(args: &mut [Column]) -> PolarsResult<Column> {
                 .collect_trusted()
         },
     };
-    out.rename(s.name().clone());
-    Ok(out.into_column())
+    finish(out)
 }
 
 pub(super) fn concat(s: &mut [Column]) -> PolarsResult<Column> {
@@ -262,6 +282,54 @@ pub(super) fn get(s: &mut [Column], null_on_oob: bool) -> PolarsResult<Column> {
     let index = s[1].cast(&DataType::Int64)?;
     let index = index.i64().unwrap();
 
+    // A scalar NULL list broadcasts to the index length, including zero rows.
+    if ca.len() == 1 && ca.null_count() == 1 {
+        return Ok(Column::full_null(
+            ca.name().clone(),
+            index.len(),
+            ca.inner_dtype(),
+        ));
+    }
+
+    if index.len() == ca.len() && index.len() != 1 {
+        let ca = ca.rechunk();
+        let arr = ca.downcast_as_array();
+        let offsets = arr.offsets().as_slice();
+        let take_by = index
+            .iter()
+            .enumerate()
+            .map(|(row, index)| {
+                if arr.validity().is_some_and(|validity| !validity.get_bit(row)) {
+                    return Ok(None);
+                }
+                let Some(index) = index else {
+                    return Ok(None);
+                };
+                let start = offsets[row];
+                let end = offsets[row + 1];
+                let len = end - start;
+                // Bounds precede arithmetic: start + an out-of-range index can overflow.
+                let offset = if index >= 0 {
+                    (index < len).then(|| start + index)
+                } else {
+                    (index >= -len).then(|| end + index)
+                };
+                if offset.is_none() && !null_on_oob {
+                    polars_bail!(ComputeError: "get index is out of bounds");
+                }
+                Ok(offset.map(|offset| offset as polars_core::prelude::IdxSize))
+            })
+            .collect::<PolarsResult<polars_core::prelude::IdxCa>>()?;
+        let values = polars_core::prelude::Series::try_from((ca.name().clone(), arr.values().clone()))?;
+        // Bounds were checked above; the child array has ca's physical element dtype.
+        return unsafe {
+            values
+                .take_unchecked(&take_by)
+                .from_physical_unchecked(ca.inner_dtype())
+                .map(Column::from)
+        };
+    }
+
     polars_ops::prelude::lst_get(ca, index, null_on_oob)
 }
 
@@ -285,13 +353,53 @@ pub(super) fn gather(args: &[Column], null_on_oob: bool) -> PolarsResult<Column>
 
 #[cfg(feature = "list_gather")]
 pub(super) fn gather_every(args: &[Column]) -> PolarsResult<Column> {
-    let ca = &args[0];
-    let n = &args[1].strict_cast(&IDX_DTYPE)?;
-    let offset = &args[2].strict_cast(&IDX_DTYPE)?;
-
-    ca.list()?
-        .lst_gather_every(n.idx()?, offset.idx()?)
-        .map(Column::from)
+    let s = &args[0];
+    let n = args[1].strict_cast(&IDX_DTYPE)?;
+    let offset = args[2].strict_cast(&IDX_DTYPE)?;
+    let ca = s.list()?;
+    let len = if ca.is_empty() || n.is_empty() || offset.is_empty() {
+        0
+    } else {
+        ca.len().max(n.len()).max(offset.len())
+    };
+    polars_ensure!(
+        [ca.len(), n.len(), offset.len()].into_iter().all(|arg_len| arg_len == 1 || arg_len == len),
+        ShapeMismatch: "list.gather_every arguments must have length 1 or the broadcast length"
+    );
+    if len == 0 {
+        return Ok(Column::new_empty(s.name().clone(), s.dtype()));
+    }
+    if ca.null_count() == ca.len() || n.null_count() == n.len() || offset.null_count() == offset.len() {
+        return Ok(Column::new_scalar(
+            s.name().clone(),
+            Scalar::null(s.dtype().clone()),
+            len,
+        ));
+    }
+    let finish = |mut out: Column| {
+        out.rename(s.name().clone());
+        // Nullable iterators can infer List(Null); retain the source element dtype.
+        if out.dtype() != s.dtype() { out.cast(s.dtype()) } else { Ok(out) }
+    };
+    if ca.len() == 1 && len > 1 {
+        let Some(list) = ca.get_as_series(0) else {
+            return Ok(Column::new_scalar(s.name().clone(), Scalar::null(s.dtype().clone()), len));
+        };
+        let n = n.idx()?;
+        let offset = offset.idx()?;
+        let out = (0..len)
+            .map(|row| {
+                let stride = n.get(if n.len() == 1 { 0 } else { row });
+                let offset = offset.get(if offset.len() == 1 { 0 } else { row });
+                match (stride, offset) {
+                    (Some(stride), Some(offset)) => list.gather_every(stride as usize, offset as usize).map(Some),
+                    _ => Ok(None),
+                }
+            })
+            .collect::<PolarsResult<ListChunked>>()?;
+        return finish(out.into_column());
+    }
+    finish(ca.lst_gather_every(n.idx()?, offset.idx()?)?.into_column())
 }
 
 #[cfg(feature = "list_count")]

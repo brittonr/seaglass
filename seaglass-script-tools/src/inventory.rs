@@ -101,6 +101,28 @@ impl Errors {
 
 const INVENTORY_ERROR_CAPACITY: usize = 128;
 
+/// Categories a `non-runtime-exception` entry may declare:
+/// - `archived-note`: a dated record kept with its evidence; nothing runs it.
+/// - `language-template`: a plugin template in another language that users copy.
+/// - `test-tool`: test infrastructure that harnesses launch; not a repository gate.
+/// - `operator-tool`: a manual operator script that no hook, flake check, CI rail, or other
+///   script invokes; [`validate`] rejects one that a rail source names.
+pub const NON_RUNTIME_CATEGORIES: &[&str] = &[
+    "archived-note",
+    "language-template",
+    "test-tool",
+    OPERATOR_TOOL,
+];
+pub const OPERATOR_TOOL: &str = "operator-tool";
+/// Tracked paths (files, or directories ending in `/`) whose contents invoke repository rails.
+pub const RAIL_SOURCES: &[&str] = &[
+    ".pre-commit-config.yaml",
+    "flake.nix",
+    "nix/",
+    ".github/",
+    "scripts/",
+];
+
 pub fn validate(repo_root: &std::path::Path, inventory: &Catalog) -> Result<Report> {
     debug_assert!(!repo_root.as_os_str().is_empty());
     debug_assert!(inventory.scripts.len() <= inventory.scripts.capacity());
@@ -123,6 +145,14 @@ pub fn validate(repo_root: &std::path::Path, inventory: &Catalog) -> Result<Repo
         }
 
         rules::entry_shape(repo_root, entry, &mut errors);
+    }
+
+    if inventory
+        .scripts
+        .iter()
+        .any(|entry| entry.category.as_deref() == Some(OPERATOR_TOOL))
+    {
+        rules::operator_tools_uninvoked(repo_root, inventory, &mut errors);
     }
 
     for live_script in &live_scripts {
@@ -150,6 +180,10 @@ pub fn validate(repo_root: &std::path::Path, inventory: &Catalog) -> Result<Repo
             )),
             ScriptStatus::Removed if is_live => errors.push(format!(
                 "removed script still exists on disk: {}",
+                entry.path
+            )),
+            ScriptStatus::NonRuntimeException if !is_live => errors.push(format!(
+                "non-runtime exception is not a live tracked script: {}",
                 entry.path
             )),
             ScriptStatus::CompatibilityLauncher

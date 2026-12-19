@@ -223,6 +223,8 @@ fn observability_capability_risk_class(capability: ProviderCapability) -> String
         | ProviderCapability::ScalarUdf
         | ProviderCapability::BatchUdf => "no_authority".to_string(),
         ProviderCapability::MaterializedRun
+        | ProviderCapability::TransformExecute
+        | ProviderCapability::ChunkedStreaming
         | ProviderCapability::TrustedNativeExecutor
         | ProviderCapability::CacheRead
         | ProviderCapability::CacheWrite
@@ -232,6 +234,7 @@ fn observability_capability_risk_class(capability: ProviderCapability) -> String
         }
         ProviderCapability::FilesystemRead
         | ProviderCapability::FilesystemWrite
+        | ProviderCapability::ProcessSpawn
         | ProviderCapability::Network => "ambient_io_authority".to_string(),
         ProviderCapability::CredentialRef => "credential_authority".to_string(),
         ProviderCapability::Clock => "ambient_time_authority".to_string(),

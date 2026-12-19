@@ -15,6 +15,7 @@ use crate::executor::ExecutorError;
 use crate::schema::Transformation;
 use polars::prelude::*;
 use seaglass_data_io::formats::CsvDelimiter;
+use seaglass_platform_core::download::payload::{CsvFormulaPolicy, Exported};
 
 /// Functional core: convert a DataFrame to a JSON array string (in-memory, no file I/O).
 ///
@@ -44,7 +45,7 @@ impl ExportOperations {
         &self,
         df: &DataFrame,
         transformation: &Transformation,
-    ) -> Result<(), ExecutorError> {
+    ) -> Result<Exported<()>, ExecutorError> {
         let mut sink = crate::export_effects::DefaultExportSink;
         crate::executor::transformations::row_ops::export_dataframe_with_sink(
             df,
@@ -59,7 +60,7 @@ impl ExportOperations {
         df: &DataFrame,
         output_path: &RelativeOutputPath,
         delimiter: CsvDelimiter,
-    ) -> Result<(), ExecutorError> {
+    ) -> Result<Exported<()>, ExecutorError> {
         #[cfg(target_arch = "wasm32")]
         {
             let mut df_clone = df.clone();
@@ -69,12 +70,21 @@ impl ExportOperations {
                 })?;
             let filename = output_path.as_path().to_string_lossy();
 
-            trigger_browser_download(filename.as_ref(), &csv_content)?;
-            Ok(())
+            trigger_browser_download(filename.as_ref(), &csv_content.content)?;
+            Ok(Exported::csv((), CsvFormulaPolicy::Escape))
         }
 
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let mut df_for_write = seaglass_dataframe_model::csv_formula::apply_csv_formula_policy(
+                df,
+                seaglass_platform_core::download::payload::CsvFormulaPolicy::Escape,
+            )
+            .map_err(|error| {
+                ExecutorError::TransformationFailed(format!(
+                    "Failed to apply CSV formula policy: {error}"
+                ))
+            })?;
             let mut file = open_default_output_file(output_path, false).map_err(|e| {
                 ExecutorError::TransformationFailed(format!(
                     "Failed to create file '{}': {e}",
@@ -82,8 +92,7 @@ impl ExportOperations {
                 ))
             })?;
 
-            // NOTE: polars writers require mutable ownership - unavoidable clone needed here
-            let mut df_for_write = df.clone();
+            // Polars requires mutable ownership; the policy returns a separate frame.
             CsvWriter::new(&mut file)
                 .with_separator(delimiter.as_byte())
                 .include_header(true)
@@ -92,7 +101,7 @@ impl ExportOperations {
                     ExecutorError::TransformationFailed(format!("CSV write failed: {e}"))
                 })?;
 
-            Ok(())
+            Ok(Exported::csv((), CsvFormulaPolicy::Escape))
         }
     }
 
@@ -141,7 +150,7 @@ impl ExportOperations {
         &self,
         df: &DataFrame,
         output_path: &RelativeOutputPath,
-    ) -> Result<(), ExecutorError> {
+    ) -> Result<Exported<()>, ExecutorError> {
         #[cfg(target_arch = "wasm32")]
         {
             // Parquet not easily supported in browser, fallback to CSV
@@ -168,8 +177,57 @@ impl ExportOperations {
                     ExecutorError::TransformationFailed(format!("Parquet write failed: {e}"))
                 })?;
 
-            Ok(())
+            Ok(Exported::other(()))
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_csv_export_escapes_decoded_formula_before_writing_file() {
+        std::fs::create_dir_all("target/tmp").expect("test directory");
+        let directory = tempfile::Builder::new()
+            .tempdir_in("target/tmp")
+            .expect("temporary output directory");
+        let path = directory.path().join("result.csv");
+        let cwd = std::env::current_dir().expect("current directory");
+        let relative_path = path.strip_prefix(&cwd).unwrap_or(path.as_path());
+        let output = RelativeOutputPath::try_from(relative_path).expect("valid relative output");
+        let dataframe = df!(
+            "text" => ["\t=HYPERLINK(\"https://example.invalid\",\"click\")", "benign"],
+            "amount" => [-7_i32, 2_i32]
+        )
+        .expect("fixture");
+
+        let exported = ExportOperations::new()
+            .export_as_csv(&dataframe, &output, CsvDelimiter::Comma)
+            .expect("CSV export");
+        assert_eq!(exported.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
+        let decoded = CsvReader::new(std::fs::File::open(&path).expect("published CSV file"))
+            .finish()
+            .expect("CSV should decode");
+        let text = decoded
+            .column("text")
+            .expect("text")
+            .str()
+            .expect("strings");
+        assert_eq!(
+            text.get(0),
+            Some("'\t=HYPERLINK(\"https://example.invalid\",\"click\")")
+        );
+        assert_eq!(text.get(1), Some("benign"));
+        assert_eq!(
+            decoded
+                .column("amount")
+                .expect("amount")
+                .i64()
+                .expect("integers")
+                .get(0),
+            Some(-7)
+        );
     }
 }
 

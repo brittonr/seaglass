@@ -7,7 +7,7 @@ use crate::components::file_picker::FilePicker;
 use crate::hooks::use_pipeline_radios;
 use crate::services::node_data_service;
 use seaglass_types::pipeline::NodeExecutionState;
-use seaglass_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonSize, ButtonVariant};
 use seaglass_viewmodel::display::domain_types::HistoryActionType;
 
 use crate::commands::CommandHistory;
@@ -29,7 +29,7 @@ pub fn NodeComp(node_n: usize) -> Element {
     debug_assert!(pipeline_state.pipeline.len() <= pipeline_state.pipeline.capacity());
     debug_assert!(node_n <= node_n.saturating_add(1));
 
-    let node_id = pipeline_state.pipeline.get(node_n).map(|n| n.id.clone());
+    let node_id = pipeline_state.pipeline.get(node_n).map(|n| n.id.to_string());
     let is_selected = node_id
         .as_ref()
         .map(|id| pipeline_state.selected_node_id.as_ref() == Some(id))
@@ -63,7 +63,7 @@ pub fn NodeComp(node_n: usize) -> Element {
                 )
             })
     });
-    sync_source_display(node.map(|n| n.id.clone()), global_radio, selected_source);
+    sync_source_display(node.map(|n| n.id.to_string()), global_radio, selected_source);
     let on_source_select = make_source_handler(
         node_id.clone(),
         node_n,
@@ -109,7 +109,7 @@ pub fn NodeComp(node_n: usize) -> Element {
 
             NodeHeader {
                 node_n, node_name: node_name.clone(), has_validations,
-                node: node.cloned(), on_rename,
+                node: node.map(header_status_node), on_rename,
             }
 
             NodeContent {
@@ -127,6 +127,20 @@ pub fn NodeComp(node_n: usize) -> Element {
                 command_history_radio,
             }
         }
+    }
+}
+
+/// Node copy for header/status props without runtime frames.
+///
+/// Dioxus memoizes props with `PartialEq`; `Node` equality would otherwise
+/// compare every frame cell by cell. The header only reads validations,
+/// execution state and the validation report.
+fn header_status_node(node: &seaglass_types::pipeline::Node) -> seaglass_types::pipeline::Node {
+    seaglass_types::pipeline::Node {
+        input_df: None,
+        output_df: None,
+        split_unmatched_df: None,
+        ..node.clone()
     }
 }
 
@@ -206,9 +220,13 @@ fn NodeContent(
                         "data-testid": "join-source-selector",
                         value: "{join_source_display}",
                         onchange: on_join_source_select,
-                        option { value: "", "(none)" }
+                        option { value: "", selected: join_source_display.is_empty(), "(none)" }
                         for (source_index, source) in join_source_options.iter().enumerate() {
-                            SourceOptionView { source_index, source: source.clone() }
+                            SourceOptionView {
+                                source_index,
+                                source: source.clone(),
+                                selected: source.option.value == join_source_display,
+                            }
                         }
                     }
                 }
@@ -484,7 +502,11 @@ fn NodeSourceSelector(
                 value: "{selected_source}",
                 onchange: move |e| on_source_select.call(e),
                 for (source_index, source) in available_sources.iter().enumerate() {
-                    SourceOptionView { source_index, source: source.clone() }
+                    SourceOptionView {
+                        source_index,
+                        source: source.clone(),
+                        selected: source.option.value == selected_source,
+                    }
                 }
             }
         }
@@ -492,7 +514,7 @@ fn NodeSourceSelector(
 }
 
 #[component]
-fn SourceOptionView(source_index: usize, source: NodeConnectionCandidate) -> Element {
+fn SourceOptionView(source_index: usize, source: NodeConnectionCandidate, selected: bool) -> Element {
     let reason_code = source
         .rejection_reason
         .map(|reason| reason.code())
@@ -509,6 +531,7 @@ fn SourceOptionView(source_index: usize, source: NodeConnectionCandidate) -> Ele
             key: "{source_index}-{source.option.value}",
             value: "{source.option.value}",
             disabled: !source.available,
+            selected,
             title: "{reason_text}",
             "data-rejection-reason": "{reason_code}",
             "aria-label": "{label}",

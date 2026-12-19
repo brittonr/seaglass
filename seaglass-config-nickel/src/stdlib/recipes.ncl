@@ -6,8 +6,9 @@
 # Import this in your pipeline .ncl files:
 #   let R = import "recipes.ncl" in ...
 #
-# Recipes return arrays, so they concatenate with @:
-#   R.normalize_phone "phone" @ R.clean_email "email"
+# Compose recipe arrays by reindexing the combined list with T.indexed:
+#   let T = import "transforms.ncl" in
+#   T.indexed (R.normalize_phone "phone" @ R.clean_email "email")
 
 let T = import "transforms.ncl" in
 
@@ -15,7 +16,7 @@ let T = import "transforms.ncl" in
   # Normalize a phone number: trim whitespace, strip non-digit characters.
   normalize_phone = fun col => T.indexed [
     T.trim col,
-    T.replace col "[^0-9]" "",
+    T.regex_replace col "[^0-9]" "",
   ],
 
   # Clean an address field: trim, normalize whitespace, uppercase.

@@ -95,3 +95,29 @@ fn resolve_repo_root() -> Result<std::path::PathBuf, Box<dyn std::error::Error>>
         Ok(seaglass_script_tools::paths::current_repo_root()?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| (*item).to_string()).collect()
+    }
+
+    #[test]
+    fn only_the_documented_modes_are_accepted() {
+        // The README documents `--metadata-only`; the usage line documents every mode.
+        assert_eq!(parse_mode(&args(&[])), Some(OutputMode::Summary));
+        assert_eq!(parse_mode(&args(&[METADATA_ONLY_FLAG])), Some(OutputMode::Summary));
+        assert_eq!(parse_mode(&args(&[REPORT_FLAG])), Some(OutputMode::Report));
+        assert_eq!(parse_mode(&args(&[MODEL_FLAG])), Some(OutputMode::Model));
+        assert_eq!(parse_mode(&args(&[HELP_FLAG])), Some(OutputMode::Summary));
+        for refused in [
+            args(&["--bogus"]),
+            args(&[REPORT_FLAG, MODEL_FLAG]),
+            args(&[METADATA_ONLY_FLAG, REPORT_FLAG]),
+        ] {
+            assert_eq!(parse_mode(&refused), None, "{refused:?}");
+        }
+    }
+}

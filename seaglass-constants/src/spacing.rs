@@ -6,7 +6,7 @@
 //! `seaglass_constants::{space, padding, margin, radius, z_index, font_size}`
 //! compatibility re-exports.
 
-/// Generated spacing outputs owned by `seaglass-nickel/src/configs/spacing.ncl`.
+/// Generated spacing outputs owned by `seaglass-config-nickel/src/configs/spacing.ncl`.
 ///
 /// Do not hand-edit values through this owner. Re-generate them with
 /// `cargo run --bin seaglass-codegen` and let golden/codegen checks prove drift.

@@ -21,7 +21,7 @@ impl super::Port for Adapter {
                 reference: request.reference.clone(),
             }
         };
-        let file = std::fs::File::open(&request.reference).map_err(&classify_io_error)?;
+        let file = std::fs::File::open(&request.reference).map_err(classify_io_error)?;
         let read_limit_bytes =
             request
                 .limit

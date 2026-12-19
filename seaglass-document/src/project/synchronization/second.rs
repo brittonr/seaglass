@@ -5,11 +5,17 @@ fn describe_pipeline_change(change: &crate::common::diff::PipelineChange) -> Str
         crate::common::diff::PipelineChange::NodeNameChanged { node_id, .. } => {
             format!("NodeNameChanged({node_id})")
         }
+        crate::common::diff::PipelineChange::NodeRoleChanged { node_id, .. } => {
+            format!("NodeRoleChanged({node_id})")
+        }
         crate::common::diff::PipelineChange::NodePositionChanged { node_id, .. } => {
             format!("NodePositionChanged({node_id})")
         }
         crate::common::diff::PipelineChange::NodeInputSourceChanged { node_id, .. } => {
             format!("NodeInputSourceChanged({node_id})")
+        }
+        crate::common::diff::PipelineChange::NodeJoinSourceChanged { node_id, .. } => {
+            format!("NodeJoinSourceChanged({node_id})")
         }
         crate::common::diff::PipelineChange::TransformationsReplaced { node_id, .. } => {
             format!("TransformationsReplaced({node_id})")
@@ -44,12 +50,6 @@ fn find_pipeline_node(doc: &automerge::AutoCommit, node_id: &str) -> Result<auto
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional document core returns typed errors while caller-owned tests assert outcomes"))]
 fn validate_node_added(doc: &automerge::AutoCommit, node: &seaglass_types::pipeline::node::Node) -> Result<(), crate::common::error::DocumentError> {
-    if node.id.is_empty() {
-        return Err(crate::common::error::DocumentError::ValidationError(
-            "pipeline node id must not be empty".to_string(),
-        ));
-    }
-
     if node.name.is_empty() {
         return Err(crate::common::error::DocumentError::ValidationError(format!(
             "pipeline node '{}' name must not be empty",
@@ -117,23 +117,6 @@ fn validate_node_position_change(
     }
 
     Ok(())
-}
-
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn validate_node_input_source_change(
-    node_id: &str,
-    source: &seaglass_types::pipeline::input_source::InputSource,
-) -> Result<(), crate::common::error::DocumentError> {
-    match source {
-        seaglass_types::pipeline::input_source::InputSource::Node(source_id) | seaglass_types::pipeline::input_source::InputSource::NodeUnmatched(source_id)
-            if source_id.is_empty() =>
-        {
-            Err(crate::common::error::DocumentError::ValidationError(format!(
-                "pipeline node '{node_id}' input source node id must not be empty"
-            )))
-        }
-        _ => Ok(()),
-    }
 }
 
 fn validate_transformations_replaced(

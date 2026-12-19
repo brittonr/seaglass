@@ -2,6 +2,7 @@
 
 use super::execution_state::NodeExecutionState;
 use super::input_source::InputSource;
+use super::node_run_stamp::NodeRunStamp;
 use super::node_runtime_state::{NodeRuntimeCacheState, NodeRuntimeStateError};
 use super::position::Position;
 use super::transformation::{OutputMode, Transformation};
@@ -12,11 +13,15 @@ use crate::shared_df::SharedDataFrame;
 use crate::validation::ValidationMode;
 use polars::prelude::{AnyValue, Column, DataFrame, DataType, Field, TimeUnit};
 use seaglass_content_identity::{
-    DomainSeparatedFingerprint, FingerprintDomain, HashMaterialWriter, LegacyDigestError,
-    legacy_u64_from_digest,
+    DATAFRAME_TYPED_COLUMNS_CANONICALIZATION, DomainSeparatedFingerprint, FingerprintDomain,
+    HashMaterialWriter, LegacyDigestError, legacy_u64_from_digest,
 };
 use serde::{Deserialize, Serialize};
+use seaglass_kernel::pipeline::NodeId;
 use std::collections::BTreeMap;
+
+#[path = "node/column_digest.rs"]
+mod column_digest;
 
 const LEGACY_DIGEST_ERROR_SENTINEL: u64 = 0;
 pub const MAX_NESTED_DIGEST_DTYPE_DEPTH: usize = 32;
@@ -54,8 +59,8 @@ pub enum DataFrameDigestError {
     /// The selected dtype has no stable hash label in this migration slice.
     #[error("unsupported DataFrame dtype for canonical digest in column '{column}': {dtype}")]
     UnsupportedDtype { column: String, dtype: String },
-    /// Polars could not cast a selected supported column to canonical strings.
-    #[error("failed to encode DataFrame column '{column}' as canonical strings: {reason}")]
+    /// A selected supported column could not be read as canonical typed values.
+    #[error("failed to encode DataFrame column '{column}' as canonical typed values: {reason}")]
     ColumnEncoding { column: String, reason: String },
     /// Nested dtype or value traversal exceeded a named canonicalization limit.
     #[error(
@@ -124,15 +129,19 @@ struct NestedValueBudget {
 }
 
 /// A single node in the pipeline
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Node {
     /// Unique identifier for the node
-    pub id: String,
+    pub id: NodeId,
 
     /// Display name for the node
     pub name: String,
 
-    /// Input source (another node's ID or "original")
+    /// Declared execution role; legacy nodes infer their role at runtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<seaglass_kernel::pipeline::NodeRoleKind>,
+
+    /// Primary input choice: original rows, a file, or a validated node output.
     #[serde(default = "default_input_source")]
     pub input_source: InputSource,
 
@@ -185,26 +194,35 @@ pub struct Node {
     /// Current execution state
     #[serde(skip)]
     pub execution_state: NodeExecutionState,
+
+    /// Facts of the last successful execution, for incremental runs
+    #[serde(skip)]
+    pub last_run: Option<NodeRunStamp>,
 }
 
 impl Node {
-    /// Create a new node with the given ID and name
-    ///
-    /// # Panics (debug builds only)
-    /// Panics if `id` or `name` is empty.
-    pub fn new(id: &str, name: &str) -> Self {
-        // Tiger Style: Assert preconditions on constructor inputs
-        debug_assert!(!id.is_empty(), "node id cannot be empty");
-        debug_assert!(!name.is_empty(), "node name cannot be empty");
+    /// Create a new node with a validated ID and display name.
+    pub fn new(id: NodeId, name: impl Into<String>) -> Self {
+        Self::with_steps(id, name.into(), Vec::with_capacity(4), Vec::with_capacity(4))
+    }
 
+    fn with_steps(
+        id: NodeId,
+        name: String,
+        validations: Vec<Validation>,
+        transformations: Vec<Transformation>,
+    ) -> Self {
+        // An empty name is a configuration error (`validate_nodes` reports it); a debug assertion
+        // here panicked while the CLI converted a loaded pipeline, before validation could run.
         Self {
-            id: id.to_string(),
-            name: name.to_string(),
+            id,
+            name,
+            role: None,
             input_source: InputSource::Original,
             join_source: None,
             position: None,
-            validations: Vec::with_capacity(4), // Most nodes have few validations
-            transformations: Vec::with_capacity(4), // Most nodes have few transformations
+            validations,
+            transformations,
             input_df: None,
             output_df: None,
             split_unmatched_df: None,
@@ -213,6 +231,7 @@ impl Node {
             last_input_hash: None,
             last_output_hash: None,
             execution_state: NodeExecutionState::default(),
+            last_run: None,
         }
     }
 
@@ -227,7 +246,6 @@ impl Node {
     /// Returns `None` if index is out of bounds.
     pub fn remove_transformation(&mut self, index: u32) -> Option<Transformation> {
         let idx = usize::try_from(index).ok()?;
-        // Tiger Style: Assert precondition to catch bugs early in debug builds
         debug_assert!(
             idx < self.transformations.len(),
             "transformation index {} out of bounds for {} transformations",
@@ -253,7 +271,6 @@ impl Node {
     /// Returns `None` if index is out of bounds. Marks the node dirty on success.
     pub fn get_transformation_mut(&mut self, index: u32) -> Option<&mut Transformation> {
         let idx = usize::try_from(index).ok()?;
-        // Tiger Style: Assert precondition to catch bugs early in debug builds
         debug_assert!(
             idx < self.transformations.len(),
             "transformation index {} out of bounds for {} transformations",
@@ -316,12 +333,12 @@ impl Node {
         Ok(())
     }
 
-    /// Update last_input_hash from the current input DataFrame via BLAKE3.
+    /// Update last_input_hash, clearing it when input is absent or undigestible.
     pub fn update_input_hash(&mut self) {
         self.last_input_hash = self.input_data_hash();
     }
 
-    /// Update last_output_hash from the current output DataFrame via BLAKE3.
+    /// Update last_output_hash, clearing it when output is absent or undigestible.
     pub fn update_output_hash(&mut self) {
         self.last_output_hash = self.output_data_hash();
     }
@@ -360,7 +377,6 @@ impl Node {
     /// Returns `None` if index is out of bounds.
     pub fn remove_validation(&mut self, index: u32) -> Option<Validation> {
         let idx = usize::try_from(index).ok()?;
-        // Tiger Style: Assert precondition to catch bugs early in debug builds
         debug_assert!(
             idx < self.validations.len(),
             "validation index {} out of bounds for {} validations",
@@ -386,7 +402,6 @@ impl Node {
     /// Returns `None` if index is out of bounds. Marks the node dirty on success.
     pub fn get_validation_mut(&mut self, index: u32) -> Option<&mut Validation> {
         let idx = usize::try_from(index).ok()?;
-        // Tiger Style: Assert precondition to catch bugs early in debug builds
         debug_assert!(
             idx < self.validations.len(),
             "validation index {} out of bounds for {} validations",
@@ -458,6 +473,7 @@ impl Node {
         seaglass_kernel::pipeline::NodeSpec {
             id: self.id.clone(),
             name: self.name.clone(),
+            role: self.role,
             input_source: self.input_source.clone(),
             join_source: self.join_source.clone(),
             position: self.position,
@@ -468,8 +484,16 @@ impl Node {
 
     /// Build a fresh runtime wrapper from a kernel durable node spec.
     pub fn from_durable_spec(spec: &seaglass_kernel::pipeline::NodeSpec) -> Self {
-        let mut node = Self::new(&spec.id, &spec.name);
-        node.apply_durable_spec(spec);
+        let mut node = Self::with_steps(
+            spec.id.clone(),
+            spec.name.clone(),
+            validations_from_kernel(&spec.validations),
+            transformations_from_kernel(&spec.transformations),
+        );
+        node.role = spec.role;
+        node.input_source = spec.input_source.clone();
+        node.join_source = spec.join_source.clone();
+        node.position = spec.position;
         node
     }
 
@@ -477,6 +501,11 @@ impl Node {
     pub fn apply_durable_spec(&mut self, spec: &seaglass_kernel::pipeline::NodeSpec) {
         self.id = spec.id.clone();
         self.name = spec.name.clone();
+        self.apply_nonidentity_spec(spec);
+    }
+
+    fn apply_nonidentity_spec(&mut self, spec: &seaglass_kernel::pipeline::NodeSpec) {
+        self.role = spec.role;
         self.input_source = spec.input_source.clone();
         self.join_source = spec.join_source.clone();
         self.position = spec.position;
@@ -508,29 +537,31 @@ impl Node {
     /// Only meaningful for nodes with a ConditionalSplit transform.
     pub fn unmatched_port_position(&self) -> Position {
         let primary = self.output_port_position();
-        Position::new(primary.x, primary.y + 20.0)
+        Position::new(primary.x, primary.y + 12.0)
     }
 
-    /// Check if this node contains a Join transform.
-    pub fn has_join(&self) -> bool {
+    /// Whether this node consumes its configured join source during execution.
+    pub fn has_enabled_join(&self) -> bool {
         use crate::parsed::TransformationType;
-        self.transformations
-            .iter()
-            .any(|transformation| transformation.type_name == TransformationType::Join)
+        self.transformations.iter().any(|transformation| {
+            transformation.enabled && transformation.type_name == TransformationType::Join
+        })
     }
 
-    /// Check if this node contains a ConditionalSplit transform.
-    pub fn has_conditional_split(&self) -> bool {
+    /// Whether this node can emit a ConditionalSplit unmatched output during execution.
+    pub fn has_enabled_conditional_split(&self) -> bool {
         use crate::parsed::TransformationType;
-        self.transformations
-            .iter()
-            .any(|transformation| transformation.type_name == TransformationType::ConditionalSplit)
+        self.transformations.iter().any(|transformation| {
+            transformation.enabled
+                && transformation.type_name == TransformationType::ConditionalSplit
+        })
     }
 
     /// Check if nodes have the same configuration (ignoring data and state)
     pub fn same_config(&self, other: &Node) -> bool {
         self.id == other.id
             && self.name == other.name
+            && self.role == other.role
             && self.input_source == other.input_source
             && self.join_source == other.join_source
             && self.transformations == other.transformations
@@ -582,34 +613,50 @@ impl Node {
         legacy_u64_from_digest(&self.config_digest()).unwrap_or(LEGACY_DIGEST_ERROR_SENTINEL)
     }
 
-    /// Get a hash of this node's input data
+    /// Get a legacy hash of this node's input data, if present and digestible.
+    ///
+    /// `None` means either no input is present or its dtype cannot be digested;
+    /// use the presence of `input_df` to distinguish those cases.
     pub fn input_data_hash(&self) -> Option<u64> {
-        self.input_df.as_ref().map(|df| hash_dataframe(df.as_ref()))
+        self.input_df.as_ref().and_then(|df| try_hash_dataframe(df).ok())
     }
 
-    /// Get a hash of this node's output data
+    /// Get a legacy hash of this node's output data, if present and digestible.
+    ///
+    /// `None` means either no output is present or its dtype cannot be digested.
     pub fn output_data_hash(&self) -> Option<u64> {
-        self.output_df
-            .as_ref()
-            .map(|df| hash_dataframe(df.as_ref()))
+        self.output_df.as_ref().and_then(|df| try_hash_dataframe(df).ok())
     }
 
-    /// Check if this node has the same input data as another node
+    /// Check if this node has the same input data as another node.
+    ///
+    /// Two absent inputs match; present inputs match only when both digest successfully.
     pub fn has_same_input_data(&self, other: &Node) -> bool {
-        match (self.input_data_hash(), other.input_data_hash()) {
-            (Some(h1), Some(h2)) => h1 == h2,
+        match (&self.input_df, &other.input_df) {
             (None, None) => true,
+            (Some(first), Some(second)) => digestible_frames_match(first, second),
             _ => false,
         }
     }
 
-    /// Check if this node has the same output data as another node
+    /// Check if this node has the same output data as another node.
+    ///
+    /// Two absent outputs match; present outputs match only when both digest successfully.
     pub fn has_same_output_data(&self, other: &Node) -> bool {
-        match (self.output_data_hash(), other.output_data_hash()) {
-            (Some(h1), Some(h2)) => h1 == h2,
+        match (&self.output_df, &other.output_df) {
             (None, None) => true,
+            (Some(first), Some(second)) => digestible_frames_match(first, second),
             _ => false,
         }
+    }
+}
+
+fn digestible_frames_match(first: &DataFrame, second: &DataFrame) -> bool {
+    match try_hash_dataframe(first) {
+        Ok(first_hash) => {
+            try_hash_dataframe(second).is_ok_and(|second_hash| first_hash == second_hash)
+        }
+        Err(_) => false,
     }
 }
 
@@ -888,6 +935,45 @@ fn usize_to_u64(value: usize, field: &'static str) -> Result<u64, DataFrameDiges
 }
 
 /// Compute the canonical full-width digest for a DataFrame.
+///
+/// Domain `seaglass.dataframe.v1`, canonicalization
+/// [`DATAFRAME_TYPED_COLUMNS_CANONICALIZATION`] (`seaglass.dataframe-typed-columns.v1`).
+/// The frame material is framed through [`HashMaterialWriter`] as:
+///
+/// 1. `dataframe.column_count` and `dataframe.row_count` (`u64` fields).
+/// 2. For each column in frame order: `dataframe.column.name` (str),
+///    `dataframe.column.dtype` (the [`stable_dataframe_dtype_label`] string) and
+///    `dataframe.column.len` (`u64`).
+/// 3. Scalar columns then write `dataframe.column.digest` (32-byte bytes field):
+///    `BLAKE3("seaglass.dataframe.column.v1" ++ segment digests in row order)`.
+///    Rows are split into consecutive segments of 65,536 rows (the last may be
+///    shorter; an empty column has none), independent of chunk layout. Each
+///    segment digest is the plain BLAKE3 hash of:
+///    - the tag `seaglass.dataframe.column-segment.v1`;
+///    - `u64` little-endian null count of the segment;
+///    - only when that count is non-zero, one validity byte per row
+///      (`1` present, `0` null);
+///    - a values section covering every segment row in order, with null slots
+///      written as the zero value (so bytes under nulls never matter):
+///      - `bool`: one byte, `0` or `1`;
+///      - `i8`..`i128`, `u8`..`u128`: little-endian at the native width;
+///      - `f16`/`f32`/`f64`: IEEE-754 bits little-endian, with every NaN replaced
+///        by `0x7e00` / `0x7fc0_0000` / `0x7ff8_0000_0000_0000`; `-0.0` stays
+///        distinct from `0.0`;
+///      - `decimal`: the physical `i128` mantissa little-endian (precision and scale
+///        live in the dtype label `decimal:{precision}:{scale}`);
+///      - `date`: physical `i32` days; `datetime`/`duration`: physical `i64` in
+///        the dtype's unit (unit and time zone live in the dtype label); `time`:
+///        physical `i64` nanoseconds; all little-endian;
+///      - `string`/`binary`: `u64` little-endian byte length (`0` for nulls),
+///        then the UTF-8/raw bytes;
+///      - the `null` dtype has no values section.
+/// 4. List, Array and Struct columns keep the per-row `dataframe.nested.*` framing.
+///
+/// Frames with 400,000 or more cells compute segment digests on worker threads
+/// (sequentially on wasm32); the digest does not depend on that choice.
+/// Dtypes without a stable label (categorical, enum, object, ...) fail
+/// closed with [`DataFrameDigestError::UnsupportedDtype`].
 pub fn dataframe_content_digest(
     df: &DataFrame,
 ) -> Result<DomainSeparatedFingerprint, DataFrameDigestError> {
@@ -898,7 +984,20 @@ pub fn dataframe_content_digest_with_limits(
     df: &DataFrame,
     limits: DataFrameDigestLimits,
 ) -> Result<DomainSeparatedFingerprint, DataFrameDigestError> {
-    let mut writer = HashMaterialWriter::new(FingerprintDomain::DataFrame);
+    let workers = column_digest::column_digest_workers(df.width(), df.height());
+    dataframe_digest_with_workers(df, limits, workers)
+}
+
+fn dataframe_digest_with_workers(
+    df: &DataFrame,
+    limits: DataFrameDigestLimits,
+    workers: usize,
+) -> Result<DomainSeparatedFingerprint, DataFrameDigestError> {
+    debug_assert!(workers >= 1);
+    let mut writer = HashMaterialWriter::with_canonicalization(
+        FingerprintDomain::DataFrame,
+        DATAFRAME_TYPED_COLUMNS_CANONICALIZATION,
+    );
     writer
         .field_u64(
             "dataframe.column_count",
@@ -909,9 +1008,24 @@ pub fn dataframe_content_digest_with_limits(
             usize_to_u64(df.height(), "row_count")?,
         );
 
+    let scalar_columns: Vec<usize> = df
+        .columns()
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| stable_scalar_dtype_label(column.dtype()).is_some())
+        .map(|(index, _)| index)
+        .collect();
+    let mut scalar_digests =
+        column_digest::scalar_column_digests(df.columns(), &scalar_columns, workers);
     let mut nested_budget = NestedValueBudget { visited_values: 0 };
-    for column in df.columns() {
-        write_dataframe_column_digest(&mut writer, column, limits, &mut nested_budget)?;
+    for (column, scalar_digest) in df.columns().iter().zip(scalar_digests.iter_mut()) {
+        write_dataframe_column_digest(
+            &mut writer,
+            column,
+            scalar_digest.take(),
+            limits,
+            &mut nested_budget,
+        )?;
     }
 
     Ok(writer.finish())
@@ -925,9 +1039,9 @@ pub fn try_hash_dataframe(df: &DataFrame) -> Result<u64, DataFrameDigestError> {
 
 /// Computes a legacy `u64` hash of a DataFrame's full content.
 ///
-/// New authoritative paths should prefer [`dataframe_content_digest`] or
-/// [`try_hash_dataframe`] so unsupported encodings fail closed. This compatibility
-/// wrapper preserves the legacy API shape for UI comparison helpers.
+/// Authoritative comparisons and cache decisions must use [`try_hash_dataframe`]
+/// or [`dataframe_content_digest`] to distinguish unsupported encodings.
+/// This compatibility wrapper retains the legacy 0 sentinel on digest failure.
 pub fn hash_dataframe(df: &DataFrame) -> u64 {
     try_hash_dataframe(df).unwrap_or(LEGACY_DIGEST_ERROR_SENTINEL)
 }
@@ -935,6 +1049,7 @@ pub fn hash_dataframe(df: &DataFrame) -> u64 {
 fn write_dataframe_column_digest(
     writer: &mut HashMaterialWriter,
     column: &Column,
+    scalar_digest: Option<column_digest::ColumnDigestResult>,
     limits: DataFrameDigestLimits,
     nested_budget: &mut NestedValueBudget,
 ) -> Result<(), DataFrameDigestError> {
@@ -952,31 +1067,21 @@ fn write_dataframe_column_digest(
     if is_nested_digest_dtype(column.dtype()) {
         return write_nested_dataframe_column(writer, column, column_name, limits, nested_budget);
     }
-    write_scalar_dataframe_column(writer, column, column_name)
+    let Some(scalar_digest) = scalar_digest else {
+        return Err(column_encoding_error(
+            column_name,
+            "missing scalar column digest".to_string(),
+        ));
+    };
+    writer.field_bytes("dataframe.column.digest", &scalar_digest?);
+    Ok(())
 }
 
-fn write_scalar_dataframe_column(
-    writer: &mut HashMaterialWriter,
-    column: &Column,
-    column_name: &str,
-) -> Result<(), DataFrameDigestError> {
-    let string_column =
-        column
-            .cast(&DataType::String)
-            .map_err(|error| DataFrameDigestError::ColumnEncoding {
-                column: column_name.to_string(),
-                reason: error.to_string(),
-            })?;
-    let values = string_column
-        .str()
-        .map_err(|error| DataFrameDigestError::ColumnEncoding {
-            column: column_name.to_string(),
-            reason: error.to_string(),
-        })?;
-    for element_index in 0..values.len() {
-        writer.field_option_str("dataframe.column.value", values.get(element_index));
+fn column_encoding_error(column: &str, reason: String) -> DataFrameDigestError {
+    DataFrameDigestError::ColumnEncoding {
+        column: column.to_string(),
+        reason,
     }
-    Ok(())
 }
 
 fn is_nested_digest_dtype(dtype: &DataType) -> bool {
@@ -1385,7 +1490,8 @@ fn write_nested_scalar_value(
         | (DataType::Datetime(_, _), AnyValue::DatetimeOwned(value, _, _)) => {
             writer.field_bytes("dataframe.nested.scalar.bytes", &value.to_le_bytes());
         }
-        (DataType::Int128, AnyValue::Int128(value)) => {
+        (DataType::Int128, AnyValue::Int128(value))
+        | (DataType::Decimal(_, _), AnyValue::Decimal(value, _, _)) => {
             writer.field_bytes("dataframe.nested.scalar.bytes", &value.to_le_bytes());
         }
         (DataType::UInt8, AnyValue::UInt8(value)) => {
@@ -1735,6 +1841,8 @@ fn stable_scalar_dtype_label(dtype: &DataType) -> Option<String> {
             zone.as_ref().map_or("none", |value| value.as_str())
         )),
         DataType::Duration(unit) => Some(format!("duration:{}", stable_time_unit_label(unit))),
+        // Precision and scale belong to the value: 1.50 at scale 2 is mantissa 150.
+        DataType::Decimal(precision, scale) => Some(format!("decimal:{precision}:{scale}")),
         _ => None,
     }
 }
@@ -1751,25 +1859,60 @@ const fn stable_time_unit_label(unit: &TimeUnit) -> &'static str {
 mod hash_tests {
     use super::*;
     use polars::df;
-    use polars::prelude::{DataFrame, IntoColumn, ListChunked, NamedFrom, Series, StructChunked};
+    use polars::prelude::{
+        DataFrame, Float64Chunked, Int64Chunked, IntoColumn, ListChunked, NamedFrom, Series,
+        StructChunked,
+    };
+
+    #[test]
+    fn decimal_columns_digest_by_mantissa_and_scale() -> Result<(), Box<dyn std::error::Error>> {
+        // Whole numbers cast to DECIMAL(10, scale): 1 at scale 2 is mantissa 100.
+        let decimal = |scale: usize, values: &[Option<i64>]| -> Result<DataFrame, Box<dyn std::error::Error>> {
+            let typed = Series::new("price".into(), values).cast(&DataType::Decimal(10, scale))?;
+            Ok(DataFrame::new(values.len(), vec![typed.into_column()])?)
+        };
+        let digest = |frame: &DataFrame| dataframe_content_digest(frame).map(|digest| format!("{digest:?}"));
+        let first = decimal(2, &[Some(150), None, Some(-7)])?;
+        assert!(matches!(first.column("price")?.dtype(), DataType::Decimal(10, 2)), "{:?}", first.column("price")?.dtype());
+        // Equal frames agree; the same mantissas at another scale are other values.
+        assert_eq!(digest(&first)?, digest(&decimal(2, &[Some(150), None, Some(-7)])?)?);
+        assert_ne!(digest(&first)?, digest(&decimal(3, &[Some(150), None, Some(-7)])?)?);
+        assert_ne!(digest(&first)?, digest(&decimal(2, &[Some(151), None, Some(-7)])?)?);
+        Ok(())
+    }
 
     const FIRST_VALUE: i64 = 1;
     const SECOND_VALUE: i64 = 2;
     const FIRST_FLOAT_VALUE: f64 = 1.0;
     const SECOND_FLOAT_VALUE: f64 = 2.0;
     const SCALAR_DIGEST_VECTOR: &str =
-        "fd928ce80860213309776ab00b7f619bbeb5d82b1b095b468e0b0ec9ae13b61b";
-    const SCALAR_LEGACY_HINT_VECTOR: u64 = 18_271_821_566_396_342_579;
+        "74293925cd07ba712d71ee3669f0c3c59e7041ee96745e0fa11871f1e76a4526";
+    const SCALAR_LEGACY_HINT_VECTOR: u64 = 8_370_284_216_961_186_417;
     const NESTED_ROW_COUNT: usize = 2;
     const NESTED_FIELD_COUNT: usize = 2;
     const ARRAY_WIDTH: usize = 2;
     const TIGHT_NESTED_LIMIT: usize = 1;
     const NESTED_LIST_DIGEST_VECTOR: &str =
-        "776a4baee9c57050eafae446de583ef79e8fbcde69c8f545c0509b2ed96a57db";
+        "fb6c0b0028b31fafbd764fb91d59c4dc2acd5c1a196325f80503b3d5fbbc9de4";
+    // Changing an existing encoding is a format change: bump the canonicalization label and
+    // EXECUTION_RECEIPT_SCHEMA_VERSION. A new encoding for a dtype that failed closed needs none.
+    const MIXED_SCALAR_DIGEST_VECTOR: &str =
+        "7714e6268681bbc94817b0d881af2b6406d3a374dbf01ca402e3b780231b995a";
+    const MIXED_ROW_COUNT: usize = 2;
+    const DATE_DAYS: i32 = 19_000;
+    const TEMPORAL_TICKS: i64 = 86_399_000_000_000;
+    const NAN_PAYLOAD_F64_BITS: u64 = 0x7ff0_0000_0000_0001;
+    const NAN_PAYLOAD_F32_BITS: u32 = 0x7f80_0001;
+    const GARBAGE_ROW_COUNT: usize = 3;
+    const GARBAGE_VALUE: i64 = 0x5eed_dead_beef;
+    const PARALLEL_TEST_WORKERS: usize = 4;
+    const LARGE_FRAME_ROWS: i64 = 400_000;
+    const LARGE_FIRST_CHUNK_ROWS: i64 = 100_003;
+    const LARGE_NULL_EVERY: i64 = 7;
 
     #[test]
     fn node_config_hash_is_derived_from_full_digest() {
-        let mut node = Node::new("node_1", "Config node");
+        let mut node = Node::new(NodeId::try_from("node_1").expect("valid fixture ID"), "Config node");
         node.transformations.push(Transformation::new(
             "uppercase",
             "customer",
@@ -1794,7 +1937,7 @@ mod hash_tests {
 
     #[test]
     fn node_config_digest_changes_when_validation_mode_changes() {
-        let mut warn_node = Node::new("node_1", "Config node");
+        let mut warn_node = Node::new(NodeId::try_from("node_1").expect("valid fixture ID"), "Config node");
         warn_node.validations.push(
             Validation::new(
                 "customer present",
@@ -1827,6 +1970,10 @@ mod hash_tests {
         assert_eq!(hash_dataframe(&first), legacy_hint);
         assert_eq!(try_hash_dataframe(&first)?, legacy_hint);
         assert_eq!(digest.domain, FingerprintDomain::DataFrame.as_str());
+        assert_eq!(
+            digest.canonicalization,
+            DATAFRAME_TYPED_COLUMNS_CANONICALIZATION
+        );
         Ok(())
     }
 
@@ -1857,16 +2004,181 @@ mod hash_tests {
     }
 
     #[test]
-    fn dataframe_digest_separates_null_from_empty_string() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let null_value = df!("text" => &[Some(""), None::<&str>])?;
-        let empty_value = df!("text" => &["", ""])?;
+    fn dataframe_digest_separates_null_empty_string_and_absent_values()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let null_value = df!("text" => &[Some("a"), None::<&str>])?;
+        let empty_value = df!("text" => &["a", ""])?;
+        let absent_row = df!("text" => &["a"])?;
+        let absent_column = DataFrame::empty();
 
-        assert_ne!(
+        let digests = [
             dataframe_content_digest(&null_value)?.digest,
-            dataframe_content_digest(&empty_value)?.digest
+            dataframe_content_digest(&empty_value)?.digest,
+            dataframe_content_digest(&absent_row)?.digest,
+            dataframe_content_digest(&absent_column)?.digest,
+        ];
+
+        for (index, digest) in digests.iter().enumerate() {
+            for other in &digests[index + 1..] {
+                assert_ne!(digest, other);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dataframe_digest_is_independent_of_chunk_layout() -> Result<(), Box<dyn std::error::Error>> {
+        let mut chunked = df!(
+            "int" => &[Some(FIRST_VALUE), None],
+            "float" => &[Some(FIRST_FLOAT_VALUE), None],
+            "text" => &[Some("a"), None],
+            "flag" => &[Some(true), None]
+        )?;
+        chunked.vstack_mut(&df!(
+            "int" => &[Some(SECOND_VALUE)],
+            "float" => &[Some(f64::NAN)],
+            "text" => &[Some("c")],
+            "flag" => &[Some(false)]
+        )?)?;
+        let contiguous = df!(
+            "int" => &[Some(FIRST_VALUE), None, Some(SECOND_VALUE)],
+            "float" => &[Some(FIRST_FLOAT_VALUE), None, Some(f64::NAN)],
+            "text" => &[Some("a"), None, Some("c")],
+            "flag" => &[Some(true), None, Some(false)]
+        )?;
+        let mut rechunked = chunked.clone();
+        rechunked.rechunk_mut();
+
+        assert!(chunked.max_n_chunks() > 1);
+        assert_eq!(rechunked.max_n_chunks(), 1);
+        let expected = dataframe_content_digest(&contiguous)?;
+        assert_eq!(dataframe_content_digest(&chunked)?, expected);
+        assert_eq!(dataframe_content_digest(&rechunked)?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn dataframe_digest_canonicalizes_nan_and_keeps_signed_zero()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let payload_f64 = f64::from_bits(NAN_PAYLOAD_F64_BITS);
+        let payload_f32 = f32::from_bits(NAN_PAYLOAD_F32_BITS);
+        assert!(payload_f64.is_nan() && payload_f64.to_bits() != f64::NAN.to_bits());
+        assert!(payload_f32.is_nan() && payload_f32.to_bits() != f32::NAN.to_bits());
+        let quiet = df!("x" => &[f64::NAN], "y" => &[f32::NAN])?;
+        let payload = df!("x" => &[payload_f64], "y" => &[payload_f32])?;
+        let negative = df!("x" => &[-f64::NAN], "y" => &[-f32::NAN])?;
+        let positive_zero = df!("x" => &[0.0_f64], "y" => &[0.0_f32])?;
+        let negative_zero_f64 = df!("x" => &[-0.0_f64], "y" => &[0.0_f32])?;
+        let negative_zero_f32 = df!("x" => &[0.0_f64], "y" => &[-0.0_f32])?;
+
+        let nan_digest = dataframe_content_digest(&quiet)?;
+        let zero_digest = dataframe_content_digest(&positive_zero)?.digest;
+
+        assert_eq!(dataframe_content_digest(&payload)?, nan_digest);
+        assert_eq!(dataframe_content_digest(&negative)?, nan_digest);
+        assert_ne!(
+            dataframe_content_digest(&negative_zero_f64)?.digest,
+            zero_digest
+        );
+        assert_ne!(
+            dataframe_content_digest(&negative_zero_f32)?.digest,
+            zero_digest
         );
         Ok(())
+    }
+
+    #[test]
+    fn typed_dataframe_digest_pins_every_scalar_dtype_encoding()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let frame = mixed_scalar_dtype_dataframe()?;
+
+        let digest = dataframe_content_digest(&frame)?;
+
+        assert_eq!(digest.digest, MIXED_SCALAR_DIGEST_VECTOR);
+        Ok(())
+    }
+
+    #[test]
+    fn dataframe_digest_ignores_values_under_null_slots() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mask = Int64Chunked::new(
+            "mask".into(),
+            &[Some(FIRST_VALUE), None, Some(SECOND_VALUE)],
+        );
+        let validity = mask
+            .downcast_iter()
+            .next()
+            .and_then(|array| array.validity().cloned());
+        assert!(validity.is_some());
+        let frame_with = |hidden: i64, hidden_float: f64| {
+            let ints = Int64Chunked::new("int".into(), &[FIRST_VALUE, hidden, SECOND_VALUE])
+                .with_validity(validity.clone());
+            let floats = Float64Chunked::new(
+                "float".into(),
+                &[FIRST_FLOAT_VALUE, hidden_float, SECOND_FLOAT_VALUE],
+            )
+            .with_validity(validity.clone());
+            DataFrame::new(
+                GARBAGE_ROW_COUNT,
+                vec![ints.into_column(), floats.into_column()],
+            )
+        };
+        let zeroed = frame_with(0, 0.0)?;
+        let garbage = frame_with(GARBAGE_VALUE, f64::NAN)?;
+
+        assert_eq!(garbage.column("int")?.null_count(), 1);
+        assert_eq!(garbage.column("float")?.null_count(), 1);
+        assert_eq!(
+            dataframe_content_digest(&garbage)?,
+            dataframe_content_digest(&zeroed)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parallel_and_sequential_column_digests_match() -> Result<(), Box<dyn std::error::Error>> {
+        let limits = DataFrameDigestLimits::default();
+        let mixed = mixed_scalar_dtype_dataframe()?;
+        let sequential = dataframe_digest_with_workers(&mixed, limits, 1)?;
+        for workers in [2, PARALLEL_TEST_WORKERS] {
+            assert_eq!(
+                dataframe_digest_with_workers(&mixed, limits, workers)?,
+                sequential
+            );
+        }
+
+        let mut chunked = large_nullable_dataframe(0, LARGE_FIRST_CHUNK_ROWS)?;
+        chunked.vstack_mut(&large_nullable_dataframe(
+            LARGE_FIRST_CHUNK_ROWS,
+            LARGE_FRAME_ROWS,
+        )?)?;
+        let mut rechunked = chunked.clone();
+        rechunked.rechunk_mut();
+        assert!(chunked.max_n_chunks() > 1);
+        assert!(chunked.width() * chunked.height() > column_digest::PARALLEL_DIGEST_MIN_CELLS);
+        assert!(chunked.height() > column_digest::SEGMENT_ROWS);
+        let expected = dataframe_digest_with_workers(&rechunked, limits, 1)?;
+        assert_eq!(dataframe_content_digest(&chunked)?, expected);
+        assert_eq!(
+            dataframe_digest_with_workers(&chunked, limits, 1)?,
+            expected
+        );
+        assert_eq!(dataframe_content_digest(&rechunked)?, expected);
+        Ok(())
+    }
+
+    fn large_nullable_dataframe(
+        start: i64,
+        end: i64,
+    ) -> Result<DataFrame, polars::error::PolarsError> {
+        let ints: Vec<Option<i64>> = (start..end)
+            .map(|row| (row % LARGE_NULL_EVERY != 0).then_some(row))
+            .collect();
+        let texts: Vec<Option<String>> = (start..end)
+            .map(|row| (row % LARGE_NULL_EVERY != 1).then(|| format!("row-{row}")))
+            .collect();
+        let floats: Vec<f64> = (start..end).map(|row| row as f64 / 3.0).collect();
+        df!("int" => &ints, "text" => &texts, "float" => &floats)
     }
 
     #[test]
@@ -2051,5 +2363,33 @@ mod hash_tests {
 
     fn sample_dataframe() -> Result<DataFrame, polars::error::PolarsError> {
         df!("name" => &["a", "b"], "value" => &[FIRST_VALUE, SECOND_VALUE])
+    }
+
+    fn mixed_scalar_dtype_dataframe() -> Result<DataFrame, polars::error::PolarsError> {
+        let columns = vec![
+            Series::new("bool".into(), &[Some(true), None]),
+            Series::new("i8".into(), &[Some(i32::from(i8::MIN)), None]).cast(&DataType::Int8)?,
+            Series::new("i16".into(), &[Some(i32::from(i16::MIN)), None]).cast(&DataType::Int16)?,
+            Series::new("i32".into(), &[Some(i32::MIN), None]),
+            Series::new("i64".into(), &[Some(i64::MIN), None]),
+            Series::new("i128".into(), &[Some(i128::MIN), None]),
+            Series::new("u32".into(), &[Some(u32::MAX), None]),
+            Series::new("u64".into(), &[Some(u64::MAX), None]),
+            Series::new("f32".into(), &[Some(-0.0_f32), Some(f32::NAN)]),
+            Series::new("f64".into(), &[Some(f64::INFINITY), None]),
+            Series::new("text".into(), &[Some("héllo"), None]),
+            Series::new("bin".into(), &[Some("raw"), None]).cast(&DataType::Binary)?,
+            Series::new("date".into(), &[Some(DATE_DAYS), None]).cast(&DataType::Date)?,
+            Series::new("datetime".into(), &[Some(TEMPORAL_TICKS), None])
+                .cast(&DataType::Datetime(TimeUnit::Microseconds, None))?,
+            Series::new("duration".into(), &[Some(TEMPORAL_TICKS), None])
+                .cast(&DataType::Duration(TimeUnit::Milliseconds))?,
+            Series::new("time".into(), &[Some(TEMPORAL_TICKS), None]).cast(&DataType::Time)?,
+            Series::full_null("none".into(), MIXED_ROW_COUNT, &DataType::Null),
+        ];
+        DataFrame::new(
+            MIXED_ROW_COUNT,
+            columns.into_iter().map(IntoColumn::into_column).collect(),
+        )
     }
 }

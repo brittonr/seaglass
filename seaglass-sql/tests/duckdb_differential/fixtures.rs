@@ -105,24 +105,10 @@ fn equivalent_decimal_representations_snap_to_shared_bytes() {
     let engine_rows = vec![vec!["25.5220".to_string()]];
     let duckdb_rows = vec![vec!["25.520000".to_string()]];
 
-    let engine_snapped = snap_grid(
-        &Grid {
-            headers: headers.clone(),
-            rows: engine_rows,
-        },
-        &headers,
-        &expected,
-    )
-    .expect("engine snap");
-    let duckdb_snapped = snap_grid(
-        &Grid {
-            headers: headers.clone(),
-            rows: duckdb_rows,
-        },
-        &headers,
-        &expected,
-    )
-    .expect("duckdb snap");
+    let engine_snapped =
+        snap_grid(&headers, &engine_rows, &headers, &expected).expect("engine snap");
+    let duckdb_snapped =
+        snap_grid(&headers, &duckdb_rows, &headers, &expected).expect("duckdb snap");
     assert_eq!(engine_snapped, duckdb_snapped);
     assert_eq!(
         engine_snapped[0][0], "25.52",

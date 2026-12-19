@@ -5,7 +5,7 @@
 )]
 //! Tests for environment overlays (environments/*.ncl).
 
-use seaglass_nickel::evaluator::{evaluate_pipeline_str, evaluate_str};
+use seaglass_config_nickel::evaluator::{evaluate_pipeline_strict_str, evaluate_str};
 use serde_json::Value;
 use std::fmt::Display;
 
@@ -112,7 +112,7 @@ fn overlay_merged_with_preset_produces_valid_pipeline() {
         & (import "environments/production.ncl")
     "#;
     let value = must_ok(
-        evaluate_pipeline_str::<Value>(source),
+        evaluate_pipeline_strict_str::<Value>(source),
         "preset plus production overlay should produce valid pipeline",
     );
     assert_eq!(value["execution"]["log_level"], "warn");

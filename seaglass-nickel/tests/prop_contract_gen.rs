@@ -11,7 +11,7 @@
 
 use hegel::generators::*;
 use hegel::TestCase;
-use seaglass_nickel::contract_gen::{
+use seaglass_config_nickel::contract_gen::{
     build_dynamic_pipeline_contract_from_operations, generate_all_contracts,
     generate_operation_contracts, generate_operation_params_contract, generate_params_contract,
     generate_plugin_contract, generate_provider_contracts, operation_contract_source,
@@ -110,6 +110,7 @@ fn abi_manifest(operation: OperationMetadata) -> PluginManifest {
         operations: vec![operation],
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     }
 }
 
@@ -296,7 +297,7 @@ fn abi_operation_metadata_drives_nickel_contract_generation() {
     assert_eq!(looked_up.as_deref(), Some(operation_contract.as_str()));
 
     let dynamic = build_dynamic_pipeline_contract_from_operations(
-        seaglass_nickel::contracts::PIPELINE,
+        seaglass_config_nickel::contracts::PIPELINE,
         &[operation],
     );
     assert!(dynamic.contains("RegexReplace"));

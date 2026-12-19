@@ -1,7 +1,8 @@
 #![cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     feature(register_tool),
-    register_tool(tigerstyle)
+    register_tool(tigerstyle),
+    register_tool(octet)
 )]
 #![allow(clippy::module_name_repetitions)]
 //! Seaglass UI Component Library
@@ -31,7 +32,7 @@ pub mod traits;
 
 /// Reusable component family owner module.
 pub mod component_owner {
-    pub use crate::components::searchable_select_core::{
+    pub use met_widgets::searchable_select_core::{
         filter_options, preferred_enter_selection, should_show_dropdown,
     };
     pub use crate::components::*;
@@ -62,9 +63,6 @@ pub mod theme_owner {
 /// Note: For components with name collisions (tooltip, button),
 /// import from the specific module (components:: or primitives::)
 pub mod prelude {
-    /// Compatibility name for the component button variant.
-    pub type UiButtonVariant = crate::components::ButtonVariant;
-
     // Components - basic UI elements
     pub use crate::components::{
         Alert, AlertProps, AlertVariant, Badge, BadgeProps, BadgeSize, BadgeVariant, Button,
@@ -81,77 +79,3 @@ pub mod prelude {
     };
 }
 
-#[cfg(test)]
-mod compatibility_tests {
-    const MATCHING_QUERY: &str = "trim";
-    const MISSING_QUERY: &str = "missing";
-    const EXACT_OPTION: &str = "Trim";
-
-    fn options() -> Vec<String> {
-        vec!["Trim".to_string(), "UpperCase".to_string()]
-    }
-
-    #[test]
-    fn searchable_select_owner_filters_matching_options() {
-        let result = crate::component_owner::filter_options(&options(), MATCHING_QUERY);
-
-        assert_eq!(result, vec![EXACT_OPTION.to_string()]);
-    }
-
-    #[test]
-    fn searchable_select_owner_rejects_missing_options_with_empty_result() {
-        let result = crate::component_owner::filter_options(&options(), MISSING_QUERY);
-
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn searchable_select_owner_exposes_dropdown_visibility_decision() {
-        assert!(crate::component_owner::should_show_dropdown(true, false));
-        assert!(!crate::component_owner::should_show_dropdown(true, true));
-    }
-
-    #[test]
-    fn searchable_select_prelude_exports_remain_available() {
-        assert_component_signature(crate::prelude::SearchableSelect);
-        assert_props_type::<crate::prelude::SearchableSelectProps>();
-    }
-
-    #[test]
-    fn searchable_select_component_exports_remain_available() {
-        assert_component_signature(crate::components::SearchableSelect);
-        assert_props_type::<crate::components::SearchableSelectProps>();
-    }
-
-    #[test]
-    fn terminal_dialog_prelude_export_remains_available() {
-        assert_dialog_component_signature(crate::prelude::TerminalDialog);
-        assert_props_type::<crate::primitives::dialog::TerminalDialogProps>();
-    }
-
-    #[test]
-    fn terminal_tabs_prelude_export_remains_available() {
-        assert_tabs_component_signature(crate::prelude::TerminalTabs);
-        assert_props_type::<crate::prelude::TabItem>();
-        assert_props_type::<crate::primitive_owner::TabItem>();
-    }
-
-    fn assert_component_signature(
-        _component: fn(crate::components::SearchableSelectProps) -> dioxus::prelude::Element,
-    ) {
-    }
-
-    fn assert_dialog_component_signature(
-        _component: fn(crate::primitives::dialog::TerminalDialogProps) -> dioxus::prelude::Element,
-    ) {
-    }
-
-    fn assert_tabs_component_signature(
-        _component: fn(crate::primitives::tabs::TerminalTabsProps) -> dioxus::prelude::Element,
-    ) {
-    }
-
-    fn assert_props_type<T>() {
-        assert!(std::mem::size_of::<T>() > 0);
-    }
-}

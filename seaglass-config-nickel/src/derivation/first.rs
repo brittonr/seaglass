@@ -171,11 +171,13 @@ pub enum FieldContract {
     Array(&'static str),
     Named(&'static str),
     Enum(&'static [&'static str]),
+    /// Accepts `null` (the JSON `null` a Rust `Option` serializes) or the inner contract.
+    Nullable(&'static FieldContract),
 }
 
 const MAX_GENERATED_CONTRACT_ARTIFACTS: usize = 16;
 const REGISTRY_MANIFEST_ARTIFACT_COUNT: usize = 1;
-const EXECUTION_RECEIPT_SCHEMA_VERSION: u32 = 1;
+const EXECUTION_RECEIPT_SCHEMA_VERSION: u32 = 3;
 const BLAKE3_HEX_LENGTH: usize = 64;
 const DEFAULT_RUST_DERIVED_GENERATION_COMMAND: &str =
     "cargo run -p seaglass-config-nickel --bin rust_derived_contracts";
@@ -189,7 +191,10 @@ const REGISTRY_MANIFEST_CONTRACT_PATH: &str =
     "seaglass-config-nickel/src/contracts/generated/registry.ncl";
 const EXECUTION_RECEIPT_FIXTURE_PATH: &str =
     "seaglass-config-nickel/tests/fixtures/rust-derived-contracts/execution-receipt.json";
-const RECEIPT_FIXTURE_PATHS: &[&str] = &[EXECUTION_RECEIPT_FIXTURE_PATH];
+const EXECUTION_FAILURE_RECEIPT_FIXTURE_PATH: &str =
+    "seaglass-config-nickel/tests/fixtures/rust-derived-contracts/execution-failure-receipt.json";
+const RECEIPT_FIXTURE_PATHS: &[&str] =
+    &[EXECUTION_FAILURE_RECEIPT_FIXTURE_PATH, EXECUTION_RECEIPT_FIXTURE_PATH];
 const RECEIPT_DOMAIN_OWNER: &str = "execution receipt domain";
 const RECEIPT_COMPATIBILITY_BEHAVIOR: &str =
     "default all-domain generation still emits every Rust-derived contract artifact";

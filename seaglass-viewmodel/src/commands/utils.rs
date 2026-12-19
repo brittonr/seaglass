@@ -150,9 +150,7 @@ mod tests {
     fn make_pipeline(ids: &[&str]) -> Pipeline {
         let mut p = Pipeline::default();
         for id in ids {
-            let mut node = Node::default();
-            node.id = id.to_string();
-            node.name = id.to_string();
+            let node = Node::new((*id).try_into().expect("valid fixture ID"), *id);
             p.pipeline.push(node);
         }
         p
@@ -266,7 +264,7 @@ mod tests {
 
     #[test]
     fn mark_node_dirty_sets_flag() {
-        let mut node = Node::default();
+        let mut node = Node::new("node_1".try_into().expect("valid fixture ID"), "Node 1");
         node.dirty = false;
         mark_node_dirty(&mut node);
         assert!(node.dirty);

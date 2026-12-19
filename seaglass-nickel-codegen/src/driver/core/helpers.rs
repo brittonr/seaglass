@@ -115,6 +115,14 @@ fn canonical_array_items<'a>(
     items
 }
 
+fn canonical_string_items<'a>(value: &'a serde_json::Value, context: &str) -> Vec<&'a str> {
+    let mut items: Vec<&str> = value_array(value, context)
+        .iter()
+        .map(|item| value_str(item, context))
+        .collect();
+    items.sort_unstable();
+    items
+}
 
 fn create_dir_all_or_exit(path: &std::path::Path, context: &str) {
     if let Err(error) = std::fs::create_dir_all(path) {

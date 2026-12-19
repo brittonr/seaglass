@@ -10,7 +10,7 @@
             });
             node.position = Some(seaglass_types::pipeline::position::Position::new(i as f32 * 10.0, i as f32 * 5.0));
             if i > 0 {
-                node.input_source = seaglass_types::pipeline::input_source::InputSource::Node(format!("node_{}", i - 1));
+                node.input_source = seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from(format!("node_{}", i - 1)).expect("valid fixture ID"));
             }
             p.pipeline.push(node);
         }
@@ -22,7 +22,7 @@
         assert_eq!(result.pipeline[99].id, "node_99");
         assert_eq!(
             result.pipeline[50].input_source,
-            seaglass_types::pipeline::input_source::InputSource::Node("node_49".to_string())
+            seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("node_49").expect("valid fixture ID"))
         );
     }
 

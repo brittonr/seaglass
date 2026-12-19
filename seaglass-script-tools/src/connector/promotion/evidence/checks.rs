@@ -131,12 +131,7 @@ pub fn check_s3(root: &std::path::Path) -> Result<()> {
     debug_assert!(!S3_PROMOTION_SCHEMA.is_empty());
 
     let fixture = claim::read_json(root, "docs/fixtures/s3-production-promotion-evidence.json")?;
-    let text = format!(
-        "{} {}",
-        claim::lowered_text(&fixture)?,
-        read(root.join("docs/s3-production-promotion-evidence.md"))?
-    )
-    .to_lowercase();
+    let text = claim::lowered_text(&fixture)?;
     claim::s3_identity(&fixture)?;
     claim::no_premature(
         &fixture,
@@ -150,14 +145,7 @@ pub fn check_s3(root: &std::path::Path) -> Result<()> {
             ));
         }
     }
-    for marker in S3_REQUIRED_DOC_MARKERS {
-        req(MarkerSearch {
-            text: &text,
-            marker,
-            label: "S3 promotion evidence",
-        })?;
-    }
-    for marker in S3_FORBIDDEN_DOC_MARKERS {
+    for marker in S3_FORBIDDEN_FIXTURE_MARKERS {
         forbid(MarkerSearch {
             text: &text,
             marker,
@@ -172,17 +160,6 @@ pub fn check_s3(root: &std::path::Path) -> Result<()> {
 fn read(path: impl AsRef<std::path::Path>) -> Result<String> {
     let p = path.as_ref();
     std::fs::read_to_string(p).map_err(|e| format!("could not read {}: {e}", p.display()))
-}
-
-fn req(search: MarkerSearch<'_>) -> Result<()> {
-    if search.text.contains(&search.marker.to_lowercase()) {
-        Ok(())
-    } else {
-        fail(format!(
-            "missing {} marker: {}",
-            search.label, search.marker
-        ))
-    }
 }
 
 fn forbid(search: MarkerSearch<'_>) -> Result<()> {

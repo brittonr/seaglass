@@ -627,19 +627,47 @@ mod tests {
         policy
     }
 
+    /// The checked policy scans no documents since the root agent notes were removed; these are
+    /// the two sources it carried, so candidate behavior stays covered.
+    fn policy_with_sources() -> AdvisoryPolicy {
+        let mut policy = checked_policy();
+        policy.candidate_sources = vec![
+            CandidateSource {
+                id: "tigerstyle-rollout".to_owned(),
+                title: "Tiger Style rollout backlog".to_owned(),
+                path: "AGENTS.md".to_owned(),
+                rule_id: "tigerstyle-backlog".to_owned(),
+                trigger_markers: vec!["Tiger Style".to_owned(), "backlog".to_owned()],
+                context_markers: vec![
+                    "seaglass-pipeline".to_owned(),
+                    "seaglass-web".to_owned(),
+                    "functional core".to_owned(),
+                ],
+                focus: "Identify a narrow cleanup target and the smallest focused replay that avoids known broad-workspace blockers.".to_owned(),
+            },
+            CandidateSource {
+                id: "cairn-evidence-hygiene".to_owned(),
+                title: "Cairn evidence and archive hygiene".to_owned(),
+                path: "AGENTS.md".to_owned(),
+                rule_id: "cairn-hygiene".to_owned(),
+                trigger_markers: vec!["Cairn".to_owned(), "archive".to_owned()],
+                context_markers: vec![
+                    "cairn validate".to_owned(),
+                    "evidence".to_owned(),
+                    "final status".to_owned(),
+                ],
+                focus: "Check for stale evidence paths, unresolved failure transcripts, or missing sync/archive validation.".to_owned(),
+            },
+        ];
+        validate_policy(&policy).expect("fixture policy must be internally consistent");
+        policy
+    }
+
     fn clean_snapshot() -> RepositorySnapshot {
         RepositorySnapshot {
             dirty_status: String::new(),
             active_cairn_changes: Vec::new(),
             documents: vec![
-                DocumentSnapshot {
-                    path: "autoresearch.md".to_owned(),
-                    text: "interaction_e2e_ms\nCurrent best official persisted split runner\ninteraction_command_palette_open_and_dismiss\nHistorical slowest tests\ninteraction_failures".to_owned(),
-                },
-                DocumentSnapshot {
-                    path: "autoresearch.ideas.md".to_owned(),
-                    text: "Next promising direction\nAvoid already-tried shortcuts\nsource edit\nfull rail stays green".to_owned(),
-                },
                 DocumentSnapshot {
                     path: "AGENTS.md".to_owned(),
                     text: "Tiger Style backlog seaglass-pipeline seaglass-web functional core\nCairn archive cairn validate evidence final status".to_owned(),
@@ -657,14 +685,13 @@ mod tests {
         assert_eq!(policy.loop_policy.default_mode, DRY_RUN_MODE);
         assert!(!policy.loop_policy.assisted_output_dir.is_empty());
         assert!(!policy.loop_policy.assisted_slug_prefix.is_empty());
-        assert!(!policy.candidate_sources.is_empty());
         assert!(!policy.vibethinker.output_contract.is_empty());
     }
 
     // r[verify advisory-review.policy-backed-candidates]
     #[test]
     fn ranks_matching_candidates_and_renders_advisory_packet() {
-        let policy = checked_policy();
+        let policy = policy_with_sources();
         let snapshot = clean_snapshot();
 
         let artifacts = build_artifacts(&policy, &snapshot, DRY_RUN_MODE, REPORT_PATH, PACKET_DIR)
@@ -674,7 +701,7 @@ mod tests {
         assert_eq!(artifacts.receipt.stop_reason, None);
         assert_eq!(
             artifacts.receipt.selected_candidate,
-            Some("interaction-e2e-ideas".to_owned())
+            Some("tigerstyle-rollout".to_owned())
         );
         assert_eq!(artifacts.assisted_plan, None);
         assert!(artifacts.receipt.assisted_files.is_empty());
@@ -689,7 +716,7 @@ mod tests {
     // r[verify advisory-review.bounded-dry-run-loop]
     #[test]
     fn dirty_tree_stops_without_selecting_candidate() {
-        let policy = checked_policy();
+        let policy = policy_with_sources();
         let mut snapshot = clean_snapshot();
         snapshot.dirty_status = "?? docs/untracked.md".to_owned();
 
@@ -708,7 +735,7 @@ mod tests {
     // r[verify advisory-review.assisted-draft-mode]
     #[test]
     fn assisted_mode_renders_lifecycle_draft_files() {
-        let policy = checked_policy();
+        let policy = policy_with_sources();
         let snapshot = clean_snapshot();
 
         let artifacts = build_artifacts(&policy, &snapshot, ASSISTED_MODE, REPORT_PATH, PACKET_DIR)
@@ -722,7 +749,7 @@ mod tests {
         assert_eq!(artifacts.receipt.stop_reason, None);
         assert_eq!(
             artifacts.receipt.assisted_change_slug,
-            Some("advisory-review-interaction-e2e-ideas".to_owned())
+            Some("advisory-review-tigerstyle-rollout".to_owned())
         );
         assert_eq!(plan.files.len(), 4);
         assert!(plan
@@ -743,7 +770,7 @@ mod tests {
     // r[verify advisory-review.assisted-draft-mode]
     #[test]
     fn assisted_mode_dirty_tree_stops_without_draft_files() {
-        let policy = checked_policy();
+        let policy = policy_with_sources();
         let mut snapshot = clean_snapshot();
         snapshot.dirty_status = "?? docs/untracked.md".to_owned();
 
@@ -762,7 +789,7 @@ mod tests {
     // r[verify advisory-review.bounded-dry-run-loop]
     #[test]
     fn unsupported_mode_stops_before_candidate_selection() {
-        let policy = checked_policy();
+        let policy = policy_with_sources();
         let snapshot = clean_snapshot();
 
         let artifacts = build_artifacts(&policy, &snapshot, "apply", REPORT_PATH, PACKET_DIR)
@@ -778,12 +805,12 @@ mod tests {
     // r[verify advisory-review.policy-backed-candidates]
     #[test]
     fn no_matching_documents_do_not_fabricate_candidates() {
-        let policy = checked_policy();
+        let policy = policy_with_sources();
         let snapshot = RepositorySnapshot {
             dirty_status: String::new(),
             active_cairn_changes: Vec::new(),
             documents: vec![DocumentSnapshot {
-                path: "autoresearch.md".to_owned(),
+                path: "AGENTS.md".to_owned(),
                 text: "unrelated notes".to_owned(),
             }],
         };
@@ -805,7 +832,7 @@ mod tests {
     // r[verify advisory-review.policy-backed-candidates]
     #[test]
     fn invalid_policy_rejects_unknown_rule_reference() {
-        let mut policy = checked_policy();
+        let mut policy = policy_with_sources();
         policy.candidate_sources[0].rule_id = "missing-rule".to_owned();
 
         let error = build_artifacts(
@@ -820,7 +847,7 @@ mod tests {
         assert_eq!(
             error,
             ReviewError::UnknownRule {
-                source_id: "interaction-e2e-runtime".to_owned(),
+                source_id: "tigerstyle-rollout".to_owned(),
                 rule_id: "missing-rule".to_owned(),
             }
         );

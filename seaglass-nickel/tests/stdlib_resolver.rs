@@ -5,7 +5,7 @@
 )]
 //! Tests for stdlib_resolver — import resolution for Nickel stdlib files.
 
-use seaglass_nickel::stdlib_resolver::{
+use seaglass_config_nickel::stdlib_resolver::{
     embedded_stdlib, preprocess_stdlib_imports, stdlib_filenames, STDLIB_FILENAMES,
 };
 use std::fmt::Display;
@@ -157,7 +157,7 @@ fn preprocessed_source_is_idempotent() {
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use super::must_ok;
-    use seaglass_nickel::stdlib_resolver::{materialize_stdlib_at, stdlib_dir};
+    use seaglass_config_nickel::stdlib_resolver::{materialize_stdlib_at, try_stdlib_dir};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static TEST_DIR_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -172,16 +172,17 @@ mod native {
 
     #[test]
     fn stdlib_dir_exists() {
-        let dir = must_ok(stdlib_dir(), "materialize stdlib dir");
-        assert!(dir.exists(), "stdlib dir should exist: {}", dir.display());
-        assert!(dir.is_dir());
+        let dir = must_ok(try_stdlib_dir(), "materialize stdlib dir");
+        let path = dir.path();
+        assert!(path.exists(), "stdlib dir should exist: {}", path.display());
+        assert!(path.is_dir());
     }
 
     #[test]
     fn stdlib_dir_contains_files() {
-        let dir = must_ok(stdlib_dir(), "materialize stdlib dir");
+        let dir = must_ok(try_stdlib_dir(), "materialize stdlib dir");
         for filename in super::STDLIB_FILENAMES {
-            let path = dir.join(filename);
+            let path = dir.path().join(filename);
             assert!(path.exists(), "missing: {}", path.display());
             let metadata = must_ok(std::fs::metadata(&path), "read stdlib file metadata");
             assert!(metadata.len() > 0, "{filename} should not be empty");
@@ -189,10 +190,22 @@ mod native {
     }
 
     #[test]
-    fn stdlib_dir_is_stable_across_calls() {
-        let a = must_ok(stdlib_dir(), "materialize stdlib dir");
-        let b = must_ok(stdlib_dir(), "reuse stdlib dir");
-        assert_eq!(a, b, "OnceLock should return the same path");
+    fn stdlib_dir_is_removed_when_dropped() {
+        let dir = must_ok(try_stdlib_dir(), "materialize stdlib dir");
+        let path = dir.path().to_path_buf();
+        assert!(
+            path.is_dir(),
+            "stdlib dir should exist while held: {}",
+            path.display()
+        );
+
+        drop(dir);
+
+        assert!(
+            !path.exists(),
+            "stdlib dir must not outlive its owner: {}",
+            path.display()
+        );
     }
 
     #[test]

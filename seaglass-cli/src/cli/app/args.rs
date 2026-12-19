@@ -4,16 +4,16 @@ pub(super) fn main() -> Vec<clap::Arg> {
             .short('p')
             .long("pipeline")
             .value_name("FILE")
-            .help("Pipeline definition file (.ncl)")
+            .help("Pipeline definition file (.ncl, .json, .sg, .pr, .prb)")
             .required(false),
         clap::Arg::new("lib-path")
             .long("lib-path")
             .value_name("DIR")
-            .help("Directory for Nickel import resolution (repeatable)")
+            .help("Directory for Nickel import resolution (repeatable; SEAGLASS_LIB_PATH adds colon-separated directories)")
             .action(clap::ArgAction::Append),
         clap::Arg::new("skip-unchanged")
             .long("skip-unchanged")
-            .help("Skip processing nodes where input data hasn't changed")
+            .help("Skip nodes whose inputs are unchanged since an earlier run in the same session; a fresh CLI run has no prior state to skip")
             .action(clap::ArgAction::SetTrue),
         clap::Arg::new("enable-type-inference")
             .long("enable-type-inference")
@@ -21,11 +21,11 @@ pub(super) fn main() -> Vec<clap::Arg> {
             .action(clap::ArgAction::SetTrue),
         clap::Arg::new("dry-run")
             .long("dry-run")
-            .help("Preview transformations without saving output")
+            .help("Plan the run without executing transformations or saving output")
             .action(clap::ArgAction::SetTrue),
         clap::Arg::new("show-data-preview")
             .long("show-data-preview")
-            .help("Opt in to printing dry-run row previews; sensitive columns are redacted")
+            .help("Print a redacted row preview, which requires an executed run (not --dry-run)")
             .action(clap::ArgAction::SetTrue),
         clap::Arg::new("profile")
             .long("profile")
@@ -52,26 +52,37 @@ pub(super) fn io() -> Vec<clap::Arg> {
             .value_name("FILE")
             .help("Output file path (overrides pipeline setting)")
             .required(false),
+        clap::Arg::new("provider-root")
+            .long("provider-root")
+            .value_name("DIRECTORY")
+            .help("Authorize local-file provider endpoints (seaglass-local-file read_local_artifact/write_local_artifact) under this existing directory; plain io paths do not use it")
+            .required(false),
+        clap::Arg::new("provider-port")
+            .long("provider-port")
+            .value_name("FILE")
+            .help("Authorize an out-of-process provider port from a host-supplied JSON config file (seaglass.process-port-host.v1; repeatable; mutually exclusive with --provider-root)")
+            .action(clap::ArgAction::Append)
+            .required(false),
         clap::Arg::new("rules")
             .long("rules")
             .value_name("FILE")
-            .help("Validation rules file (.sgr for Automerge, .json/.yaml for import)")
+            .help("Unsupported: author validation rules on the pipeline nodes instead of passing a file")
             .required(false),
         clap::Arg::new("mapping")
             .long("mapping")
             .value_name("FILE")
-            .help("Field mapping file (.sgm for Automerge, .json for import)")
+            .help("Unsupported: this CLI cannot apply mapping documents (the Mapping transformation is not available)")
             .required(false),
         clap::Arg::new("save-sg")
             .long("save-sg")
             .value_name("FILE")
-            .help("Save pipeline as Automerge .sg binary after execution")
+            .help("Save pipeline as Automerge .sg binary after execution (also written during --dry-run, and after a failed run); --input/--output overrides are recorded")
             .required(false),
         clap::Arg::new("log-file")
             .short('l')
             .long("log-file")
             .value_name("FILE")
-            .help("Log validation failures to this file")
+            .help("Write CLI logs (including validation failures) to this file")
             .required(false),
         clap::Arg::new("validation-report")
             .long("validation-report")
@@ -88,6 +99,17 @@ pub(super) fn io() -> Vec<clap::Arg> {
             .value_name("FILE")
             .help("Write the execution audit receipt as pretty JSON")
             .required(false),
+        clap::Arg::new("rejected-output")
+            .long("rejected-output")
+            .value_name("FILE")
+            .help("Write every row that fails an enabled validation rule to this file (.csv, .json, .parquet, .arrow, .xlsx); overrides validation.rejected_output")
+            .required(false),
+        clap::Arg::new("on-failure")
+            .long("on-failure")
+            .value_name("MODE")
+            .value_parser(["keep", "split"])
+            .help("keep leaves failing rows in each node's output (default); split removes them before downstream work; overrides validation.on_failure")
+            .required(false),
         clap::Arg::new("execution-timestamp")
             .long("execution-timestamp")
             .value_name("RFC3339")
@@ -100,7 +122,9 @@ pub(super) fn performance() -> Vec<clap::Arg> {
     vec![
         clap::Arg::new("track-memory")
             .long("track-memory")
-            .help("Track and report memory usage per node")
+            .help(
+                "Track and report memory usage per node (source-bounded streaming keeps no per-node frames, so it is downgraded)",
+            )
             .action(clap::ArgAction::SetTrue),
         clap::Arg::new("enable-memory-budget")
             .long("enable-memory-budget")
@@ -114,11 +138,11 @@ pub(super) fn performance() -> Vec<clap::Arg> {
         clap::Arg::new("max-output-rows")
             .long("max-output-rows")
             .value_name("ROWS")
-            .help("Maximum output rows the execution sink admits before failing closed (default: 1,000,000)")
+            .help("Maximum output rows (positive) the execution sink admits before failing closed (default: 1,000,000)")
             .required(false),
         clap::Arg::new("overwrite")
             .long("overwrite")
-            .help("Permit atomic replacement of an existing output file")
+            .help("Permit atomic replacement of an existing output file (refused with --enable-streaming)")
             .action(clap::ArgAction::SetTrue),
         clap::Arg::new("no-lazy")
             .long("no-lazy")

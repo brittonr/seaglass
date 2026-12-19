@@ -13,6 +13,8 @@
 //! r[impl pipeline-execution.radicle-execution-graph-source.compatibility.scenario.agree]
 
 use crate::pipeline::input_source::InputSource;
+use crate::pipeline::transformation::additional_table_node_ids;
+use crate::parsed::TransformationType;
 use crate::pipeline::{Node, Pipeline};
 use seaglass_execution_graph::{
     admit_graph, would_create_cycle, ExecutionEdge, ExecutionGraph, ExecutionNode,
@@ -34,13 +36,26 @@ impl PipelineDag {
     /// Build a dependency graph from a node slice.
     pub fn from_nodes(nodes: &[Node]) -> Self {
         Self {
-            graph: execution_graph_from_nodes(nodes),
+            graph: execution_graph_from_nodes(nodes, &[]),
         }
     }
 
     /// Build a dependency graph from a pipeline.
     pub fn from_pipeline(pipeline: &Pipeline) -> Self {
         Self::from_nodes(&pipeline.pipeline)
+    }
+
+    /// Build a graph with supplemental source-to-target edges supplied by the planner.
+    ///
+    /// Built-in SQL edges are included by `from_nodes`; capability-declared
+    /// dependencies of other transformations can be supplied here.
+    pub fn from_pipeline_with_dependencies(
+        pipeline: &Pipeline,
+        dependencies: &[(String, String)],
+    ) -> Self {
+        Self {
+            graph: execution_graph_from_nodes(&pipeline.pipeline, dependencies),
+        }
     }
 
     /// Get groups of nodes that can be executed in parallel.
@@ -141,13 +156,13 @@ pub fn has_cycle(nodes: &[Node], from_id: impl AsRef<str>, to_id: impl AsRef<str
     debug_assert!(!from_id.is_empty(), "from_id must not be empty");
     debug_assert!(!to_id.is_empty(), "to_id must not be empty");
 
-    would_create_cycle(&execution_graph_from_nodes(nodes), from_id, to_id)
+    would_create_cycle(&execution_graph_from_nodes(nodes, &[]), from_id, to_id)
 }
 
-fn execution_graph_from_nodes(nodes: &[Node]) -> ExecutionGraph {
+fn execution_graph_from_nodes(nodes: &[Node], dependencies: &[(String, String)]) -> ExecutionGraph {
     let node_ids = nodes
         .iter()
-        .map(|node| node.id.clone())
+        .map(|node| node.id.to_string())
         .collect::<BTreeSet<_>>();
     let graph_nodes = node_ids
         .iter()
@@ -158,8 +173,25 @@ fn execution_graph_from_nodes(nodes: &[Node]) -> ExecutionGraph {
 
     for node in nodes {
         add_input_edge(&node_ids, &mut edges, &node.id, &node.input_source);
-        if let Some(join_source) = &node.join_source {
+        if let Some(join_source) = node.join_source.as_ref().filter(|_| node.has_enabled_join()) {
             add_input_edge(&node_ids, &mut edges, &node.id, join_source);
+        }
+        for transformation in &node.transformations {
+            if !transformation.enabled || transformation.type_name != TransformationType::SqlQuery {
+                continue;
+            }
+            if let Some(sources) = additional_table_node_ids(transformation, "additional_tables") {
+                for source in sources {
+                    if node_ids.contains(&source) {
+                        edges.insert((source, node.id.to_string()));
+                    }
+                }
+            }
+        }
+    }
+    for (source, target) in dependencies {
+        if node_ids.contains(source) && node_ids.contains(target) {
+            edges.insert((source.clone(), target.clone()));
         }
     }
 

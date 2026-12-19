@@ -10,7 +10,8 @@ seaglass-types = { path = "../seaglass-types" }
 seaglass-ui-model = { path = "../seaglass-ui-model" }
 seaglass-kernel = { path = "../seaglass-kernel" }
 seaglass-sql = { path = "../seaglass-sql" }
-seaglass-nickel = { path = "../seaglass-nickel" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-nickel-eval = { path = "../seaglass-nickel-eval" }
 
 # Split crates (facade re-exports)
 seaglass-validation-core = { path = "../seaglass-validation-core" }

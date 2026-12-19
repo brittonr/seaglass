@@ -1,14 +1,18 @@
 {
   "version": "0.1.0",
   "metadata": {
+    "name": "",
+    "version": "",
     "created_at": "2026-04-25T00:00:00Z",
     "description": "Basic uppercase runtime fixture pipeline",
     "author": "runtime matrix fixture",
     "tags": []
   },
   "io": {
-    "input_files": [],
-    "output_file": null,
+    "input_files": [
+      "runtime/data/basic_input.csv"
+    ],
+    "output_file": "runtime/expected/basic_output.csv",
     "input_format": "csv",
     "output_format": "csv",
     "delimiter": ",",
@@ -17,25 +21,25 @@
   },
   "execution": {
     "parallel": false,
-    "batch_size_rows": 0,
-    "log_level": "",
+    "batch_size_rows": 1000,
+    "log_level": "info",
     "materialized_results_enabled": false,
-    "memory_limit_mb": 0,
-    "timeout_secs": 0,
-    "validate_input": false,
-    "validate_output": false,
+    "memory_limit_mb": 512,
+    "timeout_secs": 300,
+    "validate_input": true,
+    "validate_output": true,
     "enable_type_inference": false
   },
   "validation": {
-    "enabled": false,
+    "enabled": true,
     "stop_on_error": false,
-    "max_errors_count": 0,
-    "max_warnings_count": 0,
-    "validate_types": false,
-    "validate_ranges": false,
-    "validate_formats": false,
-    "validate_business_rules": false,
-    "validate_references": false
+    "max_errors_count": 100,
+    "max_warnings_count": 1000,
+    "validate_types": true,
+    "validate_ranges": true,
+    "validate_formats": true,
+    "validate_business_rules": true,
+    "validate_references": true
   },
   "pipeline": [
     {

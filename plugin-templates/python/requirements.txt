@@ -1,0 +1,1 @@
+extism-python-pdk>=1.0.0

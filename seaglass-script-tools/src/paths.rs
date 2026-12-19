@@ -36,6 +36,45 @@ pub fn normalize_relative_path(repo_root: &std::path::Path, path: &std::path::Pa
     relative.to_string_lossy().replace('\\', "/")
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum TrackedFilesError {
+    #[error("could not run git ls-files in {root}: {source}")]
+    Spawn {
+        root: String,
+        source: std::io::Error,
+    },
+    #[error("git ls-files failed in {root}: {stderr}")]
+    Failed { root: String, stderr: String },
+}
+
+/// Repo-relative paths of every file in the git index of `repo_root`, sorted.
+pub fn tracked_files(
+    repo_root: &std::path::Path,
+) -> std::result::Result<Vec<String>, TrackedFilesError> {
+    assert!(!repo_root.as_os_str().is_empty());
+    let output = std::process::Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(repo_root)
+        .output()
+        .map_err(|source| TrackedFilesError::Spawn {
+            root: repo_root.display().to_string(),
+            source,
+        })?;
+    if !output.status.success() {
+        return Err(TrackedFilesError::Failed {
+            root: repo_root.display().to_string(),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    let mut files: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

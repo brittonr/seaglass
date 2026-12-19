@@ -29,13 +29,13 @@ pub const WHERE_TEMPLATES: &[WhereClauseTemplate] = &[
     // String patterns
     WhereClauseTemplate {
         name: "Starts With",
-        pattern: "{column} MATCHES '^{prefix}'",
+        pattern: "{column} MATCHES '{prefix}.*'",
         description: "Text starting with specific characters",
         category: "Text",
     },
     WhereClauseTemplate {
         name: "Ends With",
-        pattern: "{column} MATCHES '{suffix}$'",
+        pattern: "{column} MATCHES '.*{suffix}'",
         description: "Text ending with specific characters",
         category: "Text",
     },

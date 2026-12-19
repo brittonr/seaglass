@@ -38,10 +38,9 @@ pub fn serialize_pipeline_with_codecs(
     codecs: PipelineCodecSet<'_>,
 ) -> Result<Vec<u8>, PipelineFormatError> {
     match format {
-        PipelineFormat::Nickel => codecs
-            .nickel_codec()?
-            .encode(pipeline)
-            .map(|s| s.into_bytes()),
+        PipelineFormat::Nickel => {
+            codecs.nickel_codec()?.encode(pipeline).map(|s| s.into_bytes())
+        }
         PipelineFormat::Json => serialize_pipeline_spec_json(&pipeline.durable_spec()),
         PipelineFormat::SeaglassBinary => codecs.document_codec()?.encode(pipeline),
         PipelineFormat::PreservesText => {
@@ -127,22 +126,26 @@ pub fn deserialize_pipeline_with_limits_and_codecs(
             })?;
             deserialize_pipeline_str_with_limits(text, format, limits)
         }
-        PipelineFormat::SeaglassBinary => codecs
-            .document_codec()?
-            .decode(bytes, limits.document_codec),
+        PipelineFormat::SeaglassBinary => codecs.document_codec()?.decode(bytes, limits.document_codec),
         PipelineFormat::PreservesText => deserialize_pipeline_spec_preserves(
             bytes,
             seaglass_preserves::PreservesSyntax::Text,
             limits,
         )
-        .map(|spec| seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)),
+        .and_then(|spec| {
+            seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)
+                .map_err(PipelineFormatError::from)
+        }),
         PipelineFormat::PreservesBinary => deserialize_pipeline_spec_preserves(
             bytes,
             seaglass_preserves::PreservesSyntax::Packed,
             limits,
         )
-        .map(|spec| seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)),
-    }
+        .and_then(|spec| {
+            seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)
+                .map_err(PipelineFormatError::from)
+        }),
+}
 }
 
 /// Deserialize text through the mutable `Pipeline` compatibility API.
@@ -203,14 +206,18 @@ pub fn deserialize_pipeline_str_with_limits_and_codecs(
         PipelineFormat::Nickel => codecs.nickel_codec()?.decode(text),
         PipelineFormat::Json => {
             let spec = parse_pipeline_spec_json_str(text)?;
-            Ok(seaglass_types::pipeline::Pipeline::from_durable_spec(&spec))
+            seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)
+                .map_err(PipelineFormatError::from)
         }
         PipelineFormat::PreservesText => deserialize_pipeline_spec_preserves(
             text.as_bytes(),
             seaglass_preserves::PreservesSyntax::Text,
             limits,
         )
-        .map(|spec| seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)),
+        .and_then(|spec| {
+            seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)
+                .map_err(PipelineFormatError::from)
+        }),
         PipelineFormat::SeaglassBinary | PipelineFormat::PreservesBinary => {
             Err(PipelineFormatError::DataLoading(format!(
                 "{} is a binary format — use deserialize_pipeline(bytes, ..) instead",

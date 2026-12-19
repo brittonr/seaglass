@@ -11,7 +11,7 @@ fn local_file_provider_writes_parquet_payload_and_redacts_receipt() {
             provider: LOCAL_FILE_PROVIDER_NAME.to_string(),
             endpoint: LOCAL_FILE_SINK_ENDPOINT.to_string(),
             params: local_file_params_with_format!("nested/out.parquet", "parquet"),
-            input: data_payload_with_format(DataPlaneFormat::Parquet, b"PAR1".to_vec()),
+            input: local_file_payload_with_format(DataPlaneFormat::Parquet, b"PAR1".to_vec()),
             limits: abi_limits(),
             allowed_capabilities: local_file_capabilities(),
         })
@@ -21,9 +21,15 @@ fn local_file_provider_writes_parquet_payload_and_redacts_receipt() {
         std::fs::read(root.join("nested/out.parquet")).unwrap(),
         b"PAR1"
     );
-    let endpoint_ref = response.receipt.endpoint_ref.as_deref().unwrap_or_default();
-    assert!(endpoint_ref.contains("path=nested/out.parquet"));
-    assert!(endpoint_ref.contains("schema_hash=schema-hash"));
+    let endpoint_ref = response.receipt.endpoint_ref.as_deref().expect("redacted endpoint");
+    let data_hash = blake3::hash(b"PAR1").to_hex().to_string();
+    assert!(endpoint_ref.contains("path_hash="));
+    assert!(endpoint_ref.contains(&data_hash));
+    assert!(!endpoint_ref.contains("nested/out.parquet"));
+    assert!(!endpoint_ref.contains("schema-hash"));
+    assert_eq!(response.receipt.output_data_hash.as_deref(), Some(data_hash.as_str()));
+    assert!(response.receipt.input_schema_hash.is_none());
+    assert!(response.receipt.output_schema_hash.is_none());
     assert!(!endpoint_ref.contains(root.to_string_lossy().as_ref()));
     assert!(!endpoint_ref.contains("PAR1"));
     let _cleanup_after = std::fs::remove_dir_all(&root);
@@ -94,15 +100,15 @@ fn local_file_provider_preserves_existing_sink_without_overwrite_policy() {
         provider: LOCAL_FILE_PROVIDER_NAME.to_string(),
         endpoint: LOCAL_FILE_SINK_ENDPOINT.to_string(),
         params: local_file_params("existing.arrow"),
-        input: data_payload(b"replacement".to_vec()),
+        input: local_file_payload(b"replacement".to_vec()),
         limits: abi_limits(),
         allowed_capabilities: local_file_capabilities(),
     });
 
     assert!(matches!(
         result,
-        Err(TransformRegistryError::LocalEndpointFailed { function, .. })
-            if function == "sink"
+        Err(TransformRegistryError::LocalEndpointDenied { function, reason })
+            if function == "sink" && reason.contains("refuses an existing artifact")
     ));
     assert_eq!(
         std::fs::read(root.join("existing.arrow")).unwrap(),
@@ -161,7 +167,7 @@ fn local_file_provider_rejects_oversized_source_payload() {
 
     assert!(matches!(
         result,
-        Err(TransformRegistryError::LocalEndpointFailed { function, reason })
+        Err(TransformRegistryError::LocalEndpointDenied { function, reason })
             if function == "source" && reason.contains("max_payload_bytes")
     ));
     let _cleanup_after = std::fs::remove_dir_all(&root);

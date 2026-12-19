@@ -47,18 +47,6 @@
         assert_eq!(result.pipeline[0].transformations[1].column, "col_b");
     }
 
-    #[test]
-    fn hydrate_rejects_empty_node_id_without_mutating() {
-        let mut p = make_empty_pipeline();
-        let mut node = make_node(NodeFixture {
-            id: "valid",
-            name: "Invalid",
-        });
-        node.id.clear();
-        p.pipeline = vec![node];
-
-        assert_root_stays_empty_after_hydrate_error(&p, "pipeline node id must not be empty");
-    }
 
     #[test]
     fn hydrate_rejects_empty_node_name_without_mutating() {
@@ -103,37 +91,6 @@
         assert_hydrate_validation_error(&p, "pipeline node 'n1' position must be finite");
     }
 
-    #[test]
-    fn hydrate_rejects_empty_node_input_source_without_mutating() {
-        let mut p = make_empty_pipeline();
-        let mut node = make_node(NodeFixture {
-            id: "n1",
-            name: "Invalid",
-        });
-        node.input_source = seaglass_types::pipeline::input_source::InputSource::Node(String::new());
-        p.pipeline = vec![node];
-
-        assert_hydrate_validation_error(
-            &p,
-            "pipeline node 'n1' input source node id must not be empty",
-        );
-    }
-
-    #[test]
-    fn hydrate_rejects_empty_join_source_without_mutating() {
-        let mut p = make_empty_pipeline();
-        let mut node = make_node(NodeFixture {
-            id: "n1",
-            name: "Invalid",
-        });
-        node.join_source = Some(seaglass_types::pipeline::input_source::InputSource::NodeUnmatched(String::new()));
-        p.pipeline = vec![node];
-
-        assert_hydrate_validation_error(
-            &p,
-            "pipeline node 'n1' join source node id must not be empty",
-        );
-    }
 
     #[test]
     fn hydrate_rejects_invalid_transformation_boundary_values_without_mutating() {

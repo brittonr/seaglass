@@ -3,6 +3,9 @@ const ARCHIVE_DIR: &str = ".cairn/archive";
 const ACCEPTED_SPECS_DIR: &str = ".cairn/specs";
 const SPEC_FILE_NAME: &str = "spec.md";
 const SPECS_DIR_NAME: &str = "specs";
+const TASKS_FILE_NAME: &str = "tasks.md";
+const ACTIVE_CHANGE_REFERENCE: &str = ".cairn/changes/";
+const FIRST_LINE_NUMBER: usize = 1;
 const SUCCESS_MESSAGE: &str = "cairn sync/archive hygiene ok: archives and specs are clean";
 const EPOCH_ARCHIVE_PREFIX: &str = "1970-01-01-";
 const DATE_PREFIX_LEN: usize = 11;
@@ -23,10 +26,25 @@ const FORBIDDEN_DURABLE_SPEC_MARKERS: &[&str] = &[
     "Result: FAIL",
     ".cairn/archive/",
     ".cairn/changes/",
+    // The pre-Cairn location of archived change evidence.
+    "openspec/changes/archive/",
     "closeout-validation.log",
     "baseline-validation.log",
     "implementation-validation.log",
+    // Steps of the modularity package template: obligations on one change's own process, not
+    // behavior the accepted spec can require.
+    "change starts or finishes",
+    "migration slice is selected",
+    "the slice SHALL name",
+    "the change SHALL name",
+    "WHEN behavior is classified",
+    "package checks SHALL prove",
 ];
+/// Change-local traceability lines that belong in delta specs only; a line starting with one
+/// of these in an accepted spec leaked from a delta sync. The spec template writes them as
+/// list items, so a leading bullet does not hide them.
+const FORBIDDEN_DURABLE_SPEC_LINE_PREFIXES: &[&str] = &["Trace:", "Verification:"];
+const LIST_BULLETS: &[&str] = &["- ", "* ", "+ "];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
@@ -71,11 +89,18 @@ pub struct AcceptedSpecInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedTasksInput {
+    pub archive_name: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub active_changes: Vec<String>,
     pub archive_names: Vec<String>,
     pub delta_specs: Vec<DeltaSpec>,
     pub accepted_specs: Vec<AcceptedSpecInput>,
+    pub archived_tasks: Vec<ArchivedTasksInput>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +110,7 @@ pub struct Report {
     pub archive_spec_count: usize,
     pub accepted_spec_count: usize,
     pub materialized_requirement_count: usize,
+    pub archived_tasks_count: usize,
 }
 
 struct ActiveChangeDeletionPolicyInput<'a> {
@@ -104,6 +130,10 @@ struct MaterializationPolicy<'a> {
 
 struct StalePolicy<'a> {
     accepted_specs: &'a [AcceptedSpecInput],
+}
+
+struct ArchivedTasksPolicy<'a> {
+    archived_tasks: &'a [ArchivedTasksInput],
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -132,6 +162,18 @@ pub enum Error {
         relative_spec_path: String,
         marker: &'static str,
     },
+    #[error(
+        "accepted spec {relative_spec_path}:{line} starts with change-local traceability marker {marker}"
+    )]
+    DurableSpecForbiddenLineMarker {
+        relative_spec_path: String,
+        line: usize,
+        marker: &'static str,
+    },
+    #[error(
+        ".cairn/archive/{archive}/tasks.md:{line} references the active change directory .cairn/changes/; point at the archived path instead"
+    )]
+    ArchivedTasksActiveChangeReference { archive: String, line: usize },
     #[error("missing Cairn directory: {path}")]
     MissingDirectory { path: &'static str },
     #[error("failed to read {path}: {message}")]
@@ -176,10 +218,14 @@ pub fn validate(input: &Input, options: &Options) -> Result<Report> {
     rules::validate_stale_reference_scan_policy(&StalePolicy {
         accepted_specs: &input.accepted_specs,
     })?;
+    rules::validate_archived_task_references(&ArchivedTasksPolicy {
+        archived_tasks: &input.archived_tasks,
+    })?;
 
     Ok(Report {
         active_change_count: input.active_changes.len(),
         archive_count: input.archive_names.len(),
+        archived_tasks_count: input.archived_tasks.len(),
         archive_spec_count: input.delta_specs.len(),
         accepted_spec_count: input.accepted_specs.len(),
         materialized_requirement_count,

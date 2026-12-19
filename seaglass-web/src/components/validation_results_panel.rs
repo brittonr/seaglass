@@ -25,12 +25,16 @@ pub fn ValidationResultsPanel() -> Element {
     let selected_node_id = pipeline.selected_node_id.clone();
     let display_data = extract_validation_display_data(&pipeline, selected_node_id.as_deref());
     let validation_summary = display_data.summary;
-    let warnings = selected_node_id
+    let selected_report = selected_node_id
         .as_deref()
         .and_then(|id| pipeline.get_node_by_id(id))
-        .and_then(|node| node.validation_report.as_ref())
+        .and_then(|node| node.validation_report.as_ref());
+    let warnings = selected_report
         .map(|report| report.warnings.as_slice())
         .unwrap_or(&[]);
+    let warning_count = selected_report
+        .map(|report| report.issue_counts().warnings)
+        .unwrap_or(0);
     let all_errors: Vec<ValidationErrorRecord> = display_data
         .aggregate_errors
         .iter()
@@ -38,7 +42,10 @@ pub fn ValidationResultsPanel() -> Element {
         .cloned()
         .collect();
     let grouped = group_validation_results(&all_errors);
-    let has_content = !all_errors.is_empty() || !warnings.is_empty();
+    let has_content = validation_summary
+        .as_ref()
+        .is_some_and(|summary| summary.total_errors > 0)
+        || warning_count > 0;
 
     // Expand/collapse state: first group expanded, rest collapsed
     let mut collapsed_set = use_signal(|| std::collections::HashSet::<usize>::new());
@@ -71,8 +78,8 @@ pub fn ValidationResultsPanel() -> Element {
                 class: "panel-content flex-1 overflow-y-auto p-md",
 
                 if let Some(summary) = &validation_summary {
-                    if summary.total_errors > 0 || !warnings.is_empty() {
-                        ValidationSummaryBar { summary: summary.clone(), warning_count: warnings.len() }
+                    if summary.total_errors > 0 || warning_count > 0 {
+                        ValidationSummaryBar { summary: summary.clone(), warning_count }
                     }
                 }
 
@@ -86,15 +93,18 @@ pub fn ValidationResultsPanel() -> Element {
                         global_radio,
                     }
                 }
-                if !warnings.is_empty() {
+                if warning_count > 0 {
                     section { class: "validation-warning-section",
-                        h3 { class: "text-secondary text-xs font-semibold", "Warnings ({warnings.len()})" }
+                        h3 { class: "text-secondary text-xs font-semibold", "Warnings ({warning_count})" }
                         for (index, warning) in warnings.iter().enumerate() {
                             div {
                                 key: "warning-{index}",
                                 class: "validation-warning-item validation-item text-xs",
                                 "{warning}"
                             }
+                        }
+                        if warnings.len() < warning_count {
+                            p { class: "text-secondary text-xs", "Showing {warnings.len()} of {warning_count} warning details." }
                         }
                     }
                 }
@@ -224,6 +234,8 @@ fn ResultsPanelHeader(
 
 #[component]
 fn ValidationSummaryBar(summary: PipelineValidationSummary, warning_count: usize) -> Element {
+    let sampled_error_count = summary.row_errors.saturating_add(summary.aggregate_errors);
+    let has_omitted_errors = summary.total_errors > sampled_error_count;
     rsx! {
         div { class: "validation-summary-section mb-md p-sm bg-secondary panel-elevated",
             div { class: "validation-summary-stats",
@@ -239,22 +251,25 @@ fn ValidationSummaryBar(summary: PipelineValidationSummary, warning_count: usize
                 }
                 if summary.row_errors > 0 {
                     div { class: "flex items-center gap-sm",
-                        span { class: "text-secondary", "Rows:" }
+                        span { class: "text-secondary", if has_omitted_errors { "Rows (sample):" } else { "Rows:" } }
                         span { class: "font-semibold", "{summary.row_errors}" }
                     }
                 }
                 if summary.aggregate_errors > 0 {
                     div { class: "flex items-center gap-sm",
-                        span { class: "text-secondary", "Agg:" }
+                        span { class: "text-secondary", if has_omitted_errors { "Agg (sample):" } else { "Agg:" } }
                         span { class: "font-semibold", "{summary.aggregate_errors}" }
                     }
                 }
                 if summary.affected_rows > 0 {
                     div { class: "flex items-center gap-sm",
-                        span { class: "text-secondary", "Affected:" }
+                        span { class: "text-secondary", if has_omitted_errors { "Affected (sample):" } else { "Affected:" } }
                         span { class: "font-semibold text-warning", "{summary.affected_rows}" }
                     }
                 }
+            }
+            if has_omitted_errors {
+                p { class: "text-secondary text-xs", "Showing {sampled_error_count} of {summary.total_errors} error details." }
             }
         }
     }

@@ -53,6 +53,43 @@ fn translate_not_in_list() {
     assert!(first_bool(&result));
 }
 
+#[test]
+fn empty_membership_ast_preserves_operand_rows_nulls_and_aggregate_cardinality() {
+    let frame = must_ok(df!("n" => [Some(1_i64),None,Some(3),None], "g" => [1_i64,1,2,2]), "membership operands");
+    let mut chunked = frame.head(Some(1));
+    must_ok(chunked.vstack_mut(&frame.slice(1,3)), "chunked membership operands");
+    for input in [frame.clone(),frame.slice(1,3),chunked,frame.head(Some(0))] {
+        for negated in [false,true] {
+            for value in ["n","n + 1","CAST(n AS STRING)","ARRAY[n,NULL]","MAX(n) OVER (PARTITION BY g)"] {
+                let ast = sqlparser::ast::Expr::InList { expr: Box::new(parse_expr(value)), list: Vec::new(), negated };
+                let output = eval_expr(translate_expr(&ast).alias("value"), &input);
+                assert_eq!(must_ok(must_ok(output.column("value"), "membership result").bool(), "Boolean membership").iter().collect::<Vec<_>>(),vec![Some(negated);input.height()],"{value}, negated={negated}");
+            }
+            for value in ["NULL","1","MAX(n)","COUNT(n)"] {
+                let ast = sqlparser::ast::Expr::InList { expr: Box::new(parse_expr(value)), list: Vec::new(), negated };
+                let output = eval_expr(translate_expr(&ast).alias("value"), &input);
+                assert_eq!(must_ok(must_ok(output.column("value"), "scalar membership").bool(), "Boolean membership").iter().collect::<Vec<_>>(),[Some(negated)],"{value}");
+            }
+            let ast = sqlparser::ast::Expr::InList { expr: Box::new(parse_expr("MAX(n)")), list: Vec::new(), negated };
+            let grouped = must_ok(input.clone().lazy().group_by([col("g")]).agg([translate_expr(&ast).alias("value")]).collect(), "grouped membership");
+            assert_eq!(must_ok(must_ok(grouped.column("value"), "grouped result").bool(), "grouped Boolean").iter().collect::<Vec<_>>(),vec![Some(negated);if input.height() == 0 {0} else {2}]);
+        }
+    }
+}
+
+#[test]
+fn empty_membership_ast_cannot_discard_missing_bindings_or_invalid_casts() {
+    let frame = must_ok(df!("n" => [1_i64,2,3]), "membership bindings");
+    for input in [frame.clone(),frame.head(Some(0))] {
+        for value in ["missing","MAX(missing)","CAST(ARRAY[1] AS INTEGER)"] {
+            for negated in [false,true] {
+                let ast = sqlparser::ast::Expr::InList { expr: Box::new(parse_expr(value)), list: Vec::new(), negated };
+                assert!(input.clone().lazy().select([translate_expr(&ast)]).collect().is_err(),"{value}, negated={negated}");
+            }
+        }
+    }
+}
+
 // --- CASE ---
 
 #[test]
@@ -109,14 +146,14 @@ fn translate_lower_function() {
 #[test]
 fn translate_length_function() {
     let result = translated_sample("LENGTH(name)");
-    let val = first_u32(&result);
+    let val = first_i64(&result);
     assert_eq!(val, 5);
 }
 
 #[test]
 fn translate_char_length_alias() {
     let result = translated_sample("CHAR_LENGTH(name)");
-    let val = first_u32(&result);
+    let val = first_i64(&result);
     assert_eq!(val, 5);
 }
 
@@ -209,28 +246,44 @@ fn translate_floor_and_ceil_functions() {
 }
 
 #[test]
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::missing_const_fn,
-        reason = "test target exercises runtime-only APIs and cannot be a const function"
-    )
-)]
-fn unsupported_ceiling_alias_error_mentions_current_engine() {
-    let parsed = parse_expr("CEILING(x)");
-    let err = match seaglass_sql::engine::polars_translator::translate(&parsed) {
-        Ok(_) => {
-            assert!(
-                false,
-                "CEILING translation should fail on the current engine"
-            );
-            std::process::abort();
-        }
-        Err(error) => error,
-    };
-    let text = err.to_string();
-    assert!(text.contains("Unknown function"), "error: {text}");
-    assert!(!text.contains("DataFusion"), "error: {text}");
+fn floor_and_ceil_keep_large_integers_exact() {
+    let df = must_ok(
+        df!("value" => &[9_007_199_254_740_993_i64, -7_i64]),
+        "build integer dataframe",
+    );
+    for function in ["FLOOR", "CEIL"] {
+        let translated = translated_with_df(&format!("{function}(value)"), &df);
+        let values: Vec<_> = must_ok(translated.column("value"), "rounded column")
+            .i64()
+            .expect("floor and ceil keep Int64")
+            .iter()
+            .collect();
+        assert_eq!(values, vec![Some(9_007_199_254_740_993_i64), Some(-7)]);
+    }
+
+    let text = must_ok(
+        df!("value" => &["3.7", "abc"]),
+        "build numeric text dataframe",
+    );
+    let floored = translated_with_df("FLOOR(value)", &text);
+    let values: Vec<_> = must_ok(floored.column("value"), "floored text column")
+        .f64()
+        .expect("numeric text becomes Float64")
+        .iter()
+        .collect();
+    assert_eq!(values, vec![Some(3.0), None]);
+}
+
+#[test]
+fn ceiling_alias_translates_like_ceil() {
+    let df = must_ok(
+        df!("value" => &[4.7_f64, -4.7_f64]),
+        "build numeric dataframe",
+    );
+    assert_eq!(
+        first_column_f64_values(&translated_with_df("CEILING(value)", &df)),
+        vec![5.0, -4.0]
+    );
 }
 
 #[test]
@@ -273,23 +326,14 @@ fn unknown_function_errors() {
 }
 
 #[test]
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::missing_const_fn,
-        reason = "test target exercises runtime-only APIs and cannot be a const function"
-    )
-)]
-fn unsupported_log_error_mentions_current_engine() {
-    let parsed = parse_expr("LOG(x)");
-    let err = match seaglass_sql::engine::polars_translator::translate(&parsed) {
-        Ok(_) => {
-            assert!(false, "LOG translation should fail on the current engine");
-            std::process::abort();
-        }
-        Err(error) => error,
-    };
-    let text = err.to_string();
-    assert!(text.contains("current SQL engine"), "error: {text}");
-    assert!(!text.contains("DataFusion"), "error: {text}");
+fn logarithms_translate_with_their_bases() {
+    let df = must_ok(df!("value" => &[100.0_f64, 1000.0_f64]), "build log dataframe");
+    assert_eq!(
+        first_column_f64_values(&translated_with_df("LOG(value)", &df)),
+        vec![2.0, 3.0]
+    );
+    assert_eq!(
+        first_column_f64_values(&translated_with_df("LOG10(value)", &df)),
+        vec![2.0, 3.0]
+    );
 }

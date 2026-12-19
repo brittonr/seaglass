@@ -137,7 +137,7 @@ fn e2e_output_mode_custom_column() {
 // ===========================================================================
 
 #[test]
-fn e2e_where_clause_on_transform() {
+fn e2e_where_clause_on_non_filter_transform_is_refused() {
     let dir = temp_dir();
     let csv = "name,role,salary\nalice,manager,80000\nbob,intern,30000\ncharlie,manager,90000\n";
 
@@ -146,27 +146,20 @@ fn e2e_where_clause_on_transform() {
         csv,
         vec![NodeConfig::single(
             "n1",
-            // UpperCase only managers
+            // Only Filter reads a top-level where_clause, so UpperCase would change every row.
             TransformConfig::simple("UpperCase", "name").with_where("role = manager"),
         )],
     );
 
-    assert!(ok, "where clause on transform: {stderr}");
-    let content = must_some(content, "expected pipeline output content");
-    // Managers uppercased
+    assert!(!ok, "a top-level where_clause on UpperCase must not run");
     assert!(
-        content.contains("ALICE"),
-        "alice (manager) uppercased: {content}"
+        stderr.contains("top-level where_clause, which only Filter reads"),
+        "the refusal names the rule: {stderr}"
     );
     assert!(
-        content.contains("CHARLIE"),
-        "charlie (manager) uppercased: {content}"
+        content.is_none(),
+        "a refused load writes no output: {content:?}"
     );
-    // Intern: where_clause applies the transform only to matching rows,
-    // but the behavior may uppercase all rows depending on lazy vs eager execution.
-    // The key property: managers ARE uppercased.
-    // bob may or may not be uppercased depending on execution path.
-    assert_contains_any(&content, &["bob", "BOB"], "bob should be present");
 }
 
 // ===========================================================================

@@ -24,7 +24,11 @@ pub(crate) fn checklist_json() -> String {
     let families = REQUIRED_EVIDENCE_FAMILY_IDS
         .iter()
         .map(|id| {
-            let status = "not-ready";
+            let status = if *id == SUPPORT_POLICY_FAMILY_ID {
+                "ready"
+            } else {
+                "not-ready"
+            };
             let artifacts = public_production_artifacts_for_family(id);
             format!(
                 r#"{{

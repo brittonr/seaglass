@@ -115,13 +115,49 @@ pub fn backup_path_at<P: AsRef<std::path::Path>>(path: P, timestamp: &str) -> St
     }
 }
 
-/// Create a backup file with an explicit formatted timestamp string.
+/// Create an exclusive backup with an explicit formatted timestamp string.
+///
+/// Occupied backup paths, including symlinks, are errors. Source permissions
+/// are preserved; parent-directory traversal remains path-based.
 pub fn create_backup_at<P: AsRef<std::path::Path>>(
     path: P,
     timestamp: &str,
 ) -> Result<String, crate::errors::FileError> {
-    let backup_path = backup_path_at(&path, timestamp);
-    copy_file(path.as_ref(), std::path::Path::new(&backup_path))?;
+    let path = path.as_ref();
+    let backup_path = backup_path_at(path, timestamp);
+    let backup_error = |error: std::io::Error| {
+        crate::errors::FileError::WriteError(format!(
+            "Failed to back up {} to {backup_path}: {error}",
+            path.display()
+        ))
+    };
+    let mut source = std::fs::File::open(path).map_err(backup_error)?;
+    let metadata = source.metadata().map_err(backup_error)?;
+    if !metadata.is_file() {
+        return Err(crate::errors::FileError::WriteError(format!(
+            "Backup source '{}' must be a regular file",
+            path.display()
+        )));
+    }
+
+    let permissions = metadata.permissions();
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(permissions.mode());
+    }
+    let mut backup = options.open(&backup_path).map_err(backup_error)?;
+    let copy_result =
+        std::io::copy(&mut source, &mut backup).and_then(|_| backup.set_permissions(permissions));
+    if let Err(error) = copy_result {
+        drop(backup);
+        if let Err(cleanup_error) = std::fs::remove_file(&backup_path) {
+            tracing::error!("Failed to remove incomplete backup '{backup_path}': {cleanup_error}");
+        }
+        return Err(backup_error(error));
+    }
     Ok(backup_path)
 }
 
@@ -187,7 +223,8 @@ impl<P: AsRef<std::path::Path>> SafeFileWriter<P> {
         }
     }
 
-    /// Create a backup before writing with an explicit timestamp.
+    /// Create an exclusive backup before writing with an explicit timestamp.
+    /// An occupied backup path is an error; the guarded write must not proceed.
     pub fn with_backup_at(mut self, timestamp: &str) -> Result<Self, crate::errors::FileError> {
         if file_exists(&self.path) {
             let backup_path = create_backup_at(&self.path, timestamp)?;

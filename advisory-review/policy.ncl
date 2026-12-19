@@ -3,7 +3,6 @@ let PositiveNumber = std.contract.from_predicate (fun value => std.is_number val
 let NonNegativeNumber = std.contract.from_predicate (fun value => std.is_number value && value >= 0) in
 let Boolean = std.contract.from_predicate (fun value => std.is_bool value) in
 let StringList = Array NonEmptyString in
-let RuntimeHotspotScore = 90 in
 let TigerStyleBacklogScore = 70 in
 let CairnHygieneScore = 60 in
 let DefaultCandidateLimit = 6 in
@@ -111,13 +110,6 @@ let Policy = {
   },
   rules = [
     {
-      id = "interaction-e2e-runtime",
-      score = RuntimeHotspotScore,
-      severity = "review",
-      rationale = "Interaction E2E runtime and flake-prone readiness checks benefit from focused advisory triage.",
-      packet_focus = "Ask for a smaller benchmark-preserving test or harness change, plus the smallest confirmation rerun.",
-    },
-    {
       id = "tigerstyle-backlog",
       score = TigerStyleBacklogScore,
       severity = "review",
@@ -132,42 +124,5 @@ let Policy = {
       packet_focus = "Ask for missing evidence, stale references, or unsupported completion claims.",
     },
   ],
-  candidate_sources = [
-    {
-      id = "interaction-e2e-runtime",
-      title = "Interaction E2E runtime rail",
-      path = "autoresearch.md",
-      rule_id = "interaction-e2e-runtime",
-      trigger_markers = ["interaction_e2e_ms", "Current best official persisted split runner"],
-      context_markers = ["interaction_command_palette_open_and_dismiss", "Historical slowest tests", "interaction_failures"],
-      focus = "Review whether the next E2E runtime experiment preserves coverage and has a clean rerun plan.",
-    },
-    {
-      id = "interaction-e2e-ideas",
-      title = "Interaction E2E next optimization ideas",
-      path = "autoresearch.ideas.md",
-      rule_id = "interaction-e2e-runtime",
-      trigger_markers = ["Next promising direction"],
-      context_markers = ["Avoid already-tried shortcuts", "source edit", "full rail stays green"],
-      focus = "Separate promising experiments from ideas already disproven by saved evidence.",
-    },
-    {
-      id = "tigerstyle-rollout",
-      title = "Tiger Style rollout backlog",
-      path = "AGENTS.md",
-      rule_id = "tigerstyle-backlog",
-      trigger_markers = ["Tiger Style", "backlog"],
-      context_markers = ["seaglass-pipeline", "seaglass-web", "functional core"],
-      focus = "Identify a narrow cleanup target and the smallest focused replay that avoids known broad-workspace blockers.",
-    },
-    {
-      id = "cairn-evidence-hygiene",
-      title = "Cairn evidence and archive hygiene",
-      path = "AGENTS.md",
-      rule_id = "cairn-hygiene",
-      trigger_markers = ["Cairn", "archive"],
-      context_markers = ["cairn validate", "evidence", "final status"],
-      focus = "Check for stale evidence paths, unresolved failure transcripts, or missing sync/archive validation.",
-    },
-  ],
+  candidate_sources = [],
 } | Policy

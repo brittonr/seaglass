@@ -49,6 +49,7 @@ pub fn validate_local_file_relative_path(
 #[derive(Debug, Clone)]
 pub struct LocalFileIoProvider {
     root: std::path::PathBuf,
+    root_directory: Result<std::sync::Arc<policy::RootDirectory>, String>,
     limits: AbiLimits,
     allowed_capabilities: Vec<ProviderCapability>,
 }
@@ -60,8 +61,13 @@ impl LocalFileIoProvider {
         limits: AbiLimits,
         allowed_capabilities: Vec<ProviderCapability>,
     ) -> Self {
+        let root = root.into();
+        let root_directory = policy::secure::open_root(&root)
+            .map(std::sync::Arc::new)
+            .map_err(|error| error.to_string());
         Self {
-            root: root.into(),
+            root,
+            root_directory,
             limits,
             allowed_capabilities,
         }
@@ -98,6 +104,7 @@ impl LocalFileIoProvider {
                 ProviderCapability::SinkWrite,
                 ProviderCapability::FilesystemWrite,
             )],
+            transform_endpoints: Vec::new(),
         }
     }
 
@@ -121,17 +128,20 @@ impl LocalFileIoProvider {
             ));
         }
         let path = self.resolve_request_path("source", &request.params)?;
-        let bytes =
-            std::fs::read(&path).map_err(|error| policy::local_file_failed("source", error))?;
         let format = policy::local_file_request_format("source", &request.params)?;
+        let schema_hash = policy::local_file_schema_hash_param(&request.params);
+        let row_count = policy::local_file_row_count_param(&request.params)?;
+        let bytes = policy::secure::read_local_artifact_bytes(
+            self.pinned_root("source")?,
+            &path,
+            effective_limits(self.limits, request.limits).max_payload_bytes,
+        )?;
         let payload = local_payload(
             format,
             bytes,
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("local-artifact"),
-            policy::local_file_schema_hash_param(&request.params),
-            policy::local_file_row_count_param(&request.params)?,
+            "local-artifact",
+            schema_hash,
+            row_count,
         );
         validate_data_plane_payload(&payload, effective_limits(self.limits, request.limits))
             .map_err(|error| policy::local_file_failed("source", error.message))?;
@@ -144,7 +154,7 @@ impl LocalFileIoProvider {
                     ProviderCapability::SourceRead,
                     ProviderCapability::FilesystemRead,
                 ],
-                Some(payload.schema_hash.clone()),
+                None,
                 Some(payload.data_hash.clone()),
                 None,
                 None,
@@ -188,8 +198,18 @@ impl LocalFileIoProvider {
         let bytes = request.input.bytes.as_ref().ok_or_else(|| {
             policy::local_file_failed("sink", "local sink requires inline payload bytes")
         })?;
+        let actual_byte_count = u64::try_from(bytes.len())
+            .map_err(|_| policy::local_file_denied("sink", "payload length exceeds u64"))?;
+        if request.input.byte_count != actual_byte_count
+            || request.input.data_hash != blake3::hash(bytes).to_hex().as_str()
+        {
+            return Err(policy::local_file_denied(
+                "sink",
+                "payload byte count or data hash does not match inline bytes",
+            ));
+        }
         let path = self.resolve_request_path("sink", &request.params)?;
-        policy::write_local_artifact_bytes(&path, bytes)?;
+        policy::secure::write_local_artifact_bytes(self.pinned_root("sink")?, &path, bytes)?;
         let mut receipt = local_endpoint_receipt(
             request,
             ExecutionMode::SinkWrite,
@@ -197,13 +217,19 @@ impl LocalFileIoProvider {
                 ProviderCapability::SinkWrite,
                 ProviderCapability::FilesystemWrite,
             ],
-            Some(request.input.schema_hash.clone()),
+            None,
             Some(request.input.data_hash.clone()),
-            Some(request.input.schema_hash.clone()),
+            None,
             Some(request.input.data_hash.clone()),
         );
         receipt.endpoint_ref = Some(endpoint::sink_ref(request));
         Ok(SinkResponse { receipt })
+    }
+
+    fn pinned_root(&self, function: &str) -> RegistryResult<&policy::RootDirectory> {
+        self.root_directory
+            .as_deref()
+            .map_err(|reason| policy::local_file_failed(function, reason))
     }
 
     fn resolve_request_path(
@@ -215,7 +241,7 @@ impl LocalFileIoProvider {
             policy::local_file_failed(function, "missing required path parameter")
         })?;
         validate_local_file_relative_path(relative)
-            .map(|decision| self.root.join(decision.relative_path))
+            .map(|decision| decision.relative_path)
             .map_err(|_| {
                 policy::local_file_denied(function, "path must be relative to the provider root")
             })

@@ -1,5 +1,8 @@
 const COMPONENTS_DIR: &str = "seaglass-web/src/components";
-const ZONE_LAYOUT_FILE: &str = "seaglass-ui/src/layout/zone.rs";
+const ZONE_LAYOUT_FILES: &[&str] = &[
+    "seaglass-ui/src/layout/zones.rs",
+    "seaglass-ui/src/layout/zones/renderers.rs",
+];
 const PRODUCTION_SHELL_HELPERS: &[&str] = &[
     "seaglass-web/src/main.rs",
     "seaglass-web/src/services/clipboard_service.rs",
@@ -61,6 +64,8 @@ pub enum Error {
         path: String,
         source: std::io::Error,
     },
+    #[error("no Rust files under {path}, so its pattern checks would pass vacuously")]
+    NoComponentFiles { path: String },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -126,7 +131,7 @@ const PATTERN_CHECKS: &[PatternCheckSpec] = &[
     PatternCheckSpec {
         name: "Check 14: Nickel templates behind web adapter",
         description: "Direct Nickel template imports in components (use template_service)",
-        patterns: &["seaglass_nickel::templates"],
+        patterns: &["seaglass_config_nickel::templates"],
     },
 ];
 

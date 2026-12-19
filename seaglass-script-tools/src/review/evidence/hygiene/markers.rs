@@ -1,21 +1,3 @@
-pub(super) const REQUIRED_DOC: &[&str] = &[
-    "Path classification",
-    "unrelated-preserved",
-    "question, inspected evidence, owner, decision, and next action",
-    "Self-contained review evidence",
-    "command banner",
-    "exit_code=0",
-    "Saved rail evidence and reruns",
-    "Do not call saved evidence `latest`",
-    "Repo-level completion rail",
-    "does not close unrelated task-specific requirements",
-    "## Task proof map",
-    "completion rail is repo-level only",
-    "must not be the sole proof",
-    "Connector hardening boundary",
-    "non-promoting by default",
-];
-
 pub(super) const REQUIRED_INDEX: &[&str] = &[
     "## Evidence paths",
     "## Review decision",

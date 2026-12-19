@@ -78,11 +78,27 @@ impl TransformationDefinition for SqlQueryTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_query_params(params)?;
         validate_params_query(params)?;
         validate_params_additional_tables(params)?;
         validate_params_table_name(params)?;
         Ok(())
     }
+}
+
+fn reject_unknown_query_params(
+    params: &HashMap<String, String>,
+) -> Result<(), ParamValidationError> {
+    if let Some(key) = params
+        .keys()
+        .find(|key| !["query", "table_name", "additional_tables"].contains(&key.as_str()))
+    {
+        return Err(ParamValidationError::InvalidParameter {
+            parameter: key.clone(),
+            message: "unknown parameter".to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// Helper for validating query parameter

@@ -316,8 +316,15 @@ fn extract_group_values(
             value_str
         };
 
-        group_values.insert(col_name.clone(), clean_value.clone());
-        filter_exprs.push(col(col_name).eq(lit(clean_value)));
+        group_values.insert(
+            col_name.clone(),
+            super::validation::reportable_cell(col_name, clean_value),
+        );
+        // Match source rows with a literal of the key's own type, so integer, float,
+        // boolean, and date groups compare correctly, and a missing key matches the
+        // rows whose key is missing.
+        let key = Scalar::new(series.dtype().clone(), value.into_static());
+        filter_exprs.push(col(col_name).eq_missing(lit(key)));
     }
 
     Ok((group_values, filter_exprs))
@@ -456,7 +463,6 @@ fn build_aggregate_error(
 pub fn execute_aggregate_validation(
     request: AggregateValidationRequest<'_>,
 ) -> Result<Vec<ValidationErrorRecord>, ExecutorError> {
-    debug_assert!(!request.node.id.is_empty(), "validation requires node id");
     debug_assert!(
         !request.node.name.is_empty(),
         "validation requires node name"
@@ -526,7 +532,7 @@ fn format_aggregate_message(
         "group value keys must be non-empty"
     );
 
-    let mut message = validation.error_message.clone();
+    let mut message = super::validation::validation_failure_message(validation);
     let mut sorted_group_values: Vec<_> = group_values.iter().collect();
     sorted_group_values.sort_by(|left, right| left.0.cmp(right.0));
 
@@ -762,6 +768,144 @@ mod tests {
         assert!(
             message.contains("group index 1 exceeds result row count 1"),
             "expected group index bounds error, got: {message}"
+        );
+        Ok(())
+    }
+
+    /// Affected source rows of every failed group, in group order.
+    fn affected_rows_per_group(
+        source: &SharedDataFrame,
+        expression: &str,
+    ) -> Result<Vec<Vec<usize>>, String> {
+        let validation = Validation::new("typed group", expression, "bad group");
+        let errors = execute_aggregate_validation(AggregateValidationRequest {
+            df: source,
+            validation: &validation,
+            node: AggregateValidationNode {
+                id: NODE_ID,
+                name: NODE_NAME,
+            },
+        })
+        .map_err(|error| format!("{expression} should execute: {error}"))?;
+        errors
+            .into_iter()
+            .map(|error| match error {
+                ValidationErrorRecord::AggregateLevel { affected_rows, .. } => Ok(affected_rows),
+                _ => Err("expected aggregate-level error".to_string()),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn integer_group_keys_report_their_affected_rows() -> Result<(), String> {
+        let source = df![AMOUNT_COLUMN => [1i64, 1, 2, 2, 3]]
+            .map(IntoSharedDataFrame::into_shared)
+            .map_err(|error| format!("source dataframe should build: {error}"))?;
+
+        let groups = affected_rows_per_group(&source, "COUNT(amount) GROUP BY amount <= 1")?;
+
+        assert_eq!(groups, vec![vec![0, 1], vec![2, 3]]);
+        Ok(())
+    }
+
+    #[test]
+    fn float_and_boolean_group_keys_report_their_affected_rows() -> Result<(), String> {
+        let source = df![
+            "score" => [1.5f64, 1.5, 2.0],
+            "flag" => [true, false, true],
+        ]
+        .map(IntoSharedDataFrame::into_shared)
+        .map_err(|error| format!("source dataframe should build: {error}"))?;
+
+        // Each expression is the requirement, so the groups that violate it are reported.
+        assert_eq!(
+            affected_rows_per_group(&source, "COUNT(*) GROUP BY score <= 1")?,
+            vec![vec![0, 1]]
+        );
+        assert_eq!(
+            affected_rows_per_group(&source, "COUNT(*) GROUP BY flag <= 1")?,
+            vec![vec![0, 2]]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn missing_group_keys_report_the_rows_with_a_missing_key() -> Result<(), String> {
+        let source = df!["key" => [Some(1i64), None, None, Some(2)]]
+            .map(IntoSharedDataFrame::into_shared)
+            .map_err(|error| format!("source dataframe should build: {error}"))?;
+
+        let groups = affected_rows_per_group(&source, "COUNT(*) GROUP BY key > 2")?;
+
+        assert_eq!(groups, vec![vec![0], vec![1, 2], vec![3]]);
+        Ok(())
+    }
+
+    /// Group key text, affected rows, and message of every failed group.
+    fn failed_groups(
+        source: &SharedDataFrame,
+        expression: &str,
+    ) -> Result<Vec<(String, Vec<usize>, String)>, String> {
+        let validation = Validation::new("grouped", expression, "duplicated");
+        let errors = execute_aggregate_validation(AggregateValidationRequest {
+            df: source,
+            validation: &validation,
+            node: AggregateValidationNode {
+                id: NODE_ID,
+                name: NODE_NAME,
+            },
+        })
+        .map_err(|error| format!("{expression} should execute: {error}"))?;
+        errors
+            .into_iter()
+            .map(|error| match error {
+                ValidationErrorRecord::AggregateLevel {
+                    group_by_values,
+                    affected_rows,
+                    message,
+                    ..
+                } => {
+                    let mut keys: Vec<String> = group_by_values
+                        .iter()
+                        .map(|(column, value)| format!("{column}={value}"))
+                        .collect();
+                    keys.sort();
+                    Ok((keys.join(","), affected_rows, message))
+                }
+                _ => Err("expected aggregate-level error".to_string()),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn credential_group_keys_are_masked_but_still_find_their_rows() -> Result<(), String> {
+        let source = df![
+            "api_key" => ["key-SECRET", "key-SECRET", "other-SECRET"],
+            CATEGORY_COLUMN => ["a", "a", "b"],
+        ]
+        .map(IntoSharedDataFrame::into_shared)
+        .map_err(|error| format!("source dataframe should build: {error}"))?;
+
+        // Each key may appear once, so the duplicated key and the duplicated
+        // category are the violations.
+        let keyed = failed_groups(&source, "COUNT(*) GROUP BY api_key <= 1")?;
+        let categorized = failed_groups(&source, "COUNT(*) GROUP BY category <= 1")?;
+
+        assert_eq!(
+            keyed,
+            [(
+                "api_key=[REDACTED]".to_string(),
+                vec![0, 1],
+                "duplicated (api_key: [REDACTED])".to_string()
+            )]
+        );
+        assert_eq!(
+            categorized,
+            [(
+                "category=a".to_string(),
+                vec![0, 1],
+                "duplicated (category: a)".to_string()
+            )]
         );
         Ok(())
     }

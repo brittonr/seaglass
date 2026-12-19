@@ -13,10 +13,12 @@
                 "schemaVersion": schema_version,
                 "generation": generation,
                 "wasmBoot": milestone("ready"),
+                "fixtureLoad": milestone("ready"),
                 "pipelineExecution": milestone(state),
                 "dataTableRender": milestone("ready"),
                 "fileImport": milestone("ready"),
                 "autosaveIdle": milestone("ready"),
+                "demoEvidence": milestone("ready"),
                 "errors": readiness_errors_for_state(state),
             }
         });

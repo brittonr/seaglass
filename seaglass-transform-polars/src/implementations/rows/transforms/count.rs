@@ -68,6 +68,7 @@ impl TransformationDefinition for CountTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_row_params(params, &["group_by", "count_nulls"])?;
         if let Some(count_nulls) = params.get("count_nulls") {
             if count_nulls.parse::<bool>().is_err() {
                 return Err(ParamValidationError::InvalidParameter {

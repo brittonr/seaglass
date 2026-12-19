@@ -10,7 +10,7 @@ impl super::FileExportService {
             Ok(())
         } else {
             Err(super::FileExportError::UnsupportedFormat(
-                "only native .xlsx Excel sinks are supported; legacy .xls and macro-enabled .xlsm workbooks remain unsupported".to_string(),
+                "native XLSX writer requires a .xlsx path; use BIFF8 writer for .xls".to_string(),
             ))
         }
     }

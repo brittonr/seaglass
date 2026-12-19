@@ -1,18 +1,27 @@
 use super::*;
 
 #[test]
-fn json_family_readiness_tracks_canonical_status() {
-    let mut plan = valid_plan();
-    plan.evidence_families[0].current_status = NOT_READY_STATUS.to_string();
-    plan.evidence_families[1].current_status = READY_STATUS.to_string();
+fn markdown_renderer_is_stable_for_valid_plan() {
+    let plan = valid_plan();
+
+    let rendered = render::markdown(&plan).expect("markdown view");
+
+    assert!(rendered.contains("# Public-production readiness plan"));
+    assert!(rendered.contains("`deployment-topology`"));
+    assert!(rendered.contains("unsupported-fail-closed"));
+    assert!(rendered.contains("dogfood, default-local"));
+}
+
+#[test]
+fn json_renderer_is_stable_for_valid_plan() {
+    let plan = valid_plan();
 
     let rendered = render::json(&plan).expect("json view");
     let parsed: serde_json::Value = serde_json::from_str(&rendered).expect("rendered json");
 
     assert_eq!(parsed["profile"], PUBLIC_PRODUCTION_PROFILE);
     assert_eq!(parsed["status"], UNSUPPORTED_FAIL_CLOSED);
-    assert_eq!(parsed["evidence_families"][0]["status"], NOT_READY_STATUS);
-    assert_eq!(parsed["evidence_families"][1]["status"], READY_STATUS);
+    assert_eq!(parsed["evidence_families"][0]["status"], READY_STATUS);
 }
 
 #[test]

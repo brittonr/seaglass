@@ -164,11 +164,75 @@ fn collision_exhaustion_preserves_the_existing_destination() {
     .expect_err("bounded collisions should fail");
 
     assert_eq!(error.commit_state, OutputCommitState::NotCommitted);
-    assert!(error.reason.contains("CollisionExhausted"));
+    assert_ne!(error.kind, std::io::ErrorKind::AlreadyExists);
     assert_eq!(
         std::fs::read(&destination).expect("original destination should remain"),
         ORIGINAL_BYTES
     );
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+struct DestinationCreatingNames<'a> {
+    destination: &'a Path,
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+impl durable_file_publication::shell::StageNameSource for DestinationCreatingNames<'_> {
+    fn next_stage_leaf(&mut self) -> String {
+        std::fs::write(self.destination, ORIGINAL_BYTES)
+            .expect("competing writer should create destination after planning");
+        COLLISION_LEAF.to_string()
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn new_export_preserves_a_destination_created_after_planning() {
+    let directory = tempfile::tempdir().expect("temporary directory should exist");
+    let destination = directory.path().join("output.json");
+    let plan = plan_output_publication(facts(
+        OutputPublicationClass::NewUserExport,
+        REPLACEMENT_BYTES.len(),
+    ))
+    .expect("new export plan should pass");
+    assert!(!destination.exists());
+
+    let error = publish_with_names(
+        &destination,
+        REPLACEMENT_BYTES,
+        &plan,
+        &mut DestinationCreatingNames {
+            destination: &destination,
+        },
+    )
+    .expect_err("a destination created after planning must not be replaced");
+
+    assert_eq!(error.commit_state, OutputCommitState::NotCommitted);
+    assert_eq!(error.kind, std::io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        std::fs::read(&destination).expect("competing writer's file should remain"),
+        ORIGINAL_BYTES
+    );
+    assert!(!directory.path().join(COLLISION_LEAF).exists());
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn destination_conflict_with_failed_cleanup_stays_an_io_failure() {
+    use durable_file_publication::core::{CleanupDisposition, PublicationDisposition};
+
+    let plan = plan_output_publication(facts(OutputPublicationClass::NewUserExport, 1))
+        .expect("new export plan should pass");
+    let error = map_disposition(
+        PublicationDisposition::DestinationExists {
+            cleanup: CleanupDisposition::Failed,
+        },
+        &plan,
+    )
+    .expect_err("failed stage cleanup must remain an I/O failure");
+
+    assert_eq!(error.commit_state, OutputCommitState::NotCommitted);
+    assert_ne!(error.kind, std::io::ErrorKind::AlreadyExists);
 }
 
 // r[verify durable-publication.cli-output-publication]
@@ -202,7 +266,6 @@ fn every_precommit_failure_and_cleanup_failure_is_explicit() {
         )
         .expect_err("precommit failure should fail closed");
         assert_eq!(error.commit_state, OutputCommitState::NotCommitted);
-        assert!(error.reason.contains("Failed"));
     }
 }
 
@@ -236,5 +299,4 @@ fn shell_rejects_a_destination_without_a_leaf_before_mutation() {
 
     let error = result.expect_err("root destination should be rejected");
     assert_eq!(error.commit_state, OutputCommitState::NotCommitted);
-    assert!(error.reason.contains("safe UTF-8 file name"));
 }

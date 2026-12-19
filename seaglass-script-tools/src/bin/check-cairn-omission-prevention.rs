@@ -25,12 +25,11 @@ fn main() -> std::process::ExitCode {
     match cairn_omission_prevention::check(&repo_root) {
         Ok(report) => {
             println!(
-                "{}: active_changes={} task_files={} design_files={} metrics_doc={}",
+                "{}: active_changes={} task_files={} design_files={}",
                 cairn_omission_prevention::success_message(),
                 report.active_changes_checked,
                 report.task_files_checked,
-                report.design_files_checked,
-                report.metrics_doc
+                report.design_files_checked
             );
             std::process::ExitCode::SUCCESS
         }

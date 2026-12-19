@@ -14,14 +14,14 @@ RETRY_REPORT="$ARTIFACT_DIR/retry-flake-report.txt"
 TIMING_JSONL="$ARTIFACT_DIR/timings.jsonl"
 TIMING_REPORT="$ARTIFACT_DIR/timing-hotspots.md"
 
-mkdir -p "$ARTIFACT_DIR"
-rm -f "$RETRY_JSONL" "$RETRY_REPORT" "$TIMING_JSONL" "$TIMING_REPORT"
 cd "$REPO_ROOT"
 BRIDGE_URL="http://127.0.0.1:${SEAGLASS_OMP_BROWSER_PORT:-8234}/v1/tabs"
 if ! curl --fail --silent --show-error --max-time 5 "$BRIDGE_URL" | python3 -c 'import json,sys; tabs=json.load(sys.stdin)["tabs"]; assert isinstance(tabs,list)' >/dev/null; then
   printf 'OMP browser bridge unavailable at %s. In OMP JavaScript Eval, load %%load ./scripts/omp-browser-bridge.js then run await runOmpBrowserRail({ command: ["./scripts/run-browser-e2e-default-rail.sh"] }).\n' "$BRIDGE_URL" >&2
   exit 1
 fi
+mkdir -p "$ARTIFACT_DIR"
+rm -f "$RETRY_JSONL" "$RETRY_REPORT" "$TIMING_JSONL" "$TIMING_REPORT"
 
 cleanup() {
   local status="$?"
@@ -29,6 +29,7 @@ cleanup() {
     printf 'teardown=pass\n' >"$TEARDOWN_STATUS"
   else
     printf 'teardown=fail\n' >"$TEARDOWN_STATUS"
+    status=1
   fi
   return "$status"
 }

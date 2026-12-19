@@ -28,7 +28,7 @@ impl ValidationRuleImportService {
         crate::rule_export::ValidationRuleExport,
         crate::rule_export::ValidationRuleExportError,
     > {
-        seaglass_nickel::evaluate_str::<crate::rule_export::ValidationRuleExport>(data).map_err(
+        seaglass_config_nickel::evaluate_str::<crate::rule_export::ValidationRuleExport>(data).map_err(
             |e| crate::rule_export::ValidationRuleExportError::Deserialization(e.to_string()),
         )
     }

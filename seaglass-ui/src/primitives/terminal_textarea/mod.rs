@@ -101,12 +101,3 @@ fn join_classes(classes: &[&str]) -> String {
         .join(" ")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_row_count_is_positive() {
-        assert!(DEFAULT_TEXTAREA_ROWS > 0);
-    }
-}

@@ -5,7 +5,7 @@ mod operators;
 #[cfg(test)]
 mod tests;
 
-/// Tiger Style: fixed recursion bound for user-authored validation expressions.
+/// Fixed recursion bound for user-authored validation expressions.
 pub const MAX_VALIDATION_EXPRESSION_DEPTH: u32 = 64;
 
 const FUNCTION_COUNT: &str = "count";

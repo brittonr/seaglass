@@ -1,8 +1,10 @@
 use super::{SchemaTypeDiscoveryCatalog, SchemaTypeDiscoveryError};
 use seaglass_preserves::{
-    decode_preserves, encode_preserves, CanonicalPreservesArtifact, PreservesError,
+    decode_json_preserves, encode_json_preserves, CanonicalPreservesArtifact, PreservesError,
     PreservesLimits, PreservesProfile, PreservesSyntax,
 };
+#[cfg(test)]
+use seaglass_preserves::encode_preserves;
 
 /// Versioned Preserves Schema identity for schema/type discovery catalogs.
 pub const SCHEMA_TYPE_DISCOVERY_PRESERVES_VERSION: &str =
@@ -77,7 +79,7 @@ pub fn encode_schema_type_discovery_catalog_preserves(
         .map_err(SchemaTypeDiscoveryPreservesError::Catalog)?;
     let projection = serde_json::to_value(catalog)
         .map_err(|error| SchemaTypeDiscoveryPreservesError::Projection(error.to_string()))?;
-    encode_preserves(&projection, schema_type_discovery_profile(), limits)
+    encode_json_preserves(&projection, schema_type_discovery_profile(), limits)
         .map_err(SchemaTypeDiscoveryPreservesError::Codec)
 }
 
@@ -87,8 +89,8 @@ pub fn decode_schema_type_discovery_catalog_preserves(
     syntax: PreservesSyntax,
     limits: PreservesLimits,
 ) -> Result<SchemaTypeDiscoveryCatalog, SchemaTypeDiscoveryPreservesError> {
-    let projection: serde_json::Value =
-        decode_preserves(input, syntax, schema_type_discovery_profile(), limits)?;
+    let projection =
+        decode_json_preserves(input, syntax, schema_type_discovery_profile(), limits)?;
     let catalog: SchemaTypeDiscoveryCatalog = serde_json::from_value(projection)
         .map_err(|error| SchemaTypeDiscoveryPreservesError::Projection(error.to_string()))?;
     catalog

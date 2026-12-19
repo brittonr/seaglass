@@ -26,6 +26,9 @@ const HARNESS_CONTRACT_FIXTURE_PATHS: &[&str] = &[
     "seaglass-test-harness/tests/common/mod.rs",
     "seaglass-test-harness/tests/resetstateunit.rs",
 ];
+/// Directories whose files exercise the harness itself (MockDriver fixtures),
+/// so their selector arguments are not references to application test IDs.
+const HARNESS_CONTRACT_FIXTURE_DIRS: &[&str] = &["seaglass-test-harness/tests/harnessunit/"];
 
 const TEST_ID_METHODS: &[&str] = &[
     "click_by_test_id",
@@ -671,6 +674,12 @@ const EXACT_REGISTRY: &[ExactSeed] = &[
         declaration: DeclarationSeed::Exact,
     },
     ExactSeed {
+        id: "file-picker-error",
+        owner: "file-picker",
+        purpose: "file picker import error message",
+        declaration: DeclarationSeed::Exact,
+    },
+    ExactSeed {
         id: "agent-panel",
         owner: "agent-panel",
         purpose: "agent session panel",
@@ -795,7 +804,7 @@ pub fn default_fragile_allowances() -> Vec<FragileSelectorAllowance> {
             "Fallback content oracle while legacy layouts may expose only a shortened Flow tab label.",
         ),
         FragileSelectorAllowance::new(
-            "seaglass-test-harness/tests/truee2edemo.rs",
+            "seaglass-test-harness/tests/truee2edemo/part01.rs",
             "Data Table",
             "seaglass-test-harness",
             "Fallback content oracle while legacy layouts may expose the Data Table tab before the generated test ID is mounted.",
@@ -1601,6 +1610,9 @@ fn should_skip_harness_source(relative_path: &str) -> bool {
         || HARNESS_CONTRACT_FIXTURE_SUFFIXES
             .iter()
             .any(|suffix| relative_path.ends_with(suffix))
+        || HARNESS_CONTRACT_FIXTURE_DIRS
+            .iter()
+            .any(|dir| relative_path.starts_with(dir))
 }
 
 fn collect_rust_files(

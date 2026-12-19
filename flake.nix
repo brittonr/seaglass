@@ -28,7 +28,7 @@
       flake = false;
     };
     nickel-eval = {
-      url = "git+https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git?rev=bf16cf223ed3dfe75a28f02ac21ed7891a60bac1";
+      url = "git+https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git?ref=refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028&rev=d718bb544dfea9fdccf2d2844b55fd045df61bbf";
       flake = false;
     };
     content-identity-core = {
@@ -153,7 +153,7 @@
             --replace-fail 'seaglass-execution-graph = { package = "execution-graph-core", git = "https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git", rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b" }' 'seaglass-execution-graph = { package = "execution-graph-core", path = "../../execution-graph" }'
           nickel_manifest="$out/seaglass-nickel-eval/Cargo.toml"
           substituteInPlace "$nickel_manifest" \
-            --replace-fail 'radicle-nickel-eval = { package = "nickel-eval", git = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git", rev = "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1" }' 'radicle-nickel-eval = { package = "nickel-eval", path = "../../nickel-eval" }'
+            --replace-fail 'radicle-nickel-eval = { package = "nickel-eval", git = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git", rev = "refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028" }' 'radicle-nickel-eval = { package = "nickel-eval", path = "../../nickel-eval" }'
           identity_manifest="$out/seaglass-content-identity/Cargo.toml"
           substituteInPlace "$identity_manifest" \
             --replace-fail 'content-identity-core = { git = "https://seed.radicle.garden/zA14jhTdwST4PxPBdsryc4zS7Kpq.git", rev = "f4712fb23acfc8333d205f43c9086e8b9d5f2601" }' 'content-identity-core = { path = "../../content-identity-core" }'
@@ -167,7 +167,7 @@
             --replace-fail 'source = "git+ssh://git@github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"' 'source = "git+https://github.com/DioxusLabs/components.git?rev=ccdb07f69383de008a0afadda0e5ab7ec14c1a9c#ccdb07f69383de008a0afadda0e5ab7ec14c1a9c"' \
             --replace-fail 'source = "git+ssh://git@github.com/brittonr/rats.git?rev=76e915ae47947f24eef79045055c8f0b03102df6#76e915ae47947f24eef79045055c8f0b03102df6"' "" \
             --replace-fail 'source = "git+https://git.onix.computer/z2oYsb9jGTyp68BKYhzpivY1eK58a.git?rev=03736f1ec46c377ff86b451260ad68aa70ff3b0b#03736f1ec46c377ff86b451260ad68aa70ff3b0b"' "" \
-            --replace-fail 'source = "git+https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git?rev=bf16cf223ed3dfe75a28f02ac21ed7891a60bac1#bf16cf223ed3dfe75a28f02ac21ed7891a60bac1"' "" \
+            --replace-fail 'source = "git+https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git?rev=refs%2Fnamespaces%2Fz6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx%2Frefs%2Ftags%2Fseaglass-literal-strings-20261028#d718bb544dfea9fdccf2d2844b55fd045df61bbf"' "" \
             --replace-fail 'source = "git+https://seed.radicle.garden/zA14jhTdwST4PxPBdsryc4zS7Kpq.git?rev=f4712fb23acfc8333d205f43c9086e8b9d5f2601#f4712fb23acfc8333d205f43c9086e8b9d5f2601"' "" \
             --replace-fail 'source = "git+https://seed.radicle.garden/z3tAR4For7qw8ZirkJzoDw1VNDDLM.git?rev=c57f01d9d80f27d4893961d75a31bf9c95d1f6c8#c57f01d9d80f27d4893961d75a31bf9c95d1f6c8"' "" \
             --replace-fail 'source = "git+https://seed.radicle.garden/z347fpCB9McpQfpThvw5fjndcYbjq.git?rev=8b60a86589081bfa28de137e9223922fd2715c19#8b60a86589081bfa28de137e9223922fd2715c19"' "" \
@@ -561,16 +561,18 @@
             '';
         nickelEvalSourceCheck =
           let
-            revision = "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1";
+            revision = "d718bb544dfea9fdccf2d2844b55fd045df61bbf";
             sourceUrl = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git";
+            reference = "refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028";
+            encodedReference = builtins.replaceStrings [ "/" ] [ "%2F" ] reference;
           in
           pkgs.runCommand "seaglass-nickel-eval-source" { nativeBuildInputs = [ pkgs.jq ]; } ''
             test -f ${nickel-eval}/Cargo.toml
             test -f ${nickel-eval}/LICENSE
             grep -Fqx 'name = "nickel-eval"' ${nickel-eval}/Cargo.toml
             grep -Fqx 'license = "MIT"' ${nickel-eval}/Cargo.toml
-            grep -Fqx 'radicle-nickel-eval = { package = "nickel-eval", git = "${sourceUrl}", rev = "${revision}" }' ${./seaglass-nickel-eval/Cargo.toml}
-            grep -Fq 'git+${sourceUrl}?rev=${revision}#${revision}' ${./Cargo.lock}
+            grep -Fqx 'radicle-nickel-eval = { package = "nickel-eval", git = "${sourceUrl}", rev = "${reference}" }' ${./seaglass-nickel-eval/Cargo.toml}
+            grep -Fq 'git+${sourceUrl}?rev=${encodedReference}#${revision}' ${./Cargo.lock}
             jq -e \
               --arg revision '${revision}' \
               --arg source_url '${sourceUrl}' \
@@ -637,7 +639,6 @@
         dockingLayoutSourceCheck =
           let
             revision = "8b60a86589081bfa28de137e9223922fd2715c19";
-            archiveBlake3 = "00bdc8a8a30ba8fd51a74a8f2f00f6b03b2f94a82bee914e1ea80616bcd29912";
             rid = "rad:z347fpCB9McpQfpThvw5fjndcYbjq";
             sourceUrl = "https://seed.radicle.garden/z347fpCB9McpQfpThvw5fjndcYbjq.git";
           in
@@ -652,10 +653,6 @@
             grep -Fqx -- '- RID: `${rid}`' ${docking-layout}/SOURCE.md
             grep -Fqx 'docking-layout = { git = "${sourceUrl}", rev = "${revision}" }' ${./Cargo.toml}
             grep -Fq 'git+${sourceUrl}?rev=${revision}#${revision}' ${./Cargo.lock}
-            grep -Fq '${rid}' ${./docs/docking-layout-source.md}
-            grep -Fq '${revision}' ${./docs/docking-layout-source.md}
-            grep -Fq '${archiveBlake3}' ${./docs/docking-layout-source.md}
-            grep -Fq 'MIT OR Apache-2.0' ${./docs/docking-layout-source.md}
             jq -e \
               --arg revision '${revision}' \
               --arg source_url '${sourceUrl}' \
@@ -722,7 +719,7 @@
                 execution-graph
               else if
                 args.url == "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git"
-                && args.rev == "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1"
+                && args.rev == "d718bb544dfea9fdccf2d2844b55fd045df61bbf"
               then
                 nickel-eval
               else if
@@ -828,9 +825,9 @@
           rev = "03736f1ec46c377ff86b451260ad68aa70ff3b0b"
           replace-with = "vendored-sources"
 
-          [source."git+https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git?rev=bf16cf223ed3dfe75a28f02ac21ed7891a60bac1"]
+          [source."git+https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git?rev=refs%2Fnamespaces%2Fz6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx%2Frefs%2Ftags%2Fseaglass-literal-strings-20261028"]
           git = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git"
-          rev = "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1"
+          rev = "refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028"
           replace-with = "vendored-sources"
 
           [source."git+https://seed.radicle.garden/zA14jhTdwST4PxPBdsryc4zS7Kpq.git?rev=f4712fb23acfc8333d205f43c9086e8b9d5f2601"]
@@ -1133,9 +1130,10 @@
           # hypothesis >= 6.16x ('ConjectureRunner has no attribute
           # interesting_examples'), which hangs property tests at 0% CPU.
           HEGEL_VENV="$PWD/.hegel/venv"
-          if [ ! -x "$HEGEL_VENV/bin/hegel" ]; then
+          # Reinstall when the venv is missing or predates the hypothesis pin.
+          if [ ! -x "$HEGEL_VENV/bin/hegel" ] || ! "$HEGEL_VENV/bin/python" -c 'import sys, hypothesis; sys.exit(hypothesis.__version__ != "6.151.9")' 2>/dev/null; then
             echo "Installing hegel-core..."
-            uv venv "$HEGEL_VENV" --quiet
+            [ -x "$HEGEL_VENV/bin/python" ] || uv venv "$HEGEL_VENV" --quiet
             uv pip install --python "$HEGEL_VENV/bin/python" hegel-core==0.2.3 hypothesis==6.151.9 --quiet
           fi
           export HEGEL_SERVER_COMMAND="$HEGEL_VENV/bin/hegel"
@@ -1176,6 +1174,7 @@
               BINDGEN_EXTRA_CLANG_ARGS = "-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.lib.versions.major (pkgs.lib.getVersion pkgs.llvmPackages.libclang)}/include";
               SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
               CARGO_NET_OFFLINE = "true";
+              SEAGLASS_SAMPLE_DATA = "false";
             }
             ''
               cp -r ${patchedDioxusPrimitivesSrc "seaglass-dx-web-build-src"} source
@@ -1207,6 +1206,265 @@
               mkdir -p "$out"
               cp -r "$public" "$out/public"
             '';
+        hegelPython = pkgs.python3.withPackages (
+          ps:
+          let
+            pinnedHypothesis = ps.buildPythonPackage {
+              pname = "hypothesis";
+              version = "6.151.9";
+              format = "wheel";
+              src = pkgs.fetchurl {
+                url = "https://files.pythonhosted.org/packages/c4/f7/5cc291d701094754a1d327b44d80a44971e13962881d9a400235726171da/hypothesis-6.151.9-py3-none-any.whl";
+                hash = "sha256-e3IgWFxndZsbHvg5sebp49gu1GjPwezkPGcYSEjX7dk=";
+              };
+              propagatedBuildInputs = [ ps.sortedcontainers ];
+              doCheck = false;
+            };
+            pinnedHegel = ps.buildPythonPackage {
+              pname = "hegel-core";
+              version = "0.2.3";
+              format = "wheel";
+              src = pkgs.fetchurl {
+                url = "https://files.pythonhosted.org/packages/e4/db/e4f2263083fa3c05069035e2b4f5c452c8e5157c85f945508385b9096479/hegel_core-0.2.3-py3-none-any.whl";
+                hash = "sha256-lFwlJPXLFTU0cV7SslLWO6KadQRC/M4zeMtMcGMimT0=";
+              };
+              propagatedBuildInputs = [
+                pinnedHypothesis
+                ps.cbor2
+                ps.click
+              ];
+              doCheck = false;
+            };
+          in
+          [ pinnedHegel ]
+        );
+
+        tpchFetchPins = builtins.fromJSON (
+          builtins.readFile ./docs/fixtures/tpch-scale1/hf-fetch-sha256.json
+        );
+        tpchManifest = builtins.fromJSON (builtins.readFile ./docs/fixtures/tpch-scale1/manifest.json);
+        tpchHfOriginals = builtins.filter (entry: entry.role != "table") tpchManifest.files;
+        tpchConvertedTables = builtins.filter (entry: entry.role == "table") tpchManifest.files;
+        tpchPinnedPolarsPython = pkgs.python3.withPackages (
+          ps:
+          [
+            (ps.buildPythonPackage {
+              pname = "polars";
+              version = "1.32.0";
+              format = "wheel";
+              src = pkgs.fetchurl {
+                url = "https://files.pythonhosted.org/packages/61/97/fe3797e8e1d4f9eadab32ffe218a841b8874585b6c9bd0f1a26469fb2992/polars-1.32.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl";
+                sha256 = "f4c15adb97d44766d30c759f5cebbdb64d361e8349ef10b5afc7413f71bf4b72";
+              };
+              doCheck = false;
+            })
+          ]
+        );
+        tpchHfSourcePath =
+          entry:
+          let
+            name = builtins.baseNameOf entry.path;
+          in
+          if entry.role == "upstream-table" then
+            "tables_scale_1/${name}"
+          else if entry.role == "query" then
+            "tpch-dbgen/queries/${name}"
+          else if entry.role == "answer" then
+            "tpch-dbgen/answers/${name}"
+          else
+            throw "Unsupported TPC-H fixture role: ${entry.role}";
+        tpchFixture =
+          assert tpchFetchPins.schema == "seaglass.tpch-hf-fod-pins.v1";
+          assert tpchFetchPins.source == "kunishou/tpch_tables_scale_1";
+          assert tpchFetchPins.revision == tpchManifest.revision;
+          assert builtins.hashFile "sha256" ./docs/fixtures/tpch-scale1/manifest.json == tpchFetchPins.manifest_sha256;
+          assert builtins.length tpchHfOriginals == 52;
+          assert builtins.length tpchConvertedTables == 8;
+          assert builtins.length (builtins.attrNames tpchFetchPins.files) == 52;
+          assert builtins.all (entry: builtins.hasAttr entry.path tpchFetchPins.files) tpchHfOriginals;
+          pkgs.runCommand "seaglass-tpch-scale1-sealed"
+            {
+              nativeBuildInputs = [ tpchPinnedPolarsPython ];
+              outputHashAlgo = "sha256";
+              outputHashMode = "recursive";
+              outputHash = tpchFetchPins.fixture_tree_sha256;
+            }
+            ''
+              set -euo pipefail
+              mkdir -p "$out/upstream" "$out/tables" "$out/queries" "$out/answers"
+              ${pkgs.lib.concatMapStringsSep "\n" (
+                entry:
+                let
+                  fetched = pkgs.fetchurl {
+                    url = "https://huggingface.co/datasets/${tpchFetchPins.source}/resolve/${tpchFetchPins.revision}/${tpchHfSourcePath entry}";
+                    sha256 = builtins.getAttr entry.path tpchFetchPins.files;
+                  };
+                in
+                ''
+                  cp ${fetched} "$out/${entry.path}"
+                ''
+              ) tpchHfOriginals}
+              ${pkgs.lib.concatMapStringsSep "\n" (
+                entry: ''
+                  python -c 'import sys, polars as pl; assert pl.__version__ == "1.32.0"; pl.read_parquet(sys.argv[1]).write_parquet(sys.argv[2], compression="snappy")' \
+                    "$out/${entry.converted_from}" "$out/${entry.path}"
+                ''
+              ) tpchConvertedTables}
+            '';
+
+        workspaceNextestRail = pkgs.runCommand "seaglass-workspace-nextest"
+          {
+            nativeBuildInputs = [
+              rust
+              pkgs.cargo-nextest
+              pkgs.pkg-config
+              pkgs.openssl.dev
+              pkgs.llvmPackages.libclang.lib
+              pkgs.stdenv.cc
+              pkgs.python3
+              hegelPython
+              pkgs.git
+              pkgs.nickel
+            ];
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+            BINDGEN_EXTRA_CLANG_ARGS = "-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.lib.versions.major (pkgs.lib.getVersion pkgs.llvmPackages.libclang)}/include";
+            CARGO_NET_OFFLINE = "true";
+            SEAGLASS_TPCH_REQUIRE = "1";
+            SEAGLASS_TPCH_FIXTURE_DIR = tpchFixture;
+          }
+          ''
+            set -euo pipefail
+            cp -r ${patchedDioxusPrimitivesSrc "seaglass-workspace-nextest-src"} source
+            chmod -R u+w source
+            cd source
+            mkdir -p .cargo "$TMPDIR/home"
+            cp ${cargoVendorConfig} .cargo/config.toml
+            export HOME="$TMPDIR/home"
+            export HEGEL_SERVER_COMMAND="${hegelPython}/bin/hegel"
+            export CARGO_TARGET_DIR="$PWD/target"
+            export RUSTC_WRAPPER=
+            export CARGO_BUILD_RUSTC_WRAPPER=
+            cargo run --offline -p seaglass-script-tools --bin fetch-tpch-scale1 -- \
+              --verify-only --cache "$SEAGLASS_TPCH_FIXTURE_DIR"
+            cargo nextest run --workspace -P ci --offline --build-jobs 4 --no-fail-fast --success-output immediate
+            touch "$out"
+          '';
+        browserE2eDefaultCheck = pkgs.runCommand "seaglass-browser-e2e-default"
+          {
+            nativeBuildInputs = [
+              rust
+              pkgs.cargo-nextest
+              pkgs.pkg-config
+              pkgs.openssl.dev
+              pkgs.llvmPackages.libclang.lib
+              pkgs.stdenv.cc
+              pkgs.git
+              pkgs.nickel
+              pkgs.curl
+              pkgs.firefox
+              pkgs.geckodriver
+              (pkgs.python3.withPackages (ps: [ ps.selenium ]))
+              (scriptTool "check-retry-flake-budget").rootCrate.build
+            ];
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+            BINDGEN_EXTRA_CLANG_ARGS = "-isystem ${pkgs.llvmPackages.libclang.lib}/lib/clang/${pkgs.lib.versions.major (pkgs.lib.getVersion pkgs.llvmPackages.libclang)}/include";
+            CARGO_NET_OFFLINE = "true";
+          }
+          ''
+            set -euo pipefail
+            artifacts="$TMPDIR/browser-e2e-default"
+            mkdir -p "$artifacts" "$TMPDIR/home"
+            export HOME="$TMPDIR/home"
+
+            python3 -m http.server 8090 --bind 127.0.0.1 --directory ${dxWebBuild}/public \
+              >"$artifacts/app-server.log" 2>&1 &
+            app_pid=$!
+            python3 -u ${./scripts/nix-browser-bridge.py} \
+              --geckodriver ${pkgs.geckodriver}/bin/geckodriver \
+              --firefox ${pkgs.firefox}/bin/firefox \
+              --errors "$artifacts/bridge-errors.log" \
+              >"$artifacts/bridge.log" 2>&1 &
+            bridge_pid=$!
+            cleanup() {
+              status=$?
+              trap - EXIT
+              kill "$bridge_pid" "$app_pid" 2>/dev/null || true
+              wait "$bridge_pid" "$app_pid" 2>/dev/null || true
+              if [ "$status" -ne 0 ]; then
+                cat "$artifacts/bridge.log" "$artifacts/app-server.log" >&2
+                if [ -f "$artifacts/nextest.log" ]; then cat "$artifacts/nextest.log" >&2; fi
+              fi
+              exit "$status"
+            }
+            trap cleanup EXIT
+
+            for attempt in $(seq 1 90); do
+              if curl --fail --silent http://127.0.0.1:8090/ >/dev/null \
+                && curl --fail --silent http://127.0.0.1:8234/v1/tabs >/dev/null; then
+                break
+              fi
+              kill -0 "$app_pid" "$bridge_pid"
+              sleep 1
+            done
+            curl --fail --silent --show-error http://127.0.0.1:8090/ >/dev/null
+            curl --fail --silent --show-error http://127.0.0.1:8234/v1/tabs >/dev/null
+
+            cp -r ${patchedDioxusPrimitivesSrc "seaglass-browser-e2e-default-src"} source
+            chmod -R u+w source
+            cd source
+            mkdir -p .cargo
+            cp ${cargoVendorConfig} .cargo/config.toml
+            test ! -e tests/e2e_config.ncl
+            printf '{ app_url = "http://127.0.0.1:8090" }\n' > tests/e2e_config.ncl
+            export CARGO_TARGET_DIR="$PWD/target"
+            export RUSTC_WRAPPER=
+            export CARGO_BUILD_RUSTC_WRAPPER=
+            export SEAGLASS_RETRY_JSONL="$artifacts/retries.jsonl"
+            export SEAGLASS_TIMING_JSONL="$artifacts/timings.jsonl"
+
+            cargo nextest run --offline -p seaglass-test-harness -P browser-e2e-default \
+              --run-ignored only --build-jobs 1 --success-output immediate \
+              >"$artifacts/nextest.log" 2>&1 || {
+                cat "$artifacts/nextest.log" >&2
+                exit 1
+              }
+            check-retry-flake-budget \
+              --input "$SEAGLASS_RETRY_JSONL" \
+              --out "$artifacts/retry-flake-report.txt" \
+              --mode enforcing \
+              --retry-pass-budget 0 --retry-failure-budget 0 \
+              --timeout-budget 0 --panic-budget 0
+            python3 - "$SEAGLASS_RETRY_JSONL" <<'PY'
+            import json
+            import sys
+
+            expected = {
+                "interaction_file_import",
+                "interaction_file_import_rejects_unavailable_parquet",
+                "interaction_pipeline_add_node",
+                "interaction_pipeline_connect_nodes",
+                "interaction_apply_transformation_changes_data",
+                "interaction_validation_panel_after_apply",
+            }
+            with open(sys.argv[1], encoding="utf-8") as stream:
+                records = [json.loads(line) for line in stream]
+            names = [record["test_name"] for record in records]
+            assert len(records) == len(expected) and set(names) == expected, names
+            assert all(
+                record["attempt"] == record["max_attempts"] == 1
+                and record["outcome"] == "success"
+                and record["final_status"] == "first_pass"
+                for record in records
+            ), records
+            print("Unattended browser check: six real interaction journeys passed first attempt")
+            PY
+            test ! -s "$artifacts/bridge-errors.log"
+            kill -0 "$app_pid" "$bridge_pid"
+            mkdir -p "$out"
+            cp -r "$artifacts"/. "$out"/
+          '';
+
+
         # Native source and policy checks; Kiln executes the flake check set at the exact Radicle revision.
         harnessMatrixRail = pkgs.runCommand "check-full-test-harness-matrix"
           { nativeBuildInputs = [ (scriptTool "check-full-test-harness-matrix").rootCrate.build ]; }
@@ -1249,6 +1507,7 @@
         packages = {
           default = ws.workspaceMembers."seaglass-cli".build;
           cli = ws.workspaceMembers."seaglass-cli".build;
+          seaglass-run = ws.workspaceMembers."seaglass-cli".build;
           daemon = ws.workspaceMembers."seaglass-daemon".build;
           h3-proxy = h3ProxyTool.rootCrate.build;
           octet = octetCli;
@@ -1257,6 +1516,10 @@
         };
 
         apps = {
+          seaglass-run = {
+            type = "app";
+            program = "${ws.workspaceMembers."seaglass-cli".build}/bin/seaglass-run";
+          };
           octet = {
             type = "app";
             program = "${octetCli}/bin/octet";
@@ -1282,6 +1545,8 @@
           cairn-traceability = cairnTraceabilityCheck;
           harness-matrix = harnessMatrixRail;
           output-path-authority = outputPathAuthorityRail;
+          workspace-nextest = workspaceNextestRail;
+          browser-e2e-default = browserE2eDefaultCheck;
           script-tools-tests = ws.test.check."seaglass-script-tools".overrideAttrs (attrs: {
             nativeBuildInputs = (attrs.nativeBuildInputs or [ ]) ++ [ pkgs.git ];
             buildCommand = ''

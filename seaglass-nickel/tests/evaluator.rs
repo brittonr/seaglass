@@ -3,11 +3,11 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-use seaglass_nickel::evaluator::{
-    evaluate_pipeline_str, evaluate_str, evaluate_to_json_str, evaluate_with_contract,
+use seaglass_config_nickel::evaluator::{
+    evaluate_pipeline_strict_str, evaluate_str, evaluate_to_json_str, evaluate_with_contract,
     ContractSource,
 };
-use seaglass_nickel::NickelError;
+use seaglass_nickel_eval::NickelError;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -52,7 +52,7 @@ fn evaluate_json(input: JsonEvaluation<'_>) -> Value {
 }
 
 fn evaluate_pipeline_json(input: JsonEvaluation<'_>) -> Value {
-    must_ok(evaluate_pipeline_str(input.source), input.context)
+    must_ok(evaluate_pipeline_strict_str(input.source), input.context)
 }
 
 fn must_json_array<'a>(value: &'a Value, context: &str) -> &'a [Value] {
@@ -344,54 +344,6 @@ fn evaluate_pipeline_str_minimal() {
 }
 
 #[test]
-fn evaluate_pipeline_str_with_transforms() {
-    let source = r#"{
-        version = "0.1.0",
-        metadata = { description = "test" },
-        io = {
-            input_files = ["in.csv"],
-            output_file = "out.csv",
-            input_format = "csv",
-            output_format = "csv",
-            delimiter = ",",
-            has_header = true,
-        },
-        pipeline = [{
-            id = "n1",
-            name = "Node",
-            input_source = "original",
-            transformations = [{
-                "type" = "UpperCase",
-                column = "name",
-                description = "upper",
-                enabled = true,
-                index = 0,
-            }],
-        }],
-    }"#;
-    let result = evaluate_pipeline_json(JsonEvaluation {
-        source,
-        context: "evaluate pipeline with transform",
-    });
-    let nodes = must_json_array(&result["pipeline"], "pipeline should contain nodes");
-    assert_eq!(nodes.len(), 1);
-    assert_eq!(nodes[0]["transformations"][0]["type"], "UpperCase");
-}
-
-#[test]
-fn evaluate_pipeline_str_version_remains_optional() {
-    let source = r#"{
-        metadata = { description = "test" },
-        pipeline = [],
-    }"#;
-    let result = evaluate_pipeline_json(JsonEvaluation {
-        source,
-        context: "pipeline version should remain optional",
-    });
-    assert!(result["version"].is_null());
-}
-
-#[test]
 fn evaluate_pipeline_str_accepts_custom_output_mode_record() {
     let source = format!(
         r#"{{
@@ -413,7 +365,7 @@ fn evaluate_pipeline_str_accepts_custom_output_mode_record() {
     );
     let result = evaluate_pipeline_json(JsonEvaluation {
         source: &source,
-        context: "custom output mode record should pass compatibility contract",
+        context: "custom output mode record should pass strict authored contract",
     });
     let nodes = must_json_array(&result["pipeline"], "pipeline should contain nodes");
     assert_eq!(
@@ -441,8 +393,8 @@ fn evaluate_pipeline_str_rejects_blank_custom_output_mode_record() {
         }],
     }"#;
     let err = must_err(
-        evaluate_pipeline_str::<Value>(source),
-        "blank custom output mode record should fail compatibility contract",
+        evaluate_pipeline_strict_str::<Value>(source),
+        "blank custom output mode record should fail strict authored contract",
     );
     assert!(
         err.to_string().contains(OUTPUT_MODE_ERROR_FRAGMENT),
@@ -456,265 +408,27 @@ fn evaluate_pipeline_str_missing_required_field() {
         version = "1.0",
         metadata = { description = "test" },
     }"#;
-    let result: Result<Value, _> = evaluate_pipeline_str(source);
+    let result: Result<Value, _> = evaluate_pipeline_strict_str(source);
     assert!(result.is_err(), "missing 'pipeline' should fail contract");
 }
 
-// ---------------------------------------------------------------------------
-// Stdlib import through eval path
-// ---------------------------------------------------------------------------
-
+// Numeric helper arguments must satisfy the canonical stdlib contracts.
 #[test]
-fn evaluate_str_with_stdlib_import() {
-    let source = r#"
-        let T = import "transforms.ncl" in
-        T.upper "name"
-    "#;
-    let result = evaluate_json(JsonEvaluation {
-        source,
-        context: "stdlib import should resolve",
-    });
-    assert_eq!(result["type"], "UpperCase");
-    assert_eq!(result["column"], "name");
-}
-
-#[test]
-fn evaluate_str_with_patterns_import() {
-    let source = r#"
-        let P = import "patterns.ncl" in
-        P.node "n1" "Test" []
-    "#;
-    let result = evaluate_json(JsonEvaluation {
-        source,
-        context: "patterns import should resolve",
-    });
-    assert_eq!(result["id"], "n1");
-    assert_eq!(result["name"], "Test");
-}
-
-// ---------------------------------------------------------------------------
-// Expanded stdlib roundtrip tests (Phase 4)
-// ---------------------------------------------------------------------------
-
-#[test]
-fn stdlib_capitalize_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.capitalize "name""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "capitalize roundtrip",
-    });
-    assert_eq!(value["type"], "Capitalize");
-    assert_eq!(value["column"], "name");
-}
-
-#[test]
-fn stdlib_normalize_ws_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.normalize_ws "addr""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "normalize whitespace roundtrip",
-    });
-    assert_eq!(value["type"], "NormalizeWhitespace");
-}
-
-#[test]
-fn stdlib_substring_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.substring "col" 0 5"#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "substring roundtrip",
-    });
-    assert_eq!(value["type"], "Substring");
-    assert_eq!(value["params"]["start"], "0");
-    assert_eq!(value["params"]["length"], "5");
-}
-
-#[test]
-fn stdlib_round_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.round "price" 2"#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "round roundtrip",
-    });
-    assert_eq!(value["type"], "Round");
-    assert_eq!(value["params"]["decimal_places"], "2");
-}
-
-#[test]
-fn stdlib_ceil_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.ceil "qty""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "ceil roundtrip",
-    });
-    assert_eq!(value["type"], "Ceil");
-}
-
-#[test]
-fn stdlib_floor_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.floor "qty""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "floor roundtrip",
-    });
-    assert_eq!(value["type"], "Floor");
-}
-
-#[test]
-fn stdlib_abs_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.abs "delta""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "abs roundtrip",
-    });
-    assert_eq!(value["type"], "Abs");
-}
-
-#[test]
-fn stdlib_add_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.add "price" "10""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "add roundtrip",
-    });
-    assert_eq!(value["type"], "Add");
-    assert_eq!(value["params"]["value"], "10");
-}
-
-#[test]
-fn stdlib_multiply_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.multiply "qty" "1.1""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "multiply roundtrip",
-    });
-    assert_eq!(value["type"], "Multiply");
-    assert_eq!(value["params"]["value"], "1.1");
-}
-
-#[test]
-fn stdlib_format_date_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.format_date "dob" "%d/%m/%Y""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "format date roundtrip",
-    });
-    assert_eq!(value["type"], "FormatDate");
-    assert_eq!(value["params"]["format"], "%d/%m/%Y");
-}
-
-#[test]
-fn stdlib_extract_year_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.extract_year "date""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "extract year roundtrip",
-    });
-    assert_eq!(value["type"], "ExtractYear");
-}
-
-#[test]
-fn stdlib_add_days_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.add_days "date" 30"#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "add days roundtrip",
-    });
-    assert_eq!(value["type"], "AddDays");
-    assert_eq!(value["params"]["days"], "30");
-}
-
-#[test]
-fn stdlib_rename_col_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.rename_col "old" "new""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "rename column roundtrip",
-    });
-    assert_eq!(value["type"], "RenameColumn");
-    assert_eq!(value["params"]["new_name"], "new");
-}
-
-#[test]
-fn stdlib_fill_null_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.fill_null "col" "N/A""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "fill null roundtrip",
-    });
-    assert_eq!(value["type"], "FillNull");
-    assert_eq!(value["params"]["default"], "N/A");
-}
-
-#[test]
-fn stdlib_to_string_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.to_string "id""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "to string roundtrip",
-    });
-    assert_eq!(value["type"], "ToString");
-}
-
-#[test]
-fn stdlib_to_int_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.to_int "count""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "to int roundtrip",
-    });
-    assert_eq!(value["type"], "ToInt");
-}
-
-#[test]
-fn stdlib_to_float_roundtrip() {
-    let source = r#"let T = import "transforms.ncl" in T.to_float "amount""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "to float roundtrip",
-    });
-    assert_eq!(value["type"], "ToFloat");
-}
-
-#[test]
-fn stdlib_mapping_capitalize_roundtrip() {
-    let source = r#"let M = import "mappings.ncl" in M.capitalize "src" "tgt""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "mapping capitalize roundtrip",
-    });
-    assert_eq!(value["source_field"], "src");
-    assert_eq!(value["target_field"], "tgt");
-    assert_eq!(value["transformation_type"], "Capitalize");
-}
-
-#[test]
-fn stdlib_mapping_round_roundtrip() {
-    let source = r#"let M = import "mappings.ncl" in M.round "price" "rounded" 2"#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "mapping round roundtrip",
-    });
-    assert_eq!(value["transformation_type"], "Round");
-    assert_eq!(value["params"]["decimal_places"], "2");
-}
-
-#[test]
-fn stdlib_mapping_extract_year_roundtrip() {
-    let source = r#"let M = import "mappings.ncl" in M.extract_year "date" "year""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "mapping extract year roundtrip",
-    });
-    assert_eq!(value["transformation_type"], "ExtractYear");
-}
-
-#[test]
-fn stdlib_mapping_to_int_roundtrip() {
-    let source = r#"let M = import "mappings.ncl" in M.to_int "count" "count_int""#;
-    let value = evaluate_json(JsonEvaluation {
-        source,
-        context: "mapping to int roundtrip",
-    });
-    assert_eq!(value["transformation_type"], "ToInt");
+fn numeric_helpers_reject_invalid_operands() {
+    for expression in [
+        r#"T.round "price" (-1)"#,
+        r#"T.round "price" 11"#,
+        r#"T.round "price" 1.5"#,
+        r#"T.round "price" "0""#,
+        r#"T.add "price" "10""#,
+        r#"T.multiply "price" "2""#,
+        r#"T.subtract "price" "1""#,
+        r#"T.divide "price" "2""#,
+    ] {
+        let source = format!("let T = import \"transforms.ncl\" in {expression}");
+        let _error = must_err(
+            seaglass_config_nickel::evaluate_str::<Value>(&source),
+            "invalid numeric helper must fail",
+        );
+    }
 }

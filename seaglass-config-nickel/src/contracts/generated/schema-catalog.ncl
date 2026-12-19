@@ -32,7 +32,7 @@
       import_path = "receipt.ncl",
       root_type = "ExecutionReceipt",
       generation_strategy = "inspectable-record",
-      positive_fixture_paths = ["seaglass-config-nickel/tests/fixtures/rust-derived-contracts/execution-receipt.json"],
+      positive_fixture_paths = ["seaglass-config-nickel/tests/fixtures/rust-derived-contracts/execution-failure-receipt.json", "seaglass-config-nickel/tests/fixtures/rust-derived-contracts/execution-receipt.json"],
       negative_fixture_owner = "seaglass-config-nickel rust_derived_contracts tests",
     },
   },

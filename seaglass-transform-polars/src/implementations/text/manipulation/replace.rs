@@ -56,9 +56,16 @@ impl TransformationDefinition for ReplaceTransformation {
                 parameter: super::common::PARAM_TO.to_string(),
             }
         })?;
+        if from.is_empty() {
+            return Err(SchemaError::InvalidParameterValue {
+                parameter: super::common::PARAM_FROM.to_string(),
+                value: String::new(),
+                reason: EMPTY_FROM_REASON.to_string(),
+            });
+        }
 
         // Use cloned strings for Literal trait compliance
-        Ok(col(&args.column)
+        Ok(crate::implementations::text::common::text_source(&args.column)
             .str()
             .replace_all(lit(from.clone()), lit(to.clone()), true))
     }
@@ -67,12 +74,31 @@ impl TransformationDefinition for ReplaceTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::common::reject_unknown_text_params(
+            params,
+            &[super::common::PARAM_FROM, super::common::PARAM_TO],
+        )?;
         // Use the ParameterValidator trait method for required parameters
         crate::parameters::validate_required_params(
             params,
             &[super::common::PARAM_FROM, super::common::PARAM_TO],
-        )
+        )?;
+        if params
+            .get(super::common::PARAM_FROM)
+            .is_some_and(String::is_empty)
+        {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: super::common::PARAM_FROM.to_string(),
+                message: EMPTY_FROM_REASON.to_string(),
+            });
+        }
+        Ok(())
     }
 }
+
+/// An empty `from` matches between every pair of characters, so `to` would be inserted
+/// throughout the text (`ab` with `to = "X"` became `XaXbX`).
+const EMPTY_FROM_REASON: &str =
+    "must not be empty; an empty search text would insert the replacement between every character";
 
 // Substring transformation - extracts a portion of text

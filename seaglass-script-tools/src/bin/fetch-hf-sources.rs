@@ -6,9 +6,10 @@
 
 //! Fetch, verify, and optionally slice the curated Hugging Face source set.
 //!
-//! This harness materializes real-world datasets for SQL correctness and scale
-//! stress into the runtime benchmark cache. Every download is verified against
-//! the checked-in BLAKE3 provenance manifest; source datasets are not shipped.
+//! This harness materializes the real-world datasets that feed Seaglass
+//! examples, SQL correctness work, and scale stress. Every download is
+//! verified against a checked-in BLAKE3 manifest. Examples and fixture slices
+//! stay in the repository; the larger scale files land in the local cache.
 //!
 //! Verified 2026-09-03. Sources and licenses:
 //!
@@ -394,7 +395,7 @@ fn download(url: &str, dest: &std::path::Path) -> Result<(), String> {
         .status()
         .map_err(|error| format!("run {DOWNLOAD_TOOL} for {url}: {error}"))?;
     if !status.success() {
-        return Err(format!("download command failed for {url}").into());
+        return Err(format!("download command failed for {url}"));
     }
     std::fs::rename(&partial, dest).map_err(|error| {
         format!(

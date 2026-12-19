@@ -106,6 +106,8 @@ fn cli_runtime_parity_matches_embedded_runtime() {
 
     let runtime_result = must_ok(
         seaglass_runtime::execute_file(seaglass_runtime::FileRuntimeRequest {
+            rejected_output_override: None,
+            on_failure_override: None,
             pipeline_path: pipeline.clone(),
             import_paths: Vec::new(),
             input_path_override: Some(input.clone()),
@@ -160,6 +162,8 @@ fn cli_runtime_parity_applies_file_overrides() {
 
     let runtime_result = must_ok(
         seaglass_runtime::execute_file(seaglass_runtime::FileRuntimeRequest {
+            rejected_output_override: None,
+            on_failure_override: None,
             pipeline_path: pipeline.clone(),
             import_paths: Vec::new(),
             input_path_override: Some(input.clone()),
@@ -220,6 +224,8 @@ fn cli_runtime_parity_matches_embedded_runtime_with_validation() {
 
     let runtime_result = must_ok(
         seaglass_runtime::execute_file(seaglass_runtime::FileRuntimeRequest {
+            rejected_output_override: None,
+            on_failure_override: None,
             pipeline_path: pipeline.clone(),
             import_paths: Vec::new(),
             input_path_override: Some(input.clone()),

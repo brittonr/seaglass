@@ -61,17 +61,6 @@ pub(super) fn require_marker(check: MarkerCheck<'_>) -> Result<()> {
     }
 }
 
-pub(super) fn forbid_marker(check: MarkerCheck<'_>) -> Result<()> {
-    if check.text.contains(&check.marker.to_lowercase()) {
-        fail(format!(
-            "{} contains forbidden marker: {}",
-            check.what, check.marker
-        ))
-    } else {
-        Ok(())
-    }
-}
-
 pub(super) fn fail<T>(message: impl Into<String>) -> Result<T> {
     Err(message.into())
 }

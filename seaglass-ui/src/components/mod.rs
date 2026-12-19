@@ -3,48 +3,55 @@
 //! This module contains reusable UI components that are not tied to
 //! any application-specific state management.
 
-pub mod alert;
-pub mod badge;
-pub mod button;
-pub mod card;
-pub mod context_menu;
-pub mod data_table;
-pub mod divider;
-pub mod form;
-pub mod form_field;
-pub mod grid;
-pub mod icon;
-pub mod input;
-pub mod loader;
+pub mod alerts;
+pub mod badges;
+pub mod buttons;
+pub mod cards;
+pub mod dividers;
+pub mod fields;
+pub mod forms;
+pub mod grids;
+pub mod hotkeys;
+pub mod icons;
+pub mod indicators;
+pub mod inputs;
+pub mod loaders;
+pub mod menus;
 pub mod panel;
-pub mod parameter_input;
-pub mod popover;
-pub mod searchable_select;
-pub mod searchable_select_core;
-pub mod select;
-pub mod shortcuts_overlay;
-pub mod spinner;
-pub mod stack;
-pub mod status_badge;
-pub mod theme_switcher;
-pub mod toast;
-pub mod tooltip;
+pub mod parameters;
+pub mod popovers;
+pub mod search;
+pub mod selects;
+pub mod spinners;
+pub mod stacks;
+pub mod studio;
+pub mod tables;
+pub mod themes;
+pub mod toasts;
+pub mod tooltips;
 
 // Re-exports for convenience
-pub use alert::*;
-pub use badge::*;
-pub use button::*;
-pub use card::*;
-pub use context_menu::{ContextMenu, ContextMenuItem, ContextMenuProps};
-pub use icon::*;
-pub use searchable_select::*;
-pub use shortcuts_overlay::{
+pub use alerts::*;
+pub use badges::*;
+pub use buttons::*;
+pub use cards::*;
+pub use hotkeys::{
     default_shortcuts, Shortcut, ShortcutSection, ShortcutsOverlay, ShortcutsOverlayProps,
 };
-pub use spinner::{LoadingOverlay, Spinner, SpinnerSize, SpinnerVariant};
-pub use stack::*;
-pub use theme_switcher::{
+pub use icons::*;
+pub use menus::{ContextMenu, ContextMenuItem, ContextMenuProps};
+pub use search::*;
+pub use spinners::{LoadingOverlay, Spinner, SpinnerSize, SpinnerVariant};
+pub use stacks::*;
+pub use studio::{
+    StudioAttestationSummaryDto, StudioAutocompleteEntry, StudioCellDiagnosticDto,
+    StudioCellPinDto, StudioLivePreviewDto, StudioPreviewColumnDto, StudioPreviewRowDto,
+    StudioProcessPortsPanel, StudioProcessPortsPanelProps, StudioProvenanceEdgeDto,
+    StudioProviderColumnDto, StudioProviderEndpointDto, StudioProviderEntryDto,
+    StudioStreamingTelemetryDto, StudioWorkbenchState,
+};
+pub use themes::{
     Theme, ThemeSwitcher, ThemeSwitcherPrimitive, ThemeSwitcherPrimitiveProps, THEME_SWITCHER_CSS,
 };
-pub use toast::{ToastContainer, ToastNotification};
-pub use tooltip::*;
+pub use toasts::{ToastContainer, ToastNotification};
+pub use tooltips::*;

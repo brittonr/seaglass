@@ -88,6 +88,23 @@ fn rejects_archived_evidence_when_archive_is_missing() {
 }
 
 #[test]
+fn rejects_missing_cited_cairn_archive_path() {
+    let temp = fixture_repo(
+        "supported",
+        "`scripts/gate.sh`; archived Cairn change `.cairn/archive/2026-05-06-missing/`",
+        "handoff",
+    );
+    let rows = parse::rows(&std::fs::read_to_string(temp.path().join(SUPPORT_DOC)).unwrap())
+        .expect("rows");
+
+    let error = rules::rows(temp.path(), &rows).expect_err("missing cairn archive path");
+
+    assert!(error
+        .to_string()
+        .contains("supported surface evidence path does not exist"));
+}
+
+#[test]
 fn validates_cross_document_contracts() {
     let temp = fixture_repo("supported", "`scripts/gate.sh`", "handoff");
     let surface_document = std::fs::read_to_string(temp.path().join(SUPPORT_DOC)).unwrap();
@@ -97,10 +114,14 @@ fn validates_cross_document_contracts() {
 
 #[test]
 fn extracts_only_repo_relative_backtick_paths() {
-    let paths =
-        parse::backtick_paths("`scripts/a.sh`; `cargo test -p crate`; `docs/a.md`, `target/nope`");
+    let paths = parse::backtick_paths(
+        "`scripts/a.sh`; `cargo test -p crate`; `docs/a.md`, `.cairn/archive/x/`, `target/nope`",
+    );
 
-    assert_eq!(paths, vec!["scripts/a.sh", "docs/a.md"]);
+    assert_eq!(
+        paths,
+        vec!["scripts/a.sh", "docs/a.md", ".cairn/archive/x/"]
+    );
 }
 
 fn fixture_repo(

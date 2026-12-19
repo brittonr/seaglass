@@ -72,6 +72,11 @@ where
 
 /// Decode and handle a single JSON-encoded agent RPC request.
 pub async fn handle_agent_rpc_bytes(state: Arc<AppState>, bytes: &[u8]) -> AgentResult<Vec<u8>> {
+    if let Some(port_request) = crate::ports::try_decode_process_port_rpc_request(bytes) {
+        let request = port_request?;
+        let reply = crate::ports::handle_process_port_rpc(state, request).await;
+        return encode_process_port_reply(&reply);
+    }
     let request = decode_request(bytes)?;
     let request_count = state.request_count();
     let mut pipeline_guard = state.pipeline.write().await;
@@ -81,6 +86,16 @@ pub async fn handle_agent_rpc_bytes(state: Arc<AppState>, bytes: &[u8]) -> Agent
     };
     let reply = dispatch_rpc_request(&mut host, request);
     encode_reply(&reply)
+}
+
+fn encode_process_port_reply(reply: &crate::ports::DaemonSessionRpcReply) -> AgentResult<Vec<u8>> {
+    serde_json::to_vec(reply).map_err(|error| AgentError {
+        kind: AgentErrorKind::Serialization,
+        message: format!("failed to encode process-port RPC reply: {error}"),
+        path: None,
+        entity: None,
+        retryable: false,
+    })
 }
 
 fn decode_request(bytes: &[u8]) -> AgentResult<AgentRpcRequest> {
@@ -202,7 +217,7 @@ fn graph_observation(loaded: Option<&LoadedPipeline>) -> GraphObservation {
         .pipeline
         .iter()
         .map(|node| NodeObservation {
-            id: node.id.clone(),
+            id: node.id.to_string(),
             name: Some(node.name.clone()),
             kind: None,
             transformation_count: count_u32(node.transformations.len()),
@@ -252,7 +267,7 @@ fn latest_run_observation(loaded: Option<&LoadedPipeline>) -> Option<RunObservat
             handle: format!("latest:{}:output", node.id),
             kind: "node_output".to_string(),
             summary: Some(format!("output for node '{}'", node.id)),
-            node_id: Some(node.id.clone()),
+            node_id: Some(node.id.to_string()),
             mime_type: Some("application/vnd.seaglass.dataframe+json".to_string()),
             row_count: node.output_df.as_ref().map(|df| df.height() as u64),
             byte_count: None,
@@ -438,12 +453,16 @@ fn validation_context(loaded: Option<&LoadedPipeline>) -> AgentValidationContext
         return AgentValidationContext::new(Vec::<String>::new());
     };
     AgentValidationContext::with_transformation_counts(
-        loaded.pipeline.pipeline.iter().map(|node| node.id.clone()),
         loaded
             .pipeline
             .pipeline
             .iter()
-            .map(|node| (node.id.clone(), count_u32(node.transformations.len()))),
+            .map(|node| node.id.to_string()),
+        loaded
+            .pipeline
+            .pipeline
+            .iter()
+            .map(|node| (node.id.to_string(), count_u32(node.transformations.len()))),
     )
 }
 
@@ -496,7 +515,10 @@ mod tests {
 
     fn loaded_pipeline() -> LoadedPipeline {
         let mut pipeline = seaglass_types::pipeline::Pipeline::new();
-        pipeline.pipeline.push(Node::new("node_a", "Node A"));
+        pipeline.pipeline.push(Node::new(
+            ("node_a").try_into().expect("valid fixture ID"),
+            "Node A",
+        ));
         LoadedPipeline {
             pipeline,
             source: "pipeline source".to_string(),

@@ -1,3 +1,10 @@
+fn inner_transformation_reshapes_the_frame(transformation_name: &str) -> bool {
+    transformation_name
+        .parse::<seaglass_types::parsed::TransformationType>()
+        .unwrap_or_else(|never| match never {})
+        .is_frame_shaping()
+}
+
 pub struct ConditionalTransformTransformation;
 
 impl TransformationDefinition for ConditionalTransformTransformation {
@@ -93,6 +100,20 @@ impl TransformationDefinition for ConditionalTransformTransformation {
                 reason: format!("Invalid JSON: {e}"),
             })?;
 
+        if inner_transformation_reshapes_the_frame(transformation_name) {
+            return Err(SchemaError::InvalidParameterValue {
+                parameter: "transformation".to_string(),
+                value: transformation_name.clone(),
+                reason: format!(
+                    concat!(
+                        "'{}' reshapes rows or the frame and cannot run ",
+                        "inside ConditionalTransform; choose a column transformation"
+                    ),
+                    transformation_name
+                ),
+            });
+        }
+
         // Get the transformation from registry
         let transform = get_transformation(transformation_name)
             .map_err(|e| SchemaError::InvalidParameterValue {
@@ -126,6 +147,11 @@ impl TransformationDefinition for ConditionalTransformTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_branch_params(
+            params,
+            &["condition", "transformation", "transform_params"],
+        )?;
+        reject_blank_condition(params)?;
         // Check required parameters
         for param in &["condition", "transformation"] {
             if !params.contains_key(*param) {
@@ -133,14 +159,60 @@ impl TransformationDefinition for ConditionalTransformTransformation {
             }
         }
 
-        // Validate transform_params if present
-        if let Some(transform_params) = params.get("transform_params") {
-            let result: Result<HashMap<String, String>, _> = serde_json::from_str(transform_params);
-            if let Err(e) = result {
+        let transform_params = match params.get("transform_params") {
+            Some(transform_params) => Some(
+                serde_json::from_str::<HashMap<String, String>>(transform_params).map_err(
+                    |e| ParamValidationError::InvalidParameter {
+                        parameter: "transform_params".to_string(),
+                        message: format!("Invalid JSON: {e}"),
+                    },
+                )?,
+            ),
+            None => None,
+        };
+
+        if let Some(transformation_name) = params.get("transformation") {
+            if transformation_name.trim().is_empty() {
                 return Err(ParamValidationError::InvalidParameter {
-                    parameter: "transform_params".to_string(),
-                    message: format!("Invalid JSON: {e}"),
+                    parameter: "transformation".to_string(),
+                    message: "must not be blank".to_string(),
                 });
+            }
+            if inner_transformation_reshapes_the_frame(transformation_name) {
+                return Err(ParamValidationError::InvalidParameter {
+                    parameter: "transformation".to_string(),
+                    message: format!(
+                        concat!(
+                            "'{}' reshapes rows or the frame and cannot run ",
+                            "inside ConditionalTransform; choose a column transformation"
+                        ),
+                        transformation_name
+                    ),
+                });
+            }
+            match get_transformation(transformation_name) {
+                Ok(Some(transformation)) => {
+                    transformation
+                        .validate_params(transform_params.as_ref().unwrap_or(&HashMap::new()))?;
+                }
+                Ok(None) => {
+                    return Err(ParamValidationError::InvalidParameter {
+                        parameter: "transformation".to_string(),
+                        message: format!("Unknown transformation: {transformation_name}"),
+                    });
+                }
+                Err(crate::registry::RegistryError::RegistrationFailed { reason, .. })
+                    if reason.contains("transformation lookup is not configured") =>
+                {
+                    // A bare transform-polars caller has no installed registry to consult;
+                    // the pipeline validator still resolves the inner name when available.
+                }
+                Err(error) => {
+                    return Err(ParamValidationError::InvalidParameter {
+                        parameter: "transformation".to_string(),
+                        message: format!("Registry error: {error}"),
+                    });
+                }
             }
         }
 

@@ -18,7 +18,7 @@ pub(crate) fn apply(
         .read()
         .pipeline
         .get(node_index)
-        .map(|node| node.id.clone())
+        .map(|node| node.id.to_string())
         .ok_or_else(|| {
             crate::commands::CommandError::InvalidState(format!(
                 "Node at index {node_index} not found",
@@ -90,7 +90,7 @@ pub(crate) fn change_input_source(
 
     let command = Box::new(crate::commands::ChangeNodeInputSourceCommand::new_at(
         node_id,
-        new_input.as_str(),
+        new_input,
         crate::time::merge_instant(),
         crate::time::command_timestamp(),
     ));
@@ -168,8 +168,8 @@ mod tests {
 
     fn pipeline_with_source_and_target() -> Pipeline {
         Pipeline::with_nodes(vec![
-            Node::new(SOURCE_NODE_ID, "Source"),
-            Node::new(TARGET_NODE_ID, "Target"),
+            Node::new(SOURCE_NODE_ID.try_into().expect("valid fixture ID"), "Source"),
+            Node::new(TARGET_NODE_ID.try_into().expect("valid fixture ID"), "Target"),
         ])
     }
 
@@ -203,7 +203,7 @@ mod tests {
             super::parse_join_source_value(STABLE_SOURCE_VALUE, &pipeline_with_source_and_target())
                 .expect("stable node value should parse");
 
-        assert_eq!(source, Some(InputSource::Node(SOURCE_NODE_ID.to_string())));
+        assert_eq!(source, Some(InputSource::Node(SOURCE_NODE_ID.try_into().expect("valid fixture ID"))));
     }
 
     #[test]

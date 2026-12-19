@@ -79,7 +79,7 @@ fn local_duckdb_endpoint(
 )]
 fn duckdb_sink_declaration(mode: EndpointMode) -> Option<PluginSinkDeclaration> {
     match mode {
-        EndpointMode::Source => None,
+        EndpointMode::Source | EndpointMode::Transform => None,
         EndpointMode::Sink => Some(transactional_plugin_sink_declaration("duckdb-table")),
     }
 }
@@ -194,6 +194,7 @@ struct DuckDbReceiptRef<'a> {
     row_count: Option<u64>,
     byte_count: u64,
     write_mode: Option<&'a str>,
+    versions: &'a LocalDuckDbVersionFacts,
 }
 
 #[cfg(feature = "duckdb-adapter")]
@@ -209,7 +210,7 @@ fn duckdb_receipt_endpoint_ref(material: DuckDbReceiptRef<'_>) -> String {
         .to_string();
     let write_mode = material.write_mode.unwrap_or("read");
     format!(
-        "{}/{};db_hash={};identity_hash={};rows={};bytes={};write_mode={}",
+        "{}/{};db_hash={};identity_hash={};rows={};bytes={};write_mode={};duckdb_library={};storage_version={}",
         material.provider,
         material.endpoint,
         &db_hash[..LOCAL_DUCKDB_HASH_PREFIX_HEX_CHARS],
@@ -220,5 +221,7 @@ fn duckdb_receipt_endpoint_ref(material: DuckDbReceiptRef<'_>) -> String {
             .unwrap_or_else(|| "unknown".to_string()),
         material.byte_count,
         write_mode,
+        material.versions.library_version,
+        material.versions.storage_version,
     )
 }

@@ -38,11 +38,12 @@ Pinned source: BIRD-SQL dev snapshot `dev_20240627`
 
 | Query | Reason |
 | --- | --- |
-| q30 | GROUP BY with ORDER BY over an aggregate absent from the SELECT projection; needs hidden sort columns through aggregation |
+| q30 | ambiguous gold answer: `ORDER BY SUM(...) LIMIT 5` cuts through a three-way tie (Emigrant Gap, Hyampom, and Woody all sum to 5), so SQLite and Seaglass may each return a different valid fifth city. The planner runs the query (hidden aggregate sort keys); sealing it needs a tie-aware comparison, not planner work. |
 
 Deferred queries are visible in every rail run
 (`bird qN: DEFERRED (...)`). Promoting a deferred query requires planner
-support plus a sealed answer and a passing comparison.
+support plus a sealed answer and a passing comparison; a query whose LIMIT
+splits a tie also needs a comparison that accepts any valid tie member.
 
 ## Comparison rules
 

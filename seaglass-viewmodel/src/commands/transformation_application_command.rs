@@ -203,7 +203,7 @@ mod tests {
     }
 
     fn node(id: &str) -> Node {
-        Node::new(id, id)
+        Node::new((id).try_into().expect("valid fixture ID"), id)
     }
 
     fn fixed_timestamp() -> DateTime<Utc> {

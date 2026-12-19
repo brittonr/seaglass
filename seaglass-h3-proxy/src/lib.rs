@@ -37,7 +37,6 @@ use tracing::{error, info};
 
 use crate::connection::ConnectionPool;
 
-/// Tiger Style: max concurrent TCP connections.
 const MAX_CONCURRENT_CONNECTIONS: usize = 500;
 
 fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {

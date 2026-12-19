@@ -1,0 +1,107 @@
+{
+  "schema_version": 3,
+  "execution_timestamp": "2026-01-01T00:00:00+00:00",
+  "pipeline_digest": {
+    "algorithm": "blake3-256",
+    "hex": "41c81629a5886dcfe82f1b2bd5f3c3ae885482676deecd138d264f550c3cf393"
+  },
+  "pipeline_behavior_digest": {
+    "canonicalization": "seaglass.pipeline-behavior.v1",
+    "algorithm": "blake3-256",
+    "hex": "9f2f0f5620a6743cb1cccafa13b94d494bf0057132c1518a7be1a1d9645819e6"
+  },
+  "execution_options_digest": {
+    "canonicalization": "seaglass.pipeline-behavior.v1",
+    "algorithm": "blake3-256",
+    "hex": "624354fb69fdd6aaedd1f98f201f0359b477fef9e6238dee5a23e1bd9096439d"
+  },
+  "options": {
+    "skip_unchanged": false,
+    "enable_cache": false,
+    "enable_streaming": false,
+    "track_memory": false,
+    "enable_type_inference": false,
+    "dry_run": false,
+    "enable_memory_budget": false,
+    "memory_budget_mb": null,
+    "enable_parallel": false,
+    "fully_lazy_execution": true,
+    "allow_output_overwrite": false,
+    "has_cache_config": false,
+    "has_streaming_config": false,
+    "has_parallel_config": false,
+    "has_input_load_policy": true,
+    "has_execution_facts": true,
+    "require_explicit_execution_timestamp": true,
+    "proof_mode": true,
+    "proof_mode_identity": "deterministic_execution_request_v1",
+    "extension_policy_fingerprint": "566d4b0a74329e71d706c869d6095d042087198a15507eeec5cb2ee4352f5935"
+  },
+  "facts": {
+    "first_input_file_size_bytes": null,
+    "first_input_file_size_source": "not_supplied",
+    "first_input_file_size_unavailable_reason": "not supplied",
+    "streaming_chunk_estimate": {
+      "kind": "unknown",
+      "reason": "not supplied"
+    },
+    "streaming_progress": {
+      "source_byte_count": null,
+      "row_count": null,
+      "chunk_row_count": null,
+      "estimate_method": "not_supplied",
+      "approximate": false,
+      "unknown_reason": "not supplied"
+    },
+    "file_artifacts": [
+      {
+        "direction": "sink",
+        "format": "csv",
+        "platform": "native",
+        "artifact_identity": "bad_out.csv",
+        "support_decision": "supported",
+        "digest": null,
+        "unavailable_reason": "sink artifact digest is unavailable before sink write"
+      },
+      {
+        "direction": "source",
+        "format": "csv",
+        "platform": "native",
+        "artifact_identity": "in.csv",
+        "support_decision": "supported",
+        "digest": {
+          "algorithm": "blake3-256",
+          "hex": "42a630726265dbeef2037eb6b1158f5a966c9a3036643bcd5dc504830bbd47bb"
+        },
+        "unavailable_reason": null
+      }
+    ]
+  },
+  "failed_phase": "execution",
+  "error": "Transformation failed: Failed to collect lazy frame: cannot compare string with numeric type (i32)",
+  "nodes": [
+    {
+      "node_id": "n1",
+      "node_name": "N",
+      "node_behavior_digest": {
+        "canonicalization": "seaglass.pipeline-behavior.v1",
+        "algorithm": "blake3-256",
+        "hex": "318acbeffb0c9d0b6751b219a724427bc62a9732c3615de5d8dd4982285c86fb"
+      },
+      "execution_state": "idle",
+      "input_digest": null,
+      "input_cache_key_u64": null,
+      "output_digest": null,
+      "output_cache_key_u64": null,
+      "dirty": false,
+      "validation_error_count": 0,
+      "validation_warning_count": 0
+    }
+  ],
+  "cache_hits": 0,
+  "cache_misses": 0,
+  "diagnostics": [
+    "Transformation failed: Failed to collect lazy frame: cannot compare string with numeric type (i32)",
+    "polars_engine_policy=in_memory;polars_streaming_overrides=reject_enabled"
+  ]
+}

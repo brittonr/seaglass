@@ -27,7 +27,7 @@ fn parser_owned_modes_accept_canonical_authored_values() -> TestResult {
     assert_eq!(original, seaglass_types::pipeline::InputSource::Original);
     assert_eq!(
         unmatched,
-        seaglass_types::pipeline::InputSource::NodeUnmatched("node-a".to_string())
+        seaglass_types::pipeline::InputSource::NodeUnmatched(seaglass_types::pipeline::NodeId::try_from("node-a").expect("valid fixture ID"))
     );
     Ok(())
 }
@@ -52,20 +52,10 @@ fn parser_owned_modes_classify_noncanonical_aliases() {
 
 // --- Node construction ---
 
-#[test]
-fn node_new_has_defaults() {
-    let node = seaglass_types::pipeline::node::Node::new("n1", "Node 1");
-    assert_eq!(node.id, "n1");
-    assert_eq!(node.name, "Node 1");
-    assert_eq!(node.transformation_count(), 0);
-    assert!(!node.has_transformations());
-    assert!(node.validations.is_empty());
-    assert!(!node.is_dirty());
-}
 
 #[test]
 fn node_add_remove_transformation() -> TestResult {
-    let mut node = seaglass_types::pipeline::node::Node::new("n1", "Node 1");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "Node 1");
     let t = base_transformation(BaseTransformationInput {
         column_name: "col1",
         description: "test",
@@ -86,7 +76,7 @@ fn node_add_remove_transformation() -> TestResult {
 
 #[test]
 fn node_get_transformation_by_index() -> TestResult {
-    let mut node = seaglass_types::pipeline::node::Node::new("n1", "Node 1");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "Node 1");
     let t = base_transformation(BaseTransformationInput {
         column_name: "price",
         description: "round price",
@@ -178,7 +168,7 @@ fn transformation_custom_column_output() -> TestResult {
 
 #[test]
 fn node_serde_preserves_fields() -> TestResult {
-    let mut node = seaglass_types::pipeline::node::Node::new("node-abc", "My Node");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("node-abc").expect("valid fixture ID"), "My Node");
     node.add_transformation(base_transformation(BaseTransformationInput {
         column_name: "col",
         description: "desc",
@@ -196,7 +186,7 @@ fn node_serde_preserves_fields() -> TestResult {
 
 #[test]
 fn node_runtime_cache_state_is_not_serialized() -> TestResult {
-    let mut node = seaglass_types::pipeline::node::Node::new("node-cache", "Runtime Cache Node");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("node-cache").expect("valid fixture ID"), "Runtime Cache Node");
     node.apply_runtime_cache_state(
         seaglass_types::pipeline::node_runtime_state::NodeRuntimeCacheState::cached(
             seaglass_types::pipeline::node_runtime_state::CacheHashes {
@@ -219,31 +209,10 @@ fn node_runtime_cache_state_is_not_serialized() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn node_runtime_cache_state_rejects_missing_node_id() {
-    let mut node = seaglass_types::pipeline::node::Node::new("fixture-node", "Missing ID");
-    node.id.clear();
-
-    let error = node
-        .apply_runtime_cache_state(
-            seaglass_types::pipeline::node_runtime_state::NodeRuntimeCacheState::cached(
-                seaglass_types::pipeline::node_runtime_state::CacheHashes {
-                    input_hash: CACHE_INPUT_HASH,
-                    output_hash: CACHE_OUTPUT_HASH,
-                },
-            ),
-        )
-        .expect_err("runtime cache state should require a durable node id");
-
-    assert_eq!(
-        error,
-        seaglass_types::pipeline::node_runtime_state::NodeRuntimeStateError::MissingNodeId
-    );
-}
 
 #[test]
 fn node_runtime_cache_state_rejects_stale_replay_facts() -> TestResult {
-    let mut node = seaglass_types::pipeline::node::Node::new("node-cache", "Runtime Cache Node");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("node-cache").expect("valid fixture ID"), "Runtime Cache Node");
     node.apply_runtime_cache_state(
         seaglass_types::pipeline::node_runtime_state::NodeRuntimeCacheState::clean(
             Some(CACHE_INPUT_HASH),
@@ -267,7 +236,7 @@ fn node_runtime_cache_state_rejects_stale_replay_facts() -> TestResult {
 
 #[test]
 fn node_dirty_tracking() {
-    let mut node = seaglass_types::pipeline::node::Node::new("n1", "Node");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "Node");
     assert!(!node.is_dirty());
     node.mark_dirty();
     assert!(node.is_dirty());

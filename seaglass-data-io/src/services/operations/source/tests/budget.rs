@@ -106,8 +106,9 @@ fn oversized_parquet_rejected_before_reader_construction() {
     ));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn legacy_excel_rejects_before_metadata() {
+fn missing_legacy_workbook_reports_file_error_not_unsupported_format() {
     let service = super::super::FileImportService::new();
     let Some(directory) = super::tempdir_or_return("tempdir should be created") else {
         return;
@@ -116,22 +117,12 @@ fn legacy_excel_rejects_before_metadata() {
     let Some(missing_path) = super::path_str_or_return(&missing, "missing Excel input") else {
         return;
     };
-    assert!(
-        !missing.exists(),
-        "legacy Excel fixture should remain missing"
-    );
-
     let Some(result) = super::block_on_ready(
         service.import_file(missing_path, Some(super::super::super::FileFormat::Excel)),
     ) else {
         return;
     };
-
-    assert!(matches!(
-        result,
-        Err(super::super::FileImportError::UnsupportedFormat(message))
-            if message == "only native .xlsx Excel sources are supported; legacy .xls and macro-enabled .xlsm workbooks remain unsupported"
-    ));
+    assert!(matches!(result, Err(super::super::FileImportError::FileReadError(_))));
 }
 
 #[test]

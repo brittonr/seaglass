@@ -1,6 +1,6 @@
 //! Hook for column management panel state
 //!
-//! Tiger Style: Consolidates all signals into a single hook for cleaner components.
+//! Consolidates all signals into a single hook for cleaner components.
 //! This hook manages the state and provides callbacks for column operations.
 
 use dioxus::prelude::*;
@@ -9,12 +9,12 @@ use std::collections::{HashMap, HashSet};
 
 use crate::commands::CommandHistory;
 use crate::models::DataChannel;
-use seaglass_dataframe_model::shared_df::{get_available_columns, SharedDataFrame};
-use seaglass_dataframe_model::table_operations::{dataframe_column_type_map, ColumnDataType};
+use seaglass_dataframe_model::shared_df::{FrameHandle, get_available_columns};
+use seaglass_dataframe_model::table_operations::{ColumnDataType, dataframe_column_type_map};
 use seaglass_types::pipeline::Pipeline;
 use seaglass_validation_core::validation::{ColumnValidationService, ValidationResult};
 use seaglass_viewmodel::display::column_panel_logic::{
-    pipeline_column_facts, validate_operation, ColumnOperationMode, OperationValidationInput,
+    ColumnOperationMode, OperationValidationInput, pipeline_column_facts, validate_operation,
 };
 
 // ---------------------------------------------------------------------------
@@ -74,20 +74,20 @@ fn use_column_panel_signals() -> ColumnPanelSignals {
 }
 
 fn use_data_frame_state(
-    data_frame: Option<SharedDataFrame>,
+    data_frame: Option<FrameHandle>,
 ) -> (Signal<Vec<String>>, Signal<HashMap<String, ColumnDataType>>) {
     let data_frame_for_columns = data_frame.clone();
     let available_columns = use_signal(move || {
         data_frame_for_columns
             .as_ref()
-            .map(get_available_columns)
+            .map(|df| get_available_columns(df.shared()))
             .unwrap_or_default()
     });
 
     let column_types = use_signal(move || {
         data_frame
             .as_ref()
-            .map(|df| dataframe_column_type_map(df))
+            .map(|df| dataframe_column_type_map(df.shared()))
             .unwrap_or_default()
     });
 
@@ -143,17 +143,11 @@ pub struct ColumnPanelState {
 }
 
 /// Hook to create and manage column panel state
-/// Tiger Style: Consolidates 16+ signals into one manageable struct
 pub fn use_column_panel_state(
-    data_frame: Option<SharedDataFrame>,
+    data_frame: Option<FrameHandle>,
     radio: Radio<Pipeline, DataChannel>,
     command_history_radio: Radio<CommandHistory, DataChannel>,
 ) -> ColumnPanelState {
-    if let Some(df) = data_frame.as_ref() {
-        debug_assert!(df.height() <= df.height().saturating_add(1));
-        debug_assert!(df.width() <= df.width().saturating_add(1));
-    }
-
     let mut signals = use_column_panel_signals();
     let (available_columns, column_types) = use_data_frame_state(data_frame.clone());
     let (pipeline_state, protected_columns, column_dependencies, can_undo, can_redo) =
@@ -172,7 +166,7 @@ pub fn use_column_panel_state(
                     operation_mode: &mode,
                     available_columns: &available,
                     column_types: &types,
-                    data_frame: Some(df),
+                    data_frame: Some(df.shared()),
                     pipeline: &pipeline_state,
                 };
                 validate_operation(input).validation

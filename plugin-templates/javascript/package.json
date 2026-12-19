@@ -1,0 +1,15 @@
+{
+  "name": "seaglass-plugin-template-js",
+  "version": "1.0.0",
+  "description": "Seaglass transformation plugin template for JavaScript",
+  "main": "src/index.js",
+  "scripts": {
+    "build": "npx @aspect/extism-js src/index.js -o plugin.wasm",
+    "test": "extism call plugin.wasm seaglass_metadata --input ''"
+  },
+  "keywords": ["seaglass", "plugin", "wasm", "extism"],
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "@aspect/extism-js": "^1.0.0"
+  }
+}

@@ -5,7 +5,7 @@
 
 // Re-export from seaglass-ui
 #[allow(unused_imports)]
-pub use seaglass_ui::components::toast::{ToastContainer, ToastNotification};
+pub use seaglass_ui::components::toasts::{ToastContainer, ToastNotification};
 
 /// Service for managing toast notifications (Legacy wrapper)
 ///

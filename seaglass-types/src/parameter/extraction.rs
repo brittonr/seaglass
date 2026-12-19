@@ -78,7 +78,6 @@ impl ParameterExtractionService {
         required_keys: &[&str],
     ) -> Result<(), ParameterExtractionError> {
         for &key in required_keys {
-            // Tiger Style: Use match instead of expect() for safer control flow.
             match params.get(key) {
                 Some(value) if !value.is_empty() => continue,
                 Some(_) | None => {

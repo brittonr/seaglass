@@ -10,7 +10,9 @@ use object_store::ObjectStoreExt;
 use seaglass_transform_registry::*;
 
 include!("policy.rs");
+include!("credentials.rs");
 include!("client.rs");
+include!("clientio.rs");
 include!("shared.rs");
 include!("provider.rs");
 include!("targets.rs");
@@ -19,6 +21,7 @@ include!("fields.rs");
 include!("validation.rs");
 include!("receipt.rs");
 include!("inventory.rs");
+include!("tabular.rs");
 include!("incremental.rs");
 include!("sink.rs");
 include!("target.rs");

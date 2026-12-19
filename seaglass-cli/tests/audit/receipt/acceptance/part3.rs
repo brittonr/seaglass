@@ -198,7 +198,7 @@ fn assert_cache_miss_then_hit(first: &serde_json::Value, second: &serde_json::Va
 }
 
 fn assert_failure_receipt_identity(receipt: &serde_json::Value) {
-    assert_eq!(receipt["schema_version"], 1);
+    assert_eq!(receipt["schema_version"], 3);
     assert!(receipt["pipeline_digest"]["hex"].is_string());
     assert!(receipt["failed_phase"].is_string());
     assert!(receipt["error"].is_string());

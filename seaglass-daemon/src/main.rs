@@ -30,7 +30,8 @@ use seaglass_daemon::pipeline_source::{
     load_source_text, NickelPipelineEvaluator, PipelineLoadPlan, PipelineSourceError,
     PipelineSourceText,
 };
-use seaglass_daemon::routes::{health, pipeline, process};
+use seaglass_daemon::ports::{AttachedProcessSession, ProcessPortHostAuthority};
+use seaglass_daemon::routes::{health, pipeline, ports, process};
 use seaglass_daemon::state::{AppState, LoadedPipeline};
 
 const DEFAULT_ENV_FILTER: &str = "seaglass_daemon=info,h3_iroh=info";
@@ -59,6 +60,14 @@ struct Cli {
     /// Iroh secret key (hex-encoded, 64 chars). Deterministic node ID for testing.
     #[arg(long)]
     secret_key: Option<String>,
+
+    /// Host-authorized process-port config JSON files to attach at startup (repeatable).
+    #[arg(long = "provider-port")]
+    provider_ports: Vec<PathBuf>,
+
+    /// Host-authorized directories from which API callers may dynamically attach process-port configs (repeatable).
+    #[arg(long = "provider-port-root")]
+    provider_port_roots: Vec<PathBuf>,
 }
 
 fn default_env_filter() -> MainResult<tracing_subscriber::EnvFilter> {
@@ -159,8 +168,43 @@ fn startup_instant() -> Instant {
     Instant::now()
 }
 
+#[cfg(test)]
 fn build_state(node_id: String) -> Arc<AppState> {
     Arc::new(AppState::new_at(node_id, startup_instant()))
+}
+
+fn build_state_with_authority(
+    node_id: String,
+    authority: ProcessPortHostAuthority,
+) -> Arc<AppState> {
+    Arc::new(AppState::new_with_authority(
+        node_id,
+        startup_instant(),
+        authority,
+    ))
+}
+
+async fn attach_startup_process_ports_if_present(
+    state: &Arc<AppState>,
+    provider_ports: &[PathBuf],
+) -> MainResult<()> {
+    if provider_ports.is_empty() {
+        return Ok(());
+    }
+    let paths = provider_ports.to_vec();
+    let attached = tokio::task::spawn_blocking(move || {
+        AttachedProcessSession::from_startup_files(paths.as_slice())
+    })
+    .await
+    .map_err(|error| format!("process-port startup task failed: {error}"))?
+    .map_err(|error| format!("attach startup process ports: {error}"))?;
+    info!(
+        "Attached {} startup process-port provider(s): {:?}",
+        attached.provider_names().len(),
+        attached.provider_names()
+    );
+    *state.process_ports.write().await = Some(attached);
+    Ok(())
 }
 
 async fn load_startup_pipeline_if_present(
@@ -190,6 +234,15 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/health", get(health::health_handler))
         .route("/pipeline", put(pipeline::pipeline_handler))
         .route("/process", post(process::process_handler))
+        .route(
+            "/process-ports",
+            get(ports::list_handler).delete(ports::detach_handler),
+        )
+        .route("/process-ports/attach", post(ports::attach_handler))
+        .route("/process-ports/detach", post(ports::detach_handler))
+        .route("/process-ports/discover", get(ports::discover_handler))
+        .route("/process-ports/reload", post(ports::reload_handler))
+        .route("/preview", post(ports::preview_handler))
         .with_state(state)
 }
 
@@ -294,8 +347,10 @@ async fn run_daemon() -> MainResult<()> {
     info!("Daemon node ID: {node_id}");
     log_direct_addrs(&endpoint);
 
-    let state = build_state(node_id);
+    let authority = ProcessPortHostAuthority::new(cli.provider_port_roots, Vec::new());
+    let state = build_state_with_authority(node_id, authority);
     load_startup_pipeline_if_present(&state, cli.pipeline.as_ref()).await?;
+    attach_startup_process_ports_if_present(&state, cli.provider_ports.as_slice()).await?;
 
     let router = build_router(Arc::clone(&state));
     info!("Serving on iroh endpoint (ALPNs: {IROH_H3_ALPN_LABEL}, {IROH_AGENT_RPC_ALPN})");

@@ -18,6 +18,26 @@ pub(super) fn validate_workbook_bytes(
     Ok(())
 }
 
+pub(super) fn validate_xls_signature(bytes: &[u8]) -> Result<(), PolarsError> {
+    if bytes.starts_with(&XLS_COMPOUND_FILE_SIGNATURE) {
+        Ok(())
+    } else {
+        Err(excel_budget_error("legacy .xls requires a BIFF compound-file signature"))
+    }
+}
+
+/// Render worksheet names for a missing-sheet diagnostic.
+pub(super) fn format_sheet_choices(sheet_names: &[String]) -> String {
+    if sheet_names.is_empty() {
+        return "none".to_string();
+    }
+    sheet_names
+        .iter()
+        .map(|name| format!("'{name}'"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub(super) fn validate_sheet_count(
     sheet_count: usize,
     limits: ExcelImportLimits,
@@ -53,8 +73,6 @@ pub(super) fn materialize_bounded_rows(
     range: &calamine::Range<calamine::Data>,
     limits: ExcelImportLimits,
 ) -> Result<Vec<Vec<calamine::Data>>, PolarsError> {
-    debug_assert!(limits.max_rows > 0);
-    debug_assert!(limits.max_columns > 0);
     let mut rows = Vec::new();
     let mut total_cells: usize = 0;
 

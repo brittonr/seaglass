@@ -246,6 +246,10 @@ pub(super) fn contains(s: &[Column], literal: bool, strict: bool) -> PolarsResul
     _check_same_length(s, "contains")?;
     let ca = s[0].str()?;
     let pat = s[1].str()?;
+    // An empty pattern column must not create a row from a scalar source.
+    if pat.is_empty() {
+        return Ok(BooleanChunked::full_null(ca.name().clone(), 0).into_column());
+    }
     ca.contains_chunked(pat, literal, strict)
         .map(|ok| ok.into_column())
 }

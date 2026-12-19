@@ -8,7 +8,7 @@ use std::fmt;
 use std::str::FromStr;
 
 /// A parsed semantic version: major.minor or major.minor.patch.
-/// AIDEV-NOTE: Default is 0.0 to support #[derive(Default)] on Pipeline.
+/// Default is 0.0 to support #[derive(Default)] on Pipeline.
 impl Default for SemVer {
     fn default() -> Self {
         Self::new(0, 0)
@@ -51,43 +51,25 @@ impl FromStr for SemVer {
             2 => {
                 let major = parts[0]
                     .parse::<u32>()
-                    .map_err(|_| ParseError::InvalidFormat {
-                        field: "version",
-                        value: s.to_string(),
-                    })?;
+                    .map_err(|_| ParseError::invalid_format("version", s))?;
                 let minor = parts[1]
                     .parse::<u32>()
-                    .map_err(|_| ParseError::InvalidFormat {
-                        field: "version",
-                        value: s.to_string(),
-                    })?;
+                    .map_err(|_| ParseError::invalid_format("version", s))?;
                 Ok(Self::new(major, minor))
             }
             3 => {
                 let major = parts[0]
                     .parse::<u32>()
-                    .map_err(|_| ParseError::InvalidFormat {
-                        field: "version",
-                        value: s.to_string(),
-                    })?;
+                    .map_err(|_| ParseError::invalid_format("version", s))?;
                 let minor = parts[1]
                     .parse::<u32>()
-                    .map_err(|_| ParseError::InvalidFormat {
-                        field: "version",
-                        value: s.to_string(),
-                    })?;
+                    .map_err(|_| ParseError::invalid_format("version", s))?;
                 let patch = parts[2]
                     .parse::<u32>()
-                    .map_err(|_| ParseError::InvalidFormat {
-                        field: "version",
-                        value: s.to_string(),
-                    })?;
+                    .map_err(|_| ParseError::invalid_format("version", s))?;
                 Ok(Self::with_patch(major, minor, patch))
             }
-            _ => Err(ParseError::InvalidFormat {
-                field: "version",
-                value: s.to_string(),
-            }),
+            _ => Err(ParseError::invalid_format("version", s)),
         }
     }
 }

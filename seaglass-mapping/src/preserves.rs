@@ -1,9 +1,11 @@
 use crate::MappingParser;
 use seaglass_mapping_core::MappingParseError;
 use seaglass_preserves::{
-    decode_preserves, encode_preserves, CanonicalPreservesArtifact, PreservesLimits,
+    decode_json_preserves, encode_json_preserves, CanonicalPreservesArtifact, PreservesLimits,
     PreservesProfile, PreservesSyntax,
 };
+#[cfg(test)]
+use seaglass_preserves::encode_preserves;
 use seaglass_transformations::registry::TransformationRegistryProvider;
 use seaglass_types::mapping_schema::MappingDocument;
 use thiserror::Error;
@@ -47,7 +49,7 @@ pub fn encode_mapping_document_preserves<C: TransformationRegistryProvider + ?Si
     MappingParser::validate_document_with_catalog(document, catalog)?;
     let projection = serde_json::to_value(document)
         .map_err(|error| MappingPreservesError::Projection(error.to_string()))?;
-    encode_preserves(&projection, mapping_document_profile(), limits)
+    encode_json_preserves(&projection, mapping_document_profile(), limits)
         .map_err(|error| MappingPreservesError::Preserves(error.to_string()))
 }
 
@@ -59,7 +61,7 @@ pub fn decode_mapping_document_preserves<C: TransformationRegistryProvider + ?Si
     limits: PreservesLimits,
 ) -> Result<MappingDocument, MappingPreservesError> {
     let projection: serde_json::Value =
-        decode_preserves(input, syntax, mapping_document_profile(), limits)
+        decode_json_preserves(input, syntax, mapping_document_profile(), limits)
             .map_err(|error| MappingPreservesError::Preserves(error.to_string()))?;
     let document = serde_json::from_value(projection)
         .map_err(|error| MappingPreservesError::Projection(error.to_string()))?;

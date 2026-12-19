@@ -121,6 +121,13 @@ async fn observe_current_agent_flow(
     >,
 ) -> Result<(AgentSessionDriver<'_>, u32), seaglass_test_harness::harness::HarnessError> {
     seaglass_test_harness::test_setup::switch_to_flow_view(harness).await?;
+    seaglass_test_harness::test_setup::wait_for_selector_count_at_least(
+        harness,
+        FLOW_NODE_SELECTOR,
+        ONE_NODE_COUNT,
+        UI_WAIT,
+    )
+    .await?;
     harness
         .wait_for_test_id(AGENT_PANEL_TEST_ID, UI_WAIT)
         .await?;

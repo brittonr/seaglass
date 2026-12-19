@@ -188,13 +188,11 @@ pub mod validation_owner {
 
 #[cfg(test)]
 mod owner_module_tests {
-    use super::{csv_delimiter, data_io_owner, pipeline as facade_pipeline, string_utils};
-    use seaglass_kernel::{pipeline as kernel_pipeline, validation as kernel_validation};
+    use super::{csv_delimiter, data_io_owner, string_utils};
+    use seaglass_kernel::validation as kernel_validation;
 
     const COMMA_DELIMITER: &str = ",";
     const INVALID_DELIMITER: &str = "bad-delimiter";
-    const VALID_NODE_SOURCE: &str = "node_valid";
-    const INVALID_NODE_SOURCE: &str = "legacy";
     const WHERE_CLAUSE: &str = "amount > 10 AND status != 'ok'";
     const AMOUNT_COLUMN: &str = "amount";
     const STATUS_COLUMN: &str = "status";
@@ -217,25 +215,6 @@ mod owner_module_tests {
         assert!(result.is_err());
     }
 
-    #[test]
-    fn pipeline_owner_input_source_matches_facade_for_valid_node_refs() {
-        let owner = kernel_pipeline::InputSource::from_string(VALID_NODE_SOURCE);
-        let compatibility = facade_pipeline::InputSource::from_string(VALID_NODE_SOURCE);
-
-        assert_eq!(owner, compatibility);
-        assert!(owner.is_valid_node_ref());
-        assert!(compatibility.is_valid_node_ref());
-    }
-
-    #[test]
-    fn pipeline_owner_input_source_rejects_invalid_node_refs_like_facade() {
-        let owner = kernel_pipeline::InputSource::from_string(INVALID_NODE_SOURCE);
-        let compatibility = facade_pipeline::InputSource::from_string(INVALID_NODE_SOURCE);
-
-        assert_eq!(owner, compatibility);
-        assert!(!owner.is_valid_node_ref());
-        assert!(!compatibility.is_valid_node_ref());
-    }
 
     #[test]
     fn string_utils_where_clause_extractor_matches_validation_owner() {

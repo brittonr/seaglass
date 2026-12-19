@@ -23,11 +23,11 @@ pub(crate) fn render(args: super::ActionArgs) -> Element {
                     title: if is_enabled { "Disable" } else { "Enable" },
                     seaglass_ui::components::Icon {
                         icon: if is_enabled {
-                            seaglass_ui::components::icon::IconName::Pause
+                            seaglass_ui::components::icons::IconName::Pause
                         } else {
-                            seaglass_ui::components::icon::IconName::Play
+                            seaglass_ui::components::icons::IconName::Play
                         },
-                        dimension_px: seaglass_ui::components::icon::IconSize::Small,
+                        dimension_px: seaglass_ui::components::icons::IconSize::Small,
                     }
                 }
 
@@ -36,8 +36,8 @@ pub(crate) fn render(args: super::ActionArgs) -> Element {
                     onclick: move_up_handler,
                     title: "Move Up",
                     seaglass_ui::components::Icon {
-                        icon: seaglass_ui::components::icon::IconName::ArrowUp,
-                        dimension_px: seaglass_ui::components::icon::IconSize::Small,
+                        icon: seaglass_ui::components::icons::IconName::ArrowUp,
+                        dimension_px: seaglass_ui::components::icons::IconSize::Small,
                     }
                 }
 
@@ -46,8 +46,8 @@ pub(crate) fn render(args: super::ActionArgs) -> Element {
                     onclick: move_down_handler,
                     title: "Move Down",
                     seaglass_ui::components::Icon {
-                        icon: seaglass_ui::components::icon::IconName::ArrowDown,
-                        dimension_px: seaglass_ui::components::icon::IconSize::Small,
+                        icon: seaglass_ui::components::icons::IconName::ArrowDown,
+                        dimension_px: seaglass_ui::components::icons::IconSize::Small,
                     }
                 }
 
@@ -56,8 +56,8 @@ pub(crate) fn render(args: super::ActionArgs) -> Element {
                     onclick: duplicate_handler,
                     title: "Duplicate",
                     seaglass_ui::components::Icon {
-                        icon: seaglass_ui::components::icon::IconName::Copy,
-                        dimension_px: seaglass_ui::components::icon::IconSize::Small,
+                        icon: seaglass_ui::components::icons::IconName::Copy,
+                        dimension_px: seaglass_ui::components::icons::IconSize::Small,
                     }
                 }
             }
@@ -68,8 +68,8 @@ pub(crate) fn render(args: super::ActionArgs) -> Element {
                 onclick: remove_handler,
                 title: "Remove",
                 seaglass_ui::components::Icon {
-                    icon: seaglass_ui::components::icon::IconName::Delete,
-                    dimension_px: seaglass_ui::components::icon::IconSize::Small,
+                    icon: seaglass_ui::components::icons::IconName::Delete,
+                    dimension_px: seaglass_ui::components::icons::IconSize::Small,
                 }
             }
         }

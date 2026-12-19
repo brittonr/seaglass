@@ -32,6 +32,8 @@ mod core;
 mod expression;
 #[path = "sql/factory.rs"]
 mod factory;
+#[path = "sql/function_aliases.rs"]
+pub(crate) mod function_aliases;
 #[path = "engine/normalizer.rs"]
 pub mod normalizer;
 #[path = "sql/runner.rs"]
@@ -43,7 +45,7 @@ mod syntax;
 #[path = "sql/traits.rs"]
 mod traits;
 #[path = "sql/translator.rs"]
-mod translator;
+pub(crate) mod translator;
 
 pub mod function_registry {
     pub use super::catalog::*;

@@ -1,0 +1,32 @@
+[package]
+license.workspace = true
+name = "seaglass-datalog-analysis"
+version = "0.1.0"
+edition = "2021"
+description = "Internal bounded Datalog analysis prototype over explicitly supplied finite node snapshots"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Polars extraction adapter; the evaluator itself stays backend-neutral.
+polars = ["dep:polars"]
+
+[dependencies]
+blake3 = "1"
+polars = { workspace = true, optional = true }
+serde = { workspace = true, features = ["rc"] }
+
+[dev-dependencies]
+polars = { workspace = true, features = ["lazy"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-pipeline = { path = "../seaglass-pipeline" }
+seaglass-types = { path = "../seaglass-types" }
+serde_json = { workspace = true }
+
+[[test]]
+name = "polars_comparison"
+required-features = ["polars"]

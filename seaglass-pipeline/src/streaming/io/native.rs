@@ -22,11 +22,10 @@ impl super::SourcePort for SourceAdapter {
                     observed_bytes: u64::MAX,
                     maximum_bytes: request.max_bytes,
                 })?;
-        let capacity_bytes =
-            usize::try_from(read_limit_bytes).map_err(|_| super::SourceError::Oversized {
-                observed_bytes: read_limit_bytes,
-                maximum_bytes: request.max_bytes,
-            })?;
+        usize::try_from(read_limit_bytes).map_err(|_| super::SourceError::Oversized {
+            observed_bytes: read_limit_bytes,
+            maximum_bytes: request.max_bytes,
+        })?;
         let classify = |error: std::io::Error| {
             if error.kind() == std::io::ErrorKind::PermissionDenied {
                 return super::SourceError::Denied {
@@ -37,8 +36,8 @@ impl super::SourcePort for SourceAdapter {
                 location: request.location.clone(),
             }
         };
-        let file = std::fs::File::open(&request.location).map_err(&classify)?;
-        let mut bytes = Vec::with_capacity(capacity_bytes);
+        let file = std::fs::File::open(&request.location).map_err(classify)?;
+        let mut bytes = Vec::new();
         file.take(read_limit_bytes)
             .read_to_end(&mut bytes)
             .map_err(classify)?;

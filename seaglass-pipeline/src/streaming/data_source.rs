@@ -14,7 +14,6 @@ use std::sync::Arc;
 const ESTIMATED_ROW_BYTES: u64 = 100;
 const JSON_ESTIMATED_ROW_BYTES: u64 = 200;
 const XML_ESTIMATED_ROW_BYTES: u64 = 240;
-const DEFAULT_CHUNK_COUNT_OFFSET: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamingChunkEstimateRequest {
@@ -76,10 +75,8 @@ fn csv_read_options(has_header: bool) -> CsvReadOptions {
 pub fn estimate_streaming_chunks_from_rows(
     request: StreamingChunkEstimateRequest,
 ) -> StreamingChunkEstimate {
-    match request.total_row_count.checked_div(request.chunk_row_count) {
-        Some(chunk_count) => StreamingChunkEstimate::Known {
-            chunks: chunk_count.saturating_add(DEFAULT_CHUNK_COUNT_OFFSET),
-        },
+    match streaming_chunk_count(request) {
+        Some(chunks) => StreamingChunkEstimate::Known { chunks },
         None => StreamingChunkEstimate::Unknown {
             reason: "streaming chunk size must be greater than zero".to_string(),
         },
@@ -89,8 +86,8 @@ pub fn estimate_streaming_chunks_from_rows(
 pub fn estimate_streaming_chunks_from_bytes(
     request: StreamingByteEstimateRequest<'_>,
 ) -> StreamingChunkEstimate {
-    let estimated_rows = match request.byte_count.checked_div(request.estimated_row_bytes) {
-        Some(rows) => rows,
+    let estimated_rows = match std::num::NonZeroU64::new(request.estimated_row_bytes) {
+        Some(row_bytes) => request.byte_count.div_ceil(row_bytes.get()),
         None => {
             return StreamingChunkEstimate::Unknown {
                 reason: format!(
@@ -119,8 +116,9 @@ pub fn estimate_streaming_chunks_from_bytes(
     })
 }
 
-fn processed_chunk_number(input: StreamingChunkEstimateRequest) -> Option<usize> {
-    input.total_row_count.checked_div(input.chunk_row_count)
+fn streaming_chunk_count(input: StreamingChunkEstimateRequest) -> Option<usize> {
+    let chunk_rows = NonZeroUsize::new(input.chunk_row_count)?;
+    Some(input.total_row_count.div_ceil(chunk_rows.get()))
 }
 /// Trait for streaming data sources
 pub trait StreamingDataSource {
@@ -146,7 +144,7 @@ fn observe_source(
 pub struct CsvStreamingSource {
     path: String,
     has_header: bool,
-    delimiter: Option<u8>,
+    delimiter: u8,
     source_port: Arc<dyn super::io::SourcePort>,
 }
 
@@ -163,13 +161,13 @@ impl CsvStreamingSource {
         Self {
             path: path.into(),
             has_header: config.has_header,
-            delimiter: None,
+            delimiter: config.csv_delimiter,
             source_port,
         }
     }
 
     pub fn with_delimiter(mut self, delimiter: u8) -> Self {
-        self.delimiter = Some(delimiter);
+        self.delimiter = delimiter;
         self
     }
 }
@@ -181,19 +179,29 @@ impl StreamingDataSource for CsvStreamingSource {
         // feature which has known issues (polars #22231). Loading eagerly and
         // converting to lazy lets the chunk iterator's .slice().collect() work
         // on in-memory data without that feature.
+        crate::executor::data_loading::reject_text_format_read_as_csv(
+            &crate::executor::data_loading::DataFormat::Csv,
+            &self.path,
+        )?;
         let observation = observe_source(self.source_port.as_ref(), &self.path)?;
+        crate::executor::data_loading::reject_unsupported_csv_prefix_in(
+            &observation.bytes,
+            &crate::executor::data_loading::input_file_label(std::path::Path::new(&self.path)),
+        )?;
         let source = std::io::Cursor::new(observation.bytes.to_vec());
 
-        let mut read_opts = csv_read_options(self.has_header);
+        let read_opts = csv_read_options(self.has_header)
+            .with_parse_options(csv_parse_options().with_separator(self.delimiter));
 
-        if let Some(delim) = self.delimiter {
-            read_opts = read_opts.with_parse_options(csv_parse_options().with_separator(delim));
-        }
-
-        let df = read_opts
-            .into_reader_with_file_handle(source)
-            .finish()
+        let df = crate::executor::data_loading::read_csv_with_sampled_types(read_opts, source)
             .map_err(|e| ExecutorError::DataLoading(format!("Failed to read CSV: {e}")))?;
+        // A header-only file samples no values, so every column is text here too; the same
+        // dtype failures otherwise appear without the file that caused them.
+        if df.height() == 0 && df.width() > 0 {
+            crate::executor::data_loading::warn_header_only_csv(
+                &crate::executor::data_loading::input_file_label(std::path::Path::new(&self.path)),
+            );
+        }
 
         Ok(df.lazy())
     }
@@ -416,6 +424,16 @@ impl StreamingSourceFactory {
             }
         })?;
 
+        if config.json_row_pointer.is_some()
+            || config.json_column_paths.is_some()
+            || config.xml_row_path.is_some()
+            || config.xml_column_paths.is_some()
+        {
+            return Err(ExecutorError::UnsupportedFeature(
+                "explicit JSON/XML source selectors require bounded in-memory execution".into(),
+            ));
+        }
+
         match format {
             DataFormat::Csv => Ok(Box::new(CsvStreamingSource::with_port(
                 file_path,
@@ -437,11 +455,16 @@ impl StreamingSourceFactory {
             DataFormat::Excel => Err(ExecutorError::UnsupportedFormat(
                 "Excel files don't support streaming. Convert to CSV or Parquet first.".to_string(),
             )),
+            DataFormat::Arrow => Err(ExecutorError::UnsupportedFormat(
+                "Arrow IPC files don't support streaming. Convert to Parquet first, or read without streaming.".to_string(),
+            )),
         }
     }
 }
 
 /// Iterator for processing data in chunks
+///
+/// Progress uses one-based chunk counts, including a partial final chunk.
 pub struct ChunkedDataIterator {
     lazy_frame: LazyFrame,
     chunk_size: usize,
@@ -491,7 +514,7 @@ impl ChunkedDataIterator {
                 }
 
                 self.offset = self.offset.saturating_add(df.height());
-                let chunk_number = processed_chunk_number(StreamingChunkEstimateRequest {
+                let chunk_number = streaming_chunk_count(StreamingChunkEstimateRequest {
                     total_row_count: self.offset,
                     chunk_row_count: self.chunk_size,
                 })
@@ -531,7 +554,6 @@ mod tests {
 
     const ESTIMATE_ROW_COUNT: usize = 25;
     const ESTIMATE_CHUNK_ROW_COUNT: usize = 10;
-    const ESTIMATE_EXPECTED_CHUNKS: usize = 3;
     const BYTE_ESTIMATE_BYTES: u64 = 2_000;
     const BYTE_ESTIMATE_ROW_BYTES: u64 = 100;
     const ZERO_CHUNK_ROW_COUNT: usize = 0;
@@ -549,6 +571,67 @@ mod tests {
             _request: &super::super::io::SourceRequest,
         ) -> Result<super::super::io::SourceObservation, super::super::io::SourceError> {
             self.result.clone()
+        }
+    }
+
+    struct RecordingProgress {
+        chunks: Arc<std::sync::Mutex<Vec<(usize, usize)>>>,
+    }
+
+    impl StreamingProgress for RecordingProgress {
+        fn on_chunk_processed(&self, chunk_number: usize, total_rows: usize) {
+            self.chunks
+                .lock()
+                .expect("progress recorder lock")
+                .push((chunk_number, total_rows));
+        }
+
+        fn on_streaming_start(&self, _estimated_chunks: Option<usize>) {}
+
+        fn on_streaming_complete(&self, _total_rows: usize, _duration_ms: u64) {}
+
+        fn on_streaming_error(&self, error: &str) {
+            panic!("unexpected streaming error: {error}");
+        }
+    }
+
+    #[test]
+    fn chunk_progress_counts_partial_chunks_and_stops_at_end_of_input() {
+        let cases: &[(i64, &[(usize, usize)])] = &[
+            (0, &[]),
+            (5, &[(1, 5)]),
+            (20, &[(1, 10), (2, 20)]),
+            (25, &[(1, 10), (2, 20), (3, 25)]),
+        ];
+        for &(row_count, expected_progress) in cases {
+            let expected_ids: Vec<i64> = (0..row_count).collect();
+            let frame = df!["id" => &expected_ids].expect("input frame");
+            let progress = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut iterator = ChunkedDataIterator::new(
+                frame.lazy(),
+                10,
+                Box::new(RecordingProgress {
+                    chunks: progress.clone(),
+                }),
+            );
+            let mut actual_ids = Vec::new();
+            while let Some(chunk) = iterator.next_chunk().expect("next chunk") {
+                actual_ids.extend(
+                    chunk
+                        .column("id")
+                        .expect("id column")
+                        .i64()
+                        .expect("integer ids")
+                        .into_no_null_iter(),
+                );
+            }
+            assert_eq!(actual_ids, expected_ids);
+            assert!(iterator.next_chunk().expect("already exhausted").is_none());
+            assert_eq!(
+                progress.lock().expect("callback events").as_slice(),
+                expected_progress,
+                "row count: {row_count}",
+            );
         }
     }
 
@@ -574,6 +657,147 @@ mod tests {
     }
 
     #[test]
+    fn csv_source_uses_configured_delimiter_through_supplied_port() {
+        let bytes = Arc::<[u8]>::from(&b"name;age\nalice;30\nbob;40\n"[..]);
+        let config = DataLoadConfig {
+            format: DataFormat::Csv,
+            has_header: true,
+            csv_delimiter: b';',
+            excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
+        };
+        let source = CsvStreamingSource::with_port(
+            "not-a-real-path",
+            &config,
+            Arc::new(FakeSourcePort {
+                result: Ok(super::super::io::SourceObservation {
+                    byte_count: u64::try_from(bytes.len()).expect("fixture size fits u64"),
+                    bytes,
+                }),
+            }),
+        );
+        let frame = source
+            .scan_lazy()
+            .expect("fake source should scan")
+            .collect()
+            .expect("fake source should collect");
+        assert_eq!(frame.get_column_names(), ["name", "age"]);
+        assert_eq!(frame.height(), 2);
+    }
+
+    #[test]
+    fn csv_source_refuses_utf16_bytes_from_supplied_port() {
+        let mut wide = vec![0xFF, 0xFE];
+        for unit in "name,age\nalice,30\n".encode_utf16() {
+            wide.extend(unit.to_le_bytes());
+        }
+        let bytes = Arc::<[u8]>::from(wide);
+        let config = DataLoadConfig {
+            format: DataFormat::Csv,
+            has_header: true,
+            csv_delimiter: b',',
+            excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
+        };
+        let source = CsvStreamingSource::with_port(
+            "not-a-real-path",
+            &config,
+            Arc::new(FakeSourcePort {
+                result: Ok(super::super::io::SourceObservation {
+                    byte_count: u64::try_from(bytes.len()).expect("fixture size fits u64"),
+                    bytes,
+                }),
+            }),
+        );
+
+        let Err(error) = source.scan_lazy() else {
+            panic!("a UTF-16 stream must be refused");
+        };
+
+        assert!(error.to_string().contains("UTF-16"), "{error}");
+    }
+
+    #[test]
+    fn csv_source_widens_columns_after_the_type_sample() {
+        let rows: Vec<String> = (0..150).map(|row| row.to_string()).collect();
+        let csv = format!("reading\n{}\nn/a\n", rows.join("\n"));
+        let bytes = Arc::<[u8]>::from(csv.into_bytes());
+        let config = DataLoadConfig {
+            format: DataFormat::Csv,
+            has_header: true,
+            csv_delimiter: b',',
+            excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
+        };
+        let source = CsvStreamingSource::with_port(
+            "not-a-real-path",
+            &config,
+            Arc::new(FakeSourcePort {
+                result: Ok(super::super::io::SourceObservation {
+                    byte_count: u64::try_from(bytes.len()).expect("fixture size fits u64"),
+                    bytes,
+                }),
+            }),
+        );
+
+        let frame = source
+            .scan_lazy()
+            .expect("a late text value widens its column")
+            .collect()
+            .expect("widened source should collect");
+
+        assert_eq!(frame.height(), 151);
+        assert_eq!(
+            frame.column("reading").expect("reading column").dtype(),
+            &polars::prelude::DataType::String
+        );
+    }
+
+    #[test]
+    fn csv_source_keeps_zero_padded_identifiers_as_text() {
+        let bytes = Arc::<[u8]>::from(&b"zip\n01234\n90210\n"[..]);
+        let config = DataLoadConfig {
+            format: DataFormat::Csv,
+            has_header: true,
+            csv_delimiter: b',',
+            excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
+        };
+        let source = CsvStreamingSource::with_port(
+            "not-a-real-path",
+            &config,
+            Arc::new(FakeSourcePort {
+                result: Ok(super::super::io::SourceObservation {
+                    byte_count: u64::try_from(bytes.len()).expect("fixture size fits u64"),
+                    bytes,
+                }),
+            }),
+        );
+
+        let frame = source
+            .scan_lazy()
+            .expect("zero-padded source should scan")
+            .collect()
+            .expect("zero-padded source should collect");
+
+        let zip = frame.column("zip").expect("zip column");
+        assert_eq!(zip.dtype(), &polars::prelude::DataType::String);
+        assert_eq!(zip.str().expect("text column").get(0), Some("01234"));
+    }
+
+    #[test]
     fn json_source_preserves_supplied_port_failure() {
         let source = JsonStreamingSource::with_port(
             "denied",
@@ -588,66 +812,71 @@ mod tests {
     }
 
     #[test]
-    fn streaming_chunk_request_reports_known_count() {
-        let estimate = estimate_streaming_chunks_from_rows(StreamingChunkEstimateRequest {
-            total_row_count: ESTIMATE_ROW_COUNT,
-            chunk_row_count: ESTIMATE_CHUNK_ROW_COUNT,
-        });
-
-        assert_eq!(
-            estimate,
-            StreamingChunkEstimate::Known {
-                chunks: ESTIMATE_EXPECTED_CHUNKS
-            }
-        );
+    fn row_chunk_estimates_cover_empty_exact_partial_and_maximum_counts() {
+        for (rows, chunk_size, expected) in [
+            (0, 10, 0),
+            (5, 10, 1),
+            (20, 10, 2),
+            (25, 10, 3),
+            (usize::MAX, 1, usize::MAX),
+            (usize::MAX, 2, usize::MAX / 2 + 1),
+            (usize::MAX, usize::MAX, 1),
+        ] {
+            let estimate = estimate_streaming_chunks_from_rows(StreamingChunkEstimateRequest {
+                total_row_count: rows,
+                chunk_row_count: chunk_size,
+            });
+            assert_eq!(
+                estimate,
+                StreamingChunkEstimate::Known { chunks: expected },
+                "rows: {rows}, chunk size: {chunk_size}",
+            );
+        }
     }
 
     #[test]
-    fn streaming_chunk_request_reports_zero_chunk_reason() {
-        let estimate = estimate_streaming_chunks_from_rows(StreamingChunkEstimateRequest {
+    fn zero_estimate_divisors_return_unknown() {
+        let row_estimate = estimate_streaming_chunks_from_rows(StreamingChunkEstimateRequest {
             total_row_count: ESTIMATE_ROW_COUNT,
             chunk_row_count: ZERO_CHUNK_ROW_COUNT,
         });
+        assert!(matches!(
+            row_estimate,
+            StreamingChunkEstimate::Unknown { .. }
+        ));
 
-        assert_eq!(
-            estimate,
-            StreamingChunkEstimate::Unknown {
-                reason: "streaming chunk size must be greater than zero".to_string()
-            }
-        );
+        for (row_bytes, chunk_rows) in [
+            (ZERO_ROW_BYTES, ESTIMATE_CHUNK_ROW_COUNT),
+            (BYTE_ESTIMATE_ROW_BYTES, ZERO_CHUNK_ROW_COUNT),
+        ] {
+            let byte_estimate =
+                estimate_streaming_chunks_from_bytes(StreamingByteEstimateRequest {
+                    byte_count: BYTE_ESTIMATE_BYTES,
+                    estimated_row_bytes: row_bytes,
+                    chunk_row_count: chunk_rows,
+                    source_name: "test",
+                });
+            assert!(matches!(
+                byte_estimate,
+                StreamingChunkEstimate::Unknown { .. }
+            ));
+        }
     }
 
     #[test]
-    fn streaming_byte_request_reports_known_count() {
-        let estimate = estimate_streaming_chunks_from_bytes(StreamingByteEstimateRequest {
-            byte_count: BYTE_ESTIMATE_BYTES,
-            estimated_row_bytes: BYTE_ESTIMATE_ROW_BYTES,
-            chunk_row_count: ESTIMATE_CHUNK_ROW_COUNT,
-            source_name: "test",
-        });
-
-        assert_eq!(
-            estimate,
-            StreamingChunkEstimate::Known {
-                chunks: ESTIMATE_EXPECTED_CHUNKS
-            }
-        );
-    }
-
-    #[test]
-    fn streaming_byte_request_rejects_zero_row_width() {
-        let estimate = estimate_streaming_chunks_from_bytes(StreamingByteEstimateRequest {
-            byte_count: BYTE_ESTIMATE_BYTES,
-            estimated_row_bytes: ZERO_ROW_BYTES,
-            chunk_row_count: ESTIMATE_CHUNK_ROW_COUNT,
-            source_name: "test",
-        });
-
-        match estimate {
-            StreamingChunkEstimate::Unknown { reason } => {
-                assert!(reason.contains("estimated row bytes"));
-            }
-            other => panic!("expected unknown estimate for invalid byte request, got {other:?}"),
+    fn byte_chunk_estimates_round_up_without_inventing_empty_chunks() {
+        for (bytes, expected) in [(0, 0), (1, 1), (1_000, 1), (1_001, 2)] {
+            let estimate = estimate_streaming_chunks_from_bytes(StreamingByteEstimateRequest {
+                byte_count: bytes,
+                estimated_row_bytes: BYTE_ESTIMATE_ROW_BYTES,
+                chunk_row_count: ESTIMATE_CHUNK_ROW_COUNT,
+                source_name: "test",
+            });
+            assert_eq!(
+                estimate,
+                StreamingChunkEstimate::Known { chunks: expected },
+                "bytes: {bytes}",
+            );
         }
     }
 
@@ -672,7 +901,12 @@ mod tests {
         let config = DataLoadConfig {
             format: DataFormat::Csv,
             has_header: true,
+            csv_delimiter: b',',
             excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
         };
 
         for path in ["missing-stream.pr", "missing-stream.prb"] {

@@ -1,0 +1,2 @@
+# Every crate uses edition 2021. Plain `rustfmt <file>` otherwise parses as edition 2015.
+edition = "2021"

@@ -195,6 +195,9 @@ pub fn readiness_next_action(id: &str, has_prod_label: bool) -> &'static str {
         ("seaglass-local-duckdb", _) => {
             "keep local-only; do not reuse as browser/remote DuckDB evidence"
         }
+        (SQLITE_CONNECTOR_ID, _) => {
+            "keep local-only; do not reuse as libSQL/Turso, rqlite, or browser SQLite evidence"
+        }
         (S3_CONNECTOR_ID, true) => {
             "maintain bounded S3 support evidence; no broad bucket/data-lake expansion"
         }

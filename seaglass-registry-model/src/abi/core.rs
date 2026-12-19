@@ -1,5 +1,3 @@
-/// Semantic version of the provider ABI model emitted by this crate.
-pub const PLUGIN_ABI_VERSION: &str = "seaglass.plugin-abi.v1";
 pub const PLUGIN_ABI_VERSION_MAJOR: u32 = 1;
 pub const PLUGIN_ABI_VERSION_PREFIX: &str = "seaglass.plugin-abi.v";
 pub const DEPRECATED_PLUGIN_ABI_VERSION: &str = "seaglass.plugin-abi.v0.9";
@@ -208,57 +206,4 @@ fn abi_version_rejection_text(
 fn parse_abi_version_major(version: &str) -> Option<u32> {
     let suffix = version.strip_prefix(PLUGIN_ABI_VERSION_PREFIX)?;
     suffix.parse::<u32>().ok()
-}
-
-/// Stable provider identifier.
-pub type ProviderName = String;
-
-/// Stable operation identifier scoped by a provider.
-pub type OperationName = String;
-
-/// Canonical provider-qualified operation identity.
-#[derive(
-    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-pub struct ProviderOperationId {
-    pub provider: ProviderName,
-    pub operation: OperationName,
-}
-
-impl ProviderOperationId {
-    pub fn new(provider: &str, operation: &str) -> Self {
-        Self {
-            provider: provider.to_string(),
-            operation: operation.to_string(),
-        }
-    }
-
-    pub fn canonical_name(&self) -> String {
-        format!("{}/{}", self.provider, self.operation)
-    }
-}
-
-impl std::fmt::Display for ProviderOperationId {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.canonical_name())
-    }
-}
-
-/// Stable schema field identifier.
-pub type FieldName = String;
-
-/// UTF-8 JSON-ish parameter map used by validation and planning requests.
-pub type AbiParameterMap = std::collections::BTreeMap<String, AbiValue>;
-
-/// Backend-neutral scalar/list/object value vocabulary for ABI payloads.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "type", content = "value", rename_all = "snake_case")]
-pub enum AbiValue {
-    Null,
-    Bool(bool),
-    I64(i64),
-    F64(f64),
-    String(String),
-    Array(Vec<AbiValue>),
-    Object(std::collections::BTreeMap<String, AbiValue>),
 }

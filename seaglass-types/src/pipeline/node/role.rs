@@ -5,26 +5,20 @@
 
 use crate::pipeline::{InputSource, Node};
 #[cfg(test)]
-use crate::pipeline::{Transformation, Validation};
+use crate::pipeline::{NodeId, Transformation, Validation};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 const EXPORT_TRANSFORMATION_TYPE: &str = "Export";
+const CONDITIONAL_SPLIT_TRANSFORMATION_TYPE: &str = "ConditionalSplit";
 const FILE_PROVIDER: &str = "file";
 const EXPORT_PROVIDER: &str = "export";
 const GENERIC_PROVIDER: &str = "generic";
 const LEGACY_PROVIDER: &str = "legacy";
 const PLUGIN_PROVIDER_PREFIX: &str = "plugin:";
 
-/// Semantic node role used by planners, validators, and UI diagnostics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum NodeRoleKind {
-    Source,
-    Transform,
-    Sink,
-    Compatibility,
-    Unknown,
-}
+/// Semantic node role shared with the durable kernel specification.
+pub use seaglass_kernel::pipeline::NodeRoleKind;
 
 /// Authority for a role fact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,8 +102,6 @@ pub struct NodeRolePlan {
 /// Fail-closed role inference and validation errors.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum NodeRoleError {
-    #[error("node id is required for role inference")]
-    EmptyNodeId,
     #[error("unsupported node role provider: {provider}")]
     UnsupportedProvider { provider: String },
     #[error("declared role metadata for node {node_id} is missing authority")]
@@ -121,6 +113,16 @@ pub enum NodeRoleError {
     #[error("node {node_id} declares role {role:?} but contains conflicting transforms")]
     RoleTransformConflict { node_id: String, role: NodeRoleKind },
     #[error(
+        "node {node_id} declares role Sink but has a ConditionalSplit; an enabled Export transformation on the same node is what makes it a sink, so put the Export before the split"
+    )]
+    SinkSplitWithoutExport { node_id: String },
+    #[error("node {node_id} declares role {declared:?} but has {inferred:?} semantics")]
+    DeclaredRoleMismatch {
+        node_id: String,
+        declared: NodeRoleKind,
+        inferred: NodeRoleKind,
+    },
+    #[error(
         "role metadata for node {node_id} was inferred for stale node {compatibility_node_id}"
     )]
     StaleCompatibilityInference {
@@ -129,8 +131,42 @@ pub enum NodeRoleError {
     },
     #[error("node {node_id} with role {role:?} cannot produce rows for a target")]
     UnsupportedSourceRole { node_id: String, role: NodeRoleKind },
-    #[error("node {node_id} with role {role:?} cannot accept upstream rows")]
+    #[error(
+        "node {node_id} has an enabled Export transformation, so it is a sink and cannot feed node {target_node_id}; move the Export to a later node, or drop it if these rows continue"
+    )]
+    ExportSinkFeedsTarget {
+        node_id: String,
+        target_node_id: String,
+    },
+    #[error(
+        "node {node_id} with role {role:?} cannot accept upstream rows{}",
+        target_role_hint(*.role)
+    )]
     UnsupportedTargetRole { node_id: String, role: NodeRoleKind },
+}
+
+/// Pure: what to change when a node cannot take another node's rows. A node that reads
+/// another node but has no transformations or validations is inferred as a legacy
+/// compatibility node, which takes no upstream rows; the fix is to give it work or to
+/// declare it the pipeline's end.
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::fragile_exhaustive_enum_match,
+        reason = "role hints are exhaustive so a new role decides whether it needs operator guidance"
+    )
+)]
+const fn target_role_hint(role: NodeRoleKind) -> &'static str {
+    match role {
+        NodeRoleKind::Compatibility => {
+            "; it has no transformations or validations, so give it one, or declare \
+             role = \"Sink\" if it only marks where the pipeline's rows end"
+        }
+        NodeRoleKind::Source
+        | NodeRoleKind::Transform
+        | NodeRoleKind::Sink
+        | NodeRoleKind::Unknown => "",
+    }
 }
 
 #[cfg_attr(
@@ -143,7 +179,21 @@ pub enum NodeRoleError {
 fn node_has_export_transform(node: &Node) -> bool {
     node.transformations
         .iter()
-        .any(|transformation| transformation.type_name.to_string() == EXPORT_TRANSFORMATION_TYPE)
+        .any(|transformation| transformation.enabled && transformation.type_name.to_string() == EXPORT_TRANSFORMATION_TYPE)
+}
+
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "transformation iteration and type-name conversion are not const on the pinned compiler"
+    )
+)]
+fn node_has_enabled_conditional_split(node: &Node) -> bool {
+    node.transformations.iter().any(|transformation| {
+        transformation.enabled
+            && transformation.type_name.to_string() == CONDITIONAL_SPLIT_TRANSFORMATION_TYPE
+    })
 }
 
 fn metadata_provider_supported(provider: &str) -> bool {
@@ -227,14 +277,6 @@ const fn output_policy(role: NodeRoleKind) -> NodeRoleOutputPolicy {
     }
 }
 
-fn validate_node_id(node: &Node) -> Result<(), NodeRoleError> {
-    if node.id.trim().is_empty() {
-        return Err(NodeRoleError::EmptyNodeId);
-    }
-
-    Ok(())
-}
-
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     allow(
@@ -254,14 +296,14 @@ fn validate_declared_metadata(
 
     if metadata.authority.is_none() {
         return Err(NodeRoleError::MissingAuthority {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
         });
     }
 
     if let Some(compatibility_node_id) = metadata.compatibility_node_id.as_ref() {
-        if compatibility_node_id != &node.id {
+        if compatibility_node_id.as_str() != node.id.as_str() {
             return Err(NodeRoleError::StaleCompatibilityInference {
-                node_id: node.id.clone(),
+                node_id: node.id.to_string(),
                 compatibility_node_id: compatibility_node_id.clone(),
             });
         }
@@ -269,7 +311,7 @@ fn validate_declared_metadata(
 
     if metadata.role == NodeRoleKind::Source && node_has_export_transform(node) {
         return Err(NodeRoleError::RoleTransformConflict {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
             role: metadata.role,
         });
     }
@@ -281,7 +323,7 @@ fn validate_declared_metadata(
             .is_some_and(NodeRoleSchema::is_valid)
     {
         return Err(NodeRoleError::InvalidSourceSchema {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
         });
     }
 
@@ -292,7 +334,7 @@ fn validate_declared_metadata(
             .is_some_and(NodeRoleSchema::is_valid)
     {
         return Err(NodeRoleError::InvalidSinkAcceptedSchema {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
         });
     }
 
@@ -307,11 +349,11 @@ fn facts_from_metadata(
     let authority = metadata
         .authority
         .ok_or_else(|| NodeRoleError::MissingAuthority {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
         })?;
 
     Ok(NodeRoleFacts {
-        node_id: node.id.clone(),
+        node_id: node.id.to_string(),
         role: metadata.role,
         provider: metadata.provider.clone(),
         authority,
@@ -356,20 +398,66 @@ fn inferred_role(node: &Node) -> (NodeRoleKind, &'static str, NodeRoleAuthority)
     )
 }
 
+/// A declared terminal endpoint consumes an upstream frame without adding an
+/// executor transformation. The pipeline sink still needs host-authorized
+/// `io.sink_endpoint` or an Export transformation to publish those rows.
+fn is_plain_terminal_sink(node: &Node) -> bool {
+    matches!(node.input_source, InputSource::Node(_) | InputSource::NodeUnmatched(_))
+        && node.transformations.is_empty()
+        && node.validations.is_empty()
+}
+
 /// Infer or normalize a node role fact from node configuration and optional metadata.
 pub fn node_role_facts(
     node: &Node,
     metadata: Option<&NodeRoleMetadata>,
 ) -> Result<NodeRoleFacts, NodeRoleError> {
-    validate_node_id(node)?;
+    let (inferred, provider, inferred_authority) = if metadata.is_none()
+        && node.role == Some(NodeRoleKind::Source)
+        && matches!(node.input_source, InputSource::File | InputSource::Original)
+        && node.transformations.iter().all(|step| !step.enabled)
+        && node.validations.iter().all(|rule| !rule.enabled)
+    {
+        (NodeRoleKind::Source, FILE_PROVIDER, NodeRoleAuthority::Inferred)
+    } else {
+        inferred_role(node)
+    };
+    if let Some(declared) = node.role {
+        let effective = metadata.map_or(inferred, |facts| facts.role);
+        if metadata.is_none()
+            && declared == NodeRoleKind::Sink
+            && !node_has_export_transform(node)
+            && node_has_enabled_conditional_split(node)
+        {
+            return Err(NodeRoleError::SinkSplitWithoutExport {
+                node_id: node.id.to_string(),
+            });
+        }
+        if declared != effective
+            && !(metadata.is_none()
+                && declared == NodeRoleKind::Sink
+                && is_plain_terminal_sink(node))
+        {
+            return Err(NodeRoleError::DeclaredRoleMismatch {
+                node_id: node.id.to_string(),
+                declared,
+                inferred: effective,
+            });
+        }
+    }
 
     if let Some(metadata) = metadata {
         return facts_from_metadata(node, metadata);
     }
 
-    let (role, provider, authority) = inferred_role(node);
+    let role = node.role.unwrap_or(inferred);
+    let authority = if node.role.is_some() {
+        NodeRoleAuthority::Declared
+    } else {
+        inferred_authority
+    };
     Ok(NodeRoleFacts {
-        node_id: node.id.clone(),
+        node_id: node.id.to_string(),
         role,
         provider: provider.to_string(),
         authority,
@@ -400,6 +488,18 @@ pub fn plan_role_connection(
     source: &NodeRoleFacts,
     target: &NodeRoleFacts,
 ) -> Result<NodeRolePlan, NodeRoleError> {
+    if source.role == NodeRoleKind::Sink
+        && source.authority == NodeRoleAuthority::Inferred
+        && source.provider == EXPORT_PROVIDER
+    {
+        // The generic sink message reads as if the node were declared a sink; name the
+        // Export that made it one and the way out.
+        return Err(NodeRoleError::ExportSinkFeedsTarget {
+            node_id: source.node_id.clone(),
+            target_node_id: target.node_id.clone(),
+        });
+    }
+
     if !matches!(
         source.role,
         NodeRoleKind::Source | NodeRoleKind::Transform | NodeRoleKind::Compatibility
@@ -443,7 +543,6 @@ mod tests {
     const PLUGIN_SOURCE_ID: &str = "plugin-source";
     const PLUGIN_SINK_ID: &str = "plugin-sink";
     const LEGACY_ID: &str = "legacy-node";
-    const EMPTY_ID: &str = "";
     const MISSING_AUTHORITY_ID: &str = "missing-authority";
     const STALE_ID: &str = "stale-node";
     const STALE_COMPATIBILITY_ID: &str = "other-node";
@@ -454,15 +553,12 @@ mod tests {
     const AMOUNT_COLUMN: &str = "amount";
 
     fn node(id: &str) -> Node {
-        let mut node = Node::default();
-        node.id = id.to_string();
-        node.name = id.to_string();
-        node
+        Node::new(NodeId::try_from(id).expect("valid fixture ID"), id)
     }
 
     fn transform_node() -> Node {
         let mut node = node(TRANSFORM_ID);
-        node.input_source = InputSource::Node(FILE_SOURCE_ID.to_string());
+        node.input_source = InputSource::Node(NodeId::try_from(FILE_SOURCE_ID).expect("valid fixture ID"));
         node.transformations.push(Transformation::new(
             "Uppercase",
             CUSTOMER_COLUMN,
@@ -473,7 +569,7 @@ mod tests {
 
     fn validation_node() -> Node {
         let mut node = node(VALIDATION_ID);
-        node.input_source = InputSource::Node(TRANSFORM_ID.to_string());
+        node.input_source = InputSource::Node(NodeId::try_from(TRANSFORM_ID).expect("valid fixture ID"));
         node.validations.push(Validation::new(
             "customer required",
             "customer_id IS NOT NULL",
@@ -484,7 +580,7 @@ mod tests {
 
     fn export_node() -> Node {
         let mut node = node(EXPORT_ID);
-        node.input_source = InputSource::Node(TRANSFORM_ID.to_string());
+        node.input_source = InputSource::Node(NodeId::try_from(TRANSFORM_ID).expect("valid fixture ID"));
         node.transformations.push(Transformation::new(
             EXPORT_TRANSFORMATION_TYPE,
             "",
@@ -515,7 +611,7 @@ mod tests {
         let validation = validation_node();
         let export = export_node();
         let mut legacy = node(LEGACY_ID);
-        legacy.input_source = InputSource::Node(FILE_SOURCE_ID.to_string());
+        legacy.input_source = InputSource::Node(NodeId::try_from(FILE_SOURCE_ID).expect("valid fixture ID"));
 
         assert_eq!(
             node_role_facts(&source, None).map(|facts| facts.role),
@@ -537,6 +633,74 @@ mod tests {
             node_role_facts(&legacy, None).map(|facts| facts.role),
             Ok(NodeRoleKind::Compatibility)
         );
+    }
+
+    #[test]
+    fn declared_source_treats_disabled_steps_as_inert_without_changing_inference() {
+        for input_source in [InputSource::Original, InputSource::File] {
+            let mut source = node(FILE_SOURCE_ID);
+            source.input_source = input_source;
+            let mut transform = Transformation::new("Uppercase", CUSTOMER_COLUMN, "uppercase");
+            transform.enabled = false;
+            source.transformations.push(transform);
+            let mut validation = Validation::new("required", "customer_id IS NOT NULL", "missing");
+            validation.enabled = false;
+            source.validations.push(validation);
+
+            let inferred = node_role_facts(&source, None).expect("role-less disabled steps");
+            assert_eq!(inferred.role, NodeRoleKind::Transform);
+            assert_eq!(inferred.provider, GENERIC_PROVIDER);
+
+            source.role = Some(NodeRoleKind::Source);
+            let declared = node_role_facts(&source, None).expect("declared inert source");
+            assert_eq!(declared.role, NodeRoleKind::Source);
+            assert_eq!(declared.provider, FILE_PROVIDER);
+            assert_eq!(declared.authority, NodeRoleAuthority::Declared);
+            let plugin = node_role_facts(
+                &source,
+                Some(&metadata(NodeRoleKind::Source, PLUGIN_SOURCE_PROVIDER)),
+            )
+            .expect("declared plugin metadata takes precedence");
+            assert_eq!(plugin.provider, PLUGIN_SOURCE_PROVIDER);
+
+            source.transformations[0].enabled = true;
+            assert!(matches!(
+                node_role_facts(&source, None),
+                Err(NodeRoleError::DeclaredRoleMismatch { .. })
+            ));
+            source.transformations[0].enabled = false;
+            source.validations[0].enabled = true;
+            source.validations[0].active = false;
+            assert!(matches!(
+                node_role_facts(&source, None),
+                Err(NodeRoleError::DeclaredRoleMismatch { .. })
+            ));
+            source.validations[0].enabled = false;
+            source.input_source = InputSource::Node(NodeId::try_from("node_upstream").expect("valid fixture ID"));
+            assert!(matches!(
+                node_role_facts(&source, None),
+                Err(NodeRoleError::DeclaredRoleMismatch { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn declared_terminal_sink_accepts_upstream_rows_without_inventing_a_source() {
+        let mut sink = node("provider-output");
+        sink.input_source = InputSource::Node(NodeId::try_from(FILE_SOURCE_ID).expect("valid fixture ID"));
+        sink.role = Some(NodeRoleKind::Sink);
+        let facts = node_role_facts(&sink, None).expect("declared terminal sink");
+        assert_eq!(facts.role, NodeRoleKind::Sink);
+        assert_eq!(facts.output_policy, NodeRoleOutputPolicy::ConsumesRows);
+        assert_eq!(facts.authority, NodeRoleAuthority::Declared);
+
+        sink.input_source = InputSource::NodeUnmatched(NodeId::try_from(FILE_SOURCE_ID).expect("valid fixture ID"));
+        assert_eq!(node_role_facts(&sink, None).unwrap().role, NodeRoleKind::Sink);
+        sink.input_source = InputSource::Original;
+        assert!(matches!(
+            node_role_facts(&sink, None),
+            Err(NodeRoleError::DeclaredRoleMismatch { .. })
+        ));
     }
 
     #[test]
@@ -607,7 +771,6 @@ mod tests {
 
     #[test]
     fn invalid_metadata_and_unsupported_roles_fail_closed() {
-        let empty = node(EMPTY_ID);
         let source_with_export = export_node();
         let mut unsupported = metadata(NodeRoleKind::Source, UNSUPPORTED_PROVIDER);
         let mut missing_authority = metadata(NodeRoleKind::Transform, GENERIC_PROVIDER);
@@ -620,10 +783,6 @@ mod tests {
         stale.compatibility_node_id = Some(STALE_COMPATIBILITY_ID.to_string());
         unsupported.authority = Some(NodeRoleAuthority::Declared);
 
-        assert_eq!(
-            node_role_facts(&empty, None),
-            Err(NodeRoleError::EmptyNodeId)
-        );
         assert!(matches!(
             node_role_facts(&node(FILE_SOURCE_ID), Some(&unsupported)),
             Err(NodeRoleError::UnsupportedProvider { .. })
@@ -667,7 +826,7 @@ mod tests {
         .expect("declared sink facts");
         let inferred_export = node_role_facts(&export_node(), None).expect("inferred export sink");
         let mut legacy_node = node(LEGACY_ID);
-        legacy_node.input_source = InputSource::Node(FILE_SOURCE_ID.to_string());
+        legacy_node.input_source = InputSource::Node(NodeId::try_from(FILE_SOURCE_ID).expect("valid fixture ID"));
         let legacy = node_role_facts(&legacy_node, None).expect("legacy compatibility facts");
 
         let diagnostics = node_role_diagnostics(&[declared_sink, inferred_export, legacy]);
@@ -684,14 +843,58 @@ mod tests {
     }
 
     #[test]
+    fn declared_sink_with_a_split_names_the_missing_export() {
+        // A declared sink is only consistent with a ConditionalSplit when an Export on the
+        // same node makes it a sink; the generic mismatch message did not say so.
+        let mut split_sink = node("split-sink");
+        split_sink.role = Some(NodeRoleKind::Sink);
+        split_sink.transformations.push(Transformation::new(
+            CONDITIONAL_SPLIT_TRANSFORMATION_TYPE,
+            "*",
+            "split rows",
+        ));
+
+        assert_eq!(
+            node_role_facts(&split_sink, None),
+            Err(NodeRoleError::SinkSplitWithoutExport {
+                node_id: "split-sink".to_string(),
+            })
+        );
+
+        split_sink.transformations.insert(
+            0,
+            Transformation::new(EXPORT_TRANSFORMATION_TYPE, "*", "export rows"),
+        );
+        assert_eq!(
+            node_role_facts(&split_sink, None).map(|facts| facts.role),
+            Ok(NodeRoleKind::Sink)
+        );
+    }
+
+    #[test]
     fn role_plan_rejects_sinks_as_sources_and_sources_as_targets() {
         let source = node_role_facts(&node(FILE_SOURCE_ID), None).expect("source role");
         let sink = node_role_facts(&export_node(), None).expect("sink role");
 
+        // An enabled Export makes the node an inferred sink; the error names the Export
+        // and the target instead of reporting a bare sink role.
         assert_eq!(
             plan_role_connection(&sink, &source),
-            Err(NodeRoleError::UnsupportedSourceRole {
+            Err(NodeRoleError::ExportSinkFeedsTarget {
                 node_id: EXPORT_ID.to_string(),
+                target_node_id: FILE_SOURCE_ID.to_string(),
+            })
+        );
+
+        let declared_sink = node_role_facts(
+            &node(PLUGIN_SINK_ID),
+            Some(&metadata(NodeRoleKind::Sink, PLUGIN_SINK_PROVIDER)),
+        )
+        .expect("declared sink role");
+        assert_eq!(
+            plan_role_connection(&declared_sink, &source),
+            Err(NodeRoleError::UnsupportedSourceRole {
+                node_id: PLUGIN_SINK_ID.to_string(),
                 role: NodeRoleKind::Sink,
             })
         );
@@ -701,6 +904,29 @@ mod tests {
                 node_id: FILE_SOURCE_ID.to_string(),
                 role: NodeRoleKind::Source,
             })
+        );
+    }
+
+    #[test]
+    fn a_pass_through_target_error_says_how_to_fix_the_node() {
+        let compatibility = NodeRoleError::UnsupportedTargetRole {
+            node_id: "second".to_string(),
+            role: NodeRoleKind::Compatibility,
+        };
+        assert_eq!(
+            compatibility.to_string(),
+            "node second with role Compatibility cannot accept upstream rows; it has no \
+             transformations or validations, so give it one, or declare role = \"Sink\" if it \
+             only marks where the pipeline's rows end"
+        );
+
+        let source = NodeRoleError::UnsupportedTargetRole {
+            node_id: FILE_SOURCE_ID.to_string(),
+            role: NodeRoleKind::Source,
+        };
+        assert_eq!(
+            source.to_string(),
+            format!("node {FILE_SOURCE_ID} with role Source cannot accept upstream rows")
         );
     }
 }

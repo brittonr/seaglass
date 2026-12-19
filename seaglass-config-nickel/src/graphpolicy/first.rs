@@ -111,6 +111,7 @@ const BUILTIN_TRANSFORM_NAMES: &[&str] = &[
     "Deduplicate",
     "Export",
     "SqlQuery",
+    "ProviderTransform",
     "Aggregate",
     "ComputedColumn",
     "Join",
@@ -203,6 +204,13 @@ impl TransformNamePolicy {
     fn is_known(&self, name: &str) -> bool {
         self.known_names.contains(name)
     }
+
+    /// The known name a mistyped `name` most likely meant: one that differs only in
+    /// letter case, otherwise the closest within the allowed edits. Ties go to the
+    /// alphabetically first name, so the suggestion is deterministic.
+    fn closest_known(&self, name: &str) -> Option<&str> {
+        seaglass_kernel::suggest::closest_name(name, self.known_names.iter().map(String::as_str))
+    }
 }
 
 impl Default for TransformNamePolicy {
@@ -210,3 +218,4 @@ impl Default for TransformNamePolicy {
         Self::strict_builtin()
     }
 }
+

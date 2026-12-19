@@ -4,7 +4,24 @@ pub(super) fn load(repo_root: &std::path::Path) -> super::Result<super::Input> {
         archive_names: directory_names(repo_root, super::ARCHIVE_DIR)?,
         delta_specs: delta_specs(repo_root)?,
         accepted_specs: accepted_specs(repo_root)?,
+        archived_tasks: archived_tasks(repo_root)?,
     })
+}
+
+fn archived_tasks(repo_root: &std::path::Path) -> super::Result<Vec<super::ArchivedTasksInput>> {
+    let archive_root = repo_root.join(super::ARCHIVE_DIR);
+    let mut tasks = Vec::with_capacity(SPEC_FILE_WALK_CAPACITY);
+    for archive_entry in read_dir_entries(&archive_root)? {
+        let tasks_path = archive_entry.path().join(super::TASKS_FILE_NAME);
+        if !tasks_path.is_file() {
+            continue;
+        }
+        tasks.push(super::ArchivedTasksInput {
+            archive_name: file_name(&archive_entry.path())?,
+            content: read_to_string(&tasks_path)?,
+        });
+    }
+    Ok(tasks)
 }
 
 fn directory_names(

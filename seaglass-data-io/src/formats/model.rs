@@ -143,13 +143,13 @@ pub(super) const WASM_CSV_SINK_UNSUPPORTED: &str =
 pub(super) const WASM_PARQUET_UNSUPPORTED: &str =
     "Parquet file source/sink support is native-only in the current file service";
 pub(super) const WASM_EXCEL_UNSUPPORTED: &str =
-    "Excel .xlsx file source/sink support is native-only in the current file service";
+    "Excel path-based source/sink support is native-only; browser-granted File bytes can import bounded .xls/.xlsx workbooks";
 pub(super) const WASM_JSON_UNSUPPORTED: &str =
     "JSON path-based file source/sink support is native-only; use in-memory JSON content in WASM";
-pub(super) const WASM_XML_UNSUPPORTED: &str = "generated-shape XML path-based file source/sink support is native-only; use in-memory XML content in WASM";
+pub(super) const WASM_XML_UNSUPPORTED: &str = "XML path-based file source/sink support is native-only; use browser-granted bytes with explicit row/column mappings for external XML";
 pub(super) const UNSUPPORTED_TABULAR_MATRIX_REASON: &str =
     "format is not part of the CSV/Parquet/Excel/JSON/generated XML tabular source/sink matrix";
-pub(super) const LEGACY_EXCEL_UNSUPPORTED: &str = "only native .xlsx Excel content is supported; legacy .xls and macro-enabled .xlsm workbooks remain unsupported";
+pub(super) const UNSUPPORTED_EXCEL_CONTENT_EXTENSION: &str = "Excel byte import requires .xlsx or BIFF .xls; macro-enabled .xlsm and other extensions remain unsupported";
 pub(super) const PARQUET_PROCESSING_UNSUPPORTED: &str =
     "Parquet processing requires separate implementation";
 

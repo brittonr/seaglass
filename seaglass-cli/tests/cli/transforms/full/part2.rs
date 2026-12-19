@@ -70,6 +70,33 @@ fn transform_floor() {
 }
 
 #[test]
+fn floor_ceil_and_round_keep_integers_exact() {
+    let input = "value\n9007199254740993\n1234567890123456789\n-7\n";
+    for (name, transforms) in [
+        ("Floor", vec![TransformConfig::simple("Floor", "value")]),
+        ("Ceil", vec![TransformConfig::simple("Ceil", "value")]),
+        (
+            "Round0",
+            vec![TransformConfig::with_params("Round", "value", &[("decimals", "0")])],
+        ),
+        (
+            "Round1",
+            vec![TransformConfig::with_params("Round", "value", &[("decimals", "1")])],
+        ),
+    ] {
+        let (ok, content, stderr) = run_transform(input, transforms);
+        assert!(ok, "{name}: {stderr}");
+        assert!(
+            content.contains("9007199254740993")
+                && content.contains("1234567890123456789")
+                && content.contains("-7"),
+            "{name} lost integer precision: {content}"
+        );
+        assert!(!content.contains(".0"), "{name} changed integer type: {content}");
+    }
+}
+
+#[test]
 fn transform_power() {
     let (ok, content, stderr) = run_transform(
         "value\n2\n3\n4\n",
@@ -99,7 +126,7 @@ fn transform_sqrt() {
 #[test]
 fn transform_log() {
     let (ok, content, stderr) = run_transform(
-        "value\n100\n1000\n",
+        "value\n100\n1000\n1000000\n",
         vec![TransformConfig::with_params(
             "Log",
             "value",
@@ -107,12 +134,21 @@ fn transform_log() {
         )],
     );
     assert!(ok, "Log: {stderr}");
-    // log10(100) = 2.0, log10(1000) ≈ 2.9999... (floating point)
-    assert!(content.contains("2.0"), "log10(100)=2.0: {content}");
-    // Check for 2.99 prefix rather than exact 3
-    if !content.contains("2.99") {
-        assert!(content.contains("3.0"), "log10(1000)≈3: {content}");
-    }
+    // log10 is exact on powers of ten; ln(1000) / ln(10) printed 2.9999999999999996.
+    assert_eq!(content, "value\n2.0\n3.0\n6.0\n");
+}
+
+#[test]
+fn transform_log_defaults_to_the_natural_logarithm() {
+    // The docs promise the natural logarithm when no base is given; the registry default
+    // was 10, which turned e into 0.4342944819032518.
+    let (ok, content, stderr) = run_transform(
+        "value\n1\n2.718281828459045\n0\n-1\n",
+        vec![TransformConfig::simple("Log", "value")],
+    );
+    assert!(ok, "Log without a base: {stderr}");
+    // Zero and negative inputs have no real logarithm and read as NaN.
+    assert_eq!(content, "value\n0.0\n1.0\nNaN\nNaN\n");
 }
 
 #[test]
@@ -165,6 +201,60 @@ fn transform_regex_validate() {
     assert!(content.contains("false"), "bad-email invalid: {content}");
 }
 
+#[test]
+fn transform_regex_validate_expands_predefined_pattern_shortcuts() {
+    // `:email` names a whole-value email regex. Run as written it only matched the text
+    // ":email", so every row read false.
+    let (ok, content, stderr) = run_transform(
+        "id,email\n1,a@b.co\n2,not-an-email\n3,x.y@z.org\n",
+        vec![
+            TransformConfig::with_params("RegexValidate", "email", &[("pattern", ":email")])
+                .custom_column("valid_email"),
+        ],
+    );
+    assert!(ok, "RegexValidate :email: {stderr}");
+    assert_eq!(
+        content,
+        "id,email,valid_email\n1,a@b.co,true\n2,not-an-email,false\n3,x.y@z.org,true\n"
+    );
+}
+
+#[test]
+fn transform_regex_replace_and_extract_expand_predefined_pattern_shortcuts() {
+    // Shortcuts match the whole value: a value that is entirely a phone number or ZIP code
+    // is replaced or extracted, anything else is left alone or becomes null.
+    let (ok, content, stderr) = run_transform(
+        "id,phone,zip\n1,(555) 123-4567,12345-6789\n2,call me,1234\n",
+        vec![
+            TransformConfig::with_params(
+                "RegexReplace",
+                "phone",
+                &[("pattern", ":phone"), ("replacement", "XXX-XXX-XXXX")],
+            ),
+            TransformConfig::with_params("RegexExtract", "zip", &[("pattern", ":zip")]),
+        ],
+    );
+    assert!(ok, "RegexReplace and RegexExtract shortcuts: {stderr}");
+    assert_eq!(
+        content,
+        "id,phone,zip\n1,XXX-XXX-XXXX,12345-6789\n2,call me,\n"
+    );
+}
+
+#[test]
+fn transform_regex_validate_keeps_unknown_colon_patterns_literal() {
+    // Only known shortcut names expand; any other pattern is a regex as written.
+    let (ok, content, stderr) = run_transform(
+        "text\nid:nosuchname\nplain\n",
+        vec![
+            TransformConfig::with_params("RegexValidate", "text", &[("pattern", ":nosuchname")])
+                .custom_column("hit"),
+        ],
+    );
+    assert!(ok, "RegexValidate unknown shortcut: {stderr}");
+    assert_eq!(content, "text,hit\nid:nosuchname,true\nplain,false\n");
+}
+
 // ===========================================================================
 // Type conversion transformations
 // ===========================================================================
@@ -176,9 +266,41 @@ fn transform_to_int() {
         vec![TransformConfig::simple("ToInt", "value")],
     );
     assert!(ok, "ToInt: {stderr}");
-    // After casting to int, decimal parts should be gone
-    let lines: Vec<&str> = content.lines().skip(1).collect();
-    assert!(!lines.is_empty(), "should have data rows: {content}");
+    // Float columns truncate toward zero.
+    assert_eq!(content, "value\n1\n2\n3\n");
+}
+
+#[test]
+fn transform_to_int_truncates_decimal_and_exponent_text() {
+    // The stray `abc` keeps the column as text, so every value arrives as a string.
+    // `123.45` and `1e3` must convert like float columns do instead of becoming null,
+    // and an id above 2^53 must keep every digit rather than pass through a float.
+    let (ok, content, stderr) = run_transform(
+        "value\n123.45\n-8.99\n-0.5\n7\n1e3\n9007199254740993\nabc\n99999999999999999999\n",
+        vec![TransformConfig::simple("ToInt", "value")],
+    );
+    assert!(ok, "ToInt on text: {stderr}");
+    assert_eq!(
+        content,
+        "value\n123\n-8\n0\n7\n1000\n9007199254740993\n\n\n"
+    );
+}
+
+#[test]
+fn transform_to_int_and_float_trim_surrounding_whitespace() {
+    let (ok, content, stderr) = run_transform(
+        "value\n\" 5 \"\n\" 1.5 \"\n",
+        vec![TransformConfig::simple("ToInt", "value")],
+    );
+    assert!(ok, "ToInt on padded text: {stderr}");
+    assert_eq!(content, "value\n5\n1\n");
+
+    let (ok, content, stderr) = run_transform(
+        "value\n\" 5 \"\n\" 1.5 \"\n",
+        vec![TransformConfig::simple("ToFloat", "value")],
+    );
+    assert!(ok, "ToFloat on padded text: {stderr}");
+    assert_eq!(content, "value\n5.0\n1.5\n");
 }
 
 #[test]
@@ -202,6 +324,45 @@ fn transform_to_boolean() {
     assert!(ok, "ToBoolean: {stderr}");
     assert!(content.contains("true"), "boolean values: {content}");
     assert!(content.contains("false"), "boolean values: {content}");
+}
+
+#[test]
+fn to_boolean_refuses_a_date_column() {
+    let (ok, _content, stderr) = run_transform(
+        "day\n2024-01-15\n",
+        vec![
+            TransformConfig::with_params("ParseDate", "day", &[("format", "%Y-%m-%d")]),
+            TransformConfig::simple("ToBoolean", "day"),
+        ],
+    );
+    assert!(!ok, "ToBoolean on a date column must fail: {stderr}");
+    assert!(
+        stderr.contains("ToBoolean needs a text, numeric, or boolean column")
+            && stderr.contains("use FormatDate to render a temporal column as text first"),
+        "the failure names the temporal source: {stderr}"
+    );
+}
+
+#[test]
+fn transform_to_boolean_accepts_common_spellings_and_numeric_flags() {
+    // Spellings compare without case or edge whitespace; anything else is null.
+    let (ok, content, stderr) = run_transform(
+        "id,flag\n1,Yes\n2,NO\n3, y \n4,T\n5,true\n6,maybe\n",
+        vec![TransformConfig::simple("ToBoolean", "flag")],
+    );
+    assert!(ok, "ToBoolean on text: {stderr}");
+    assert_eq!(
+        content,
+        "id,flag\n1,true\n2,false\n3,true\n4,true\n5,true\n6,\n"
+    );
+
+    // A 0/1 column is read as integers, which the default lists still cover.
+    let (ok, content, stderr) = run_transform(
+        "id,flag\n1,1\n2,0\n3,2\n",
+        vec![TransformConfig::simple("ToBoolean", "flag")],
+    );
+    assert!(ok, "ToBoolean on integers: {stderr}");
+    assert_eq!(content, "id,flag\n1,true\n2,false\n3,\n");
 }
 
 // ===========================================================================

@@ -101,5 +101,5 @@ let ReleaseReadinessBoundaryDocs = {
     "cargo test -p seaglass-script-tools dogfood_public_production_boundary --lib",
     "cairn validate --root .",
   ],
-  redaction_boundary = "The checks above validate the supported connector slices and require external owner-provided public-production evidence, which is not shipped, without live connector credentials, live network access, raw endpoints, raw object keys, raw SQL, request or response bodies, headers, cookies, DSNs, token material, customer identifiers, or private operational material.",
+  redaction_boundary = "The checks above validate the supported connector slices and the public-production fail-closed boundary without live connector credentials, live network access, raw endpoints, raw object keys, raw SQL, request or response bodies, headers, cookies, DSNs, token material, customer identifiers, or private operational material.",
 } | ReleaseReadinessBoundaryDocs

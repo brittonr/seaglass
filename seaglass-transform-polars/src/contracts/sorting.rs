@@ -25,18 +25,7 @@ fn parse_sort_columns(
     }
 
     let columns = if trimmed.starts_with('[') {
-        let entries: Vec<SortColumnInput> = serde_json::from_str(trimmed)
-            .map_err(|error| invalid(PARAM_COLUMNS, format!("{JSON_ARRAY_REASON}: {error}")))?;
-        entries
-            .into_iter()
-            .map(|entry| match entry {
-                SortColumnInput::Spec(spec) => spec,
-                SortColumnInput::Column(column) => SortColumnSpec {
-                    column,
-                    descending: default_descending,
-                },
-            })
-            .collect::<Vec<_>>()
+        parse_sort_entries(trimmed, default_descending)?
     } else {
         parse_column_list(trimmed, PARAM_COLUMNS)?
             .into_iter()
@@ -49,6 +38,43 @@ fn parse_sort_columns(
 
     validate_sort_columns(&columns)?;
     Ok(columns)
+}
+
+/// Parse a JSON array of sort entries, keeping the mixed column-name/object
+/// form while reporting a precise reason when the array is malformed.
+fn parse_sort_entries(
+    value: &str,
+    default_descending: bool,
+) -> Result<Vec<SortColumnSpec>, DataParamContractError> {
+    if let Ok(specs) = serde_json::from_str::<Vec<SortColumnSpec>>(value) {
+        return Ok(specs);
+    }
+    if let Ok(names) = serde_json::from_str::<Vec<String>>(value) {
+        return Ok(names
+            .into_iter()
+            .map(|column| SortColumnSpec {
+                column,
+                descending: default_descending,
+            })
+            .collect());
+    }
+    let entries: Vec<SortColumnInput> = serde_json::from_str(value).map_err(|_| {
+        invalid(
+            PARAM_COLUMNS,
+            "must be a JSON array of column names or {\"column\", \"descending\"} objects"
+                .to_string(),
+        )
+    })?;
+    Ok(entries
+        .into_iter()
+        .map(|entry| match entry {
+            SortColumnInput::Spec(spec) => spec,
+            SortColumnInput::Column(column) => SortColumnSpec {
+                column,
+                descending: default_descending,
+            },
+        })
+        .collect())
 }
 
 #[cfg_attr(
@@ -130,11 +156,25 @@ fn validate_sort_columns(columns: &[SortColumnSpec]) -> Result<(), DataParamCont
             "must specify at least one column".to_string(),
         ));
     }
+    let mut seen = std::collections::BTreeSet::new();
     for spec in columns {
-        if spec.column.trim().is_empty() {
+        let column = spec.column.trim();
+        if column.is_empty() {
             return Err(invalid(
                 PARAM_COLUMNS,
                 "column names must not be empty".to_string(),
+            ));
+        }
+        if column == "*" {
+            return Err(invalid(
+                PARAM_COLUMNS,
+                "\'*\' is the whole-row placeholder for a transformation\'s column field, not a list entry; name the columns".to_string(),
+            ));
+        }
+        if !seen.insert(column) {
+            return Err(invalid(
+                PARAM_COLUMNS,
+                format!("sort column '{column}' is listed more than once; name it once"),
             ));
         }
     }
@@ -143,10 +183,20 @@ fn validate_sort_columns(columns: &[SortColumnSpec]) -> Result<(), DataParamCont
 
 fn validate_columns(parameter: &str, columns: &[String]) -> Result<(), DataParamContractError> {
     for column in columns {
-        if column.trim().is_empty() {
+        let column = column.trim();
+        if column.is_empty() {
             return Err(invalid(
                 parameter,
                 "column names must not be empty".to_string(),
+            ));
+        }
+        // Polars reads a `*` entry as a wildcard (`Sort` sorted by every column), while
+        // `Deduplicate` and the join keys failed with `column '*' not found`; the docs say
+        // list entries are literal column names.
+        if column == "*" {
+            return Err(invalid(
+                parameter,
+                "\'*\' is the whole-row placeholder for a transformation\'s column field, not a list entry; name the columns".to_string(),
             ));
         }
     }

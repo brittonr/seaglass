@@ -296,6 +296,32 @@ fn string_contains_literal() {
 }
 
 #[test]
+fn string_contains_treats_metacharacters_as_text_unless_regex() {
+    let Some(df) = ok_or_return(
+        df!("s" => ["a.b", "ab", "a+b"]),
+        "string contains fixture should build",
+    ) else {
+        return;
+    };
+    let matching_rows = |is_regex: bool| -> Option<usize> {
+        ok_or_return(
+            df.clone()
+                .lazy()
+                .filter(utils::string_contains(utils::StringContainsArgs {
+                    column_name: "s",
+                    needle: ".",
+                    is_regex,
+                }))
+                .collect(),
+            "string contains should collect",
+        )
+        .map(|result| result.height())
+    };
+    assert_eq!(matching_rows(false), Some(1));
+    assert_eq!(matching_rows(true), Some(3));
+}
+
+#[test]
 fn string_starts_with_filters() {
     let Some(df) = ok_or_return(
         df!("s" => ["abc", "abx", "xyz"]),

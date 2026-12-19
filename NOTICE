@@ -35,40 +35,13 @@ headers. This change does not grant rights over outside-owned material.
 Prior grants
 ------------
 Previously granted MIT permissions remain valid for material received
-under those grants. The historical appendix below preserves the complete
-former root MIT license text, including the Onix Research copyright notice,
-permission notice, and disclaimer, solely for versions/material covered by
-that prior grant. Previously granted MIT OR Apache-2.0 permissions for
+under those grants. evidence/public-release/2026-10-14/historical-first-party-MIT.txt
+preserves the complete former root MIT license text, including the Onix Research copyright notice,
+permission notice, and disclaimer, for versions/material covered by that
+prior grant. Previously granted MIT OR Apache-2.0 permissions for
 tiered-cache also remain valid for material covered by those grants.
 
 These historical grants are not a current MIT or Apache-2.0 licensing
 option for Seaglass as a whole. This prospective change does not rewrite
 historical versions, source evidence, or licenses of external projects.
 It does not publish Seaglass or establish release/legal-review clearance.
-
-HISTORICAL APPENDIX — prior-covered copies only
-----------------------------------------------
-The following is not a current license option for Seaglass. It preserves
-the former notice for material received under the historical MIT grant.
-
-MIT License
-
-Copyright (c) 2026 Onix Research
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.

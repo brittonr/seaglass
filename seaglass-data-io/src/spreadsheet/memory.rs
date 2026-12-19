@@ -1,3 +1,4 @@
+use super::archive;
 use super::limits::*;
 use super::model::*;
 use super::table::*;
@@ -15,10 +16,64 @@ pub fn read_excel_from_buffer_with_limits(
     buffer: &[u8],
     limits: ExcelImportLimits,
 ) -> Result<DataFrame, PolarsError> {
-    validate_workbook_bytes(buffer.len() as u64, limits)?;
+    read_excel_from_buffer_with_report(buffer, limits).map(|(dataframe, _report)| dataframe)
+}
+
+/// Reads Excel data from a byte buffer and reports the error cells loaded as nulls.
+pub fn read_excel_from_buffer_with_report(
+    buffer: &[u8],
+    limits: ExcelImportLimits,
+) -> Result<(DataFrame, ExcelImportReport), PolarsError> {
+    if buffer.starts_with(&XLS_COMPOUND_FILE_SIGNATURE) {
+        let mut legacy_limits = limits;
+        legacy_limits.max_workbook_mib =
+            legacy_limits.max_workbook_mib.min(MAX_LEGACY_XLS_WORKBOOK_MIB);
+        validate_workbook_bytes(buffer.len() as u64, legacy_limits)?;
+        let rows = read_legacy_xls_sheet(buffer, None, legacy_limits)?;
+        let table_rows = find_table_start(&rows)?;
+        return build_dataframe(table_rows);
+    }
+    validate_workbook_bytes(buffer.len() as u64, archive::xlsx_limits(limits))?;
+    archive::preflight_xlsx_archive(std::io::Cursor::new(buffer))?;
     let rows = read_excel_from_buffer_parse_sheet(buffer, limits)?;
-    let table_rows = read_excel_from_buffer_find_table_start(&rows)?;
-    read_excel_from_buffer_build_dataframe(table_rows)
+    let table_rows = find_table_start(&rows)?;
+    build_dataframe(table_rows)
+}
+
+pub(super) fn read_legacy_xls_sheet(
+    buffer: &[u8],
+    sheet_name: Option<&str>,
+    limits: ExcelImportLimits,
+) -> Result<Vec<Vec<calamine::Data>>, PolarsError> {
+    validate_xls_signature(buffer)?;
+    super::cfb::preflight_xls_compound_file(buffer)?;
+    let cursor = std::io::Cursor::new(buffer);
+    let mut workbook: calamine::Xls<_> = calamine::Xls::new(cursor)
+        .map_err(|error| PolarsError::ComputeError(format!("Failed to open XLS workbook: {error}").into()))?;
+    let sheet_names = workbook.sheet_names();
+    validate_sheet_count(sheet_names.len(), limits)?;
+    let selected = match sheet_name {
+        Some(requested) => sheet_names
+            .iter()
+            .find(|name| name.eq_ignore_ascii_case(requested))
+            .cloned()
+            .ok_or_else(|| {
+                PolarsError::ComputeError(
+                    format!(
+                        "Sheet '{requested}' not found; available sheets: {}",
+                        super::limits::format_sheet_choices(&sheet_names)
+                    )
+                    .into(),
+                )
+            })?,
+        None => sheet_names
+            .first()
+            .cloned()
+            .ok_or_else(|| PolarsError::ComputeError("No sheets found in XLS workbook".into()))?,
+    };
+    let range = workbook.worksheet_range(&selected)
+        .map_err(|error| PolarsError::ComputeError(format!("Failed to read XLS sheet: {error}").into()))?;
+    materialize_bounded_rows(&range, limits)
 }
 
 /// Helper: Parse Excel buffer into 2D data rows
@@ -46,29 +101,23 @@ fn read_excel_from_buffer_parse_sheet(
         .worksheet_range(&sheet_name)
         .map_err(|_| PolarsError::ComputeError(format!("Sheet '{sheet_name}' not found").into()))?;
 
-    let rows = materialize_bounded_rows(&range, limits)?;
-
-    debug_assert!(!rows.is_empty(), "parsed rows should not be empty");
-    Ok(rows)
+    materialize_bounded_rows(&range, limits)
 }
 
 /// Helper: Find table start position and validate table structure
-fn read_excel_from_buffer_find_table_start(
+pub(super) fn find_table_start(
     rows: &[Vec<calamine::Data>],
 ) -> Result<&[Vec<calamine::Data>], PolarsError> {
-    debug_assert!(!rows.is_empty(), "rows should not be empty");
-
     // If there's no data at all, return an error.
     if rows.is_empty() {
         return Err(PolarsError::ComputeError("Empty Excel sheet".into()));
     }
 
-    // Find the table start row by checking for:
-    //  1) at least 2 non-empty cells in that row,
-    //  2) uniqueness among those cells (treated as column names).
+    // Find unique nonempty headers, requiring the preferred number of cells
+    // or the full worksheet width when it is narrower.
     let table_start = rows
         .iter()
-        .position(|row| read_excel_from_buffer_is_valid_header_row(row))
+        .position(|row| is_valid_header_row(row))
         .ok_or_else(|| PolarsError::ComputeError("Could not find valid table headers".into()))?;
 
     // Use only rows from the identified header row onward.
@@ -101,7 +150,7 @@ fn read_excel_from_buffer_find_table_start(
         reason = "header validation allocates normalized runtime cell values"
     )
 )]
-fn read_excel_from_buffer_is_valid_header_row(row: &[calamine::Data]) -> bool {
+fn is_valid_header_row(row: &[calamine::Data]) -> bool {
     debug_assert!(
         !row.is_empty(),
         "row should not be empty when checking headers"
@@ -114,8 +163,8 @@ fn read_excel_from_buffer_is_valid_header_row(row: &[calamine::Data]) -> bool {
         .filter(|s| !s.is_empty())
         .collect();
 
-    // At least 2 columns
-    if non_empty_cells.len() < MIN_HEADER_CELL_COUNT {
+    let minimum_header_cells = row.len().min(PREFERRED_HEADER_CELL_COUNT);
+    if non_empty_cells.len() < minimum_header_cells {
         return false;
     }
 
@@ -124,8 +173,8 @@ fn read_excel_from_buffer_is_valid_header_row(row: &[calamine::Data]) -> bool {
     let is_unique = unique_cells.len() == non_empty_cells.len();
 
     debug_assert!(
-        non_empty_cells.len() >= MIN_HEADER_CELL_COUNT,
-        "validated at least 2 non-empty cells"
+        non_empty_cells.len() >= minimum_header_cells,
+        "validated the required non-empty header cells"
     );
     is_unique
 }

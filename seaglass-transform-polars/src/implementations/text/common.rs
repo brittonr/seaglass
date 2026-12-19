@@ -13,7 +13,49 @@ pub const PARAM_SUBSTRING: &str = "substring";
 pub const PARAM_PREFIX: &str = "prefix";
 pub const PARAM_SUFFIX: &str = "suffix";
 
-const NON_ALPHANUMERIC_PATTERN: &str = r"[^a-zA-Z0-9]+";
+/// Treat a null column as an all-null text column before a text operation.
+///
+/// A SQL `NULL` or other `Null` dtype has no text operations of its own. Cast it to
+/// String at the map boundary so `UpperCase`, `Trim`, regex steps, and padding produce
+/// an all-null text result; other dtypes pass through unchanged.
+pub fn text_source(column_name: &str) -> polars::prelude::Expr {
+    let _name = column_name.to_string();
+    polars::prelude::col(column_name).map(
+        move |column| {
+            if matches!(column.dtype(), polars::prelude::DataType::Null) {
+                return column.cast(&polars::prelude::DataType::String);
+            }
+            Ok(column)
+        },
+        |_, field| {
+            let dtype = if matches!(field.dtype(), polars::prelude::DataType::Null) {
+                polars::prelude::DataType::String
+            } else {
+                field.dtype().clone()
+            };
+            Ok(polars::prelude::Field::new(field.name().clone(), dtype))
+        },
+    )
+}
+
+/// Reject parameter keys the transformation does not declare.
+pub fn reject_unknown_text_params(
+    params: &HashMap<String, String>,
+    allowed: &[&str],
+) -> Result<(), seaglass_types::errors::ParamValidationError> {
+    if let Some(key) = params
+        .keys()
+        .find(|key| !allowed.contains(&key.as_str()))
+    {
+        return Err(seaglass_types::errors::ParamValidationError::InvalidParameter {
+            parameter: key.clone(),
+            message: "unknown parameter".to_string(),
+        });
+    }
+    Ok(())
+}
+
+const NON_ALPHANUMERIC_PATTERN: &str = r"[^\p{Alphabetic}\p{M}\p{Nd}]+";
 const WHITESPACE_NORMALIZE_PATTERN: &str = r"\s+";
 
 pub type RegexCacheResult = Result<&'static regex::Regex, &'static regex::Error>;

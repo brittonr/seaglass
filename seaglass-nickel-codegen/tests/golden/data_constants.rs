@@ -64,6 +64,12 @@ pub const MAX_DECIMAL_PLACES: usize = 10;
 pub const DATAFRAME_HASH_ROW_THRESHOLD: usize = 1_000;
 pub const MAX_CACHE_STRING_LENGTH: usize = 64;
 
+// Sample data constants
+pub const SAMPLE_DATA_SMALL_ROWS: usize = 5;
+pub const SAMPLE_DATA_LARGE_ROWS: usize = 50;
+pub const SAMPLE_DATA_DEPARTMENTS: &[&str] = &["Engineering", "Finance", "HR", "Marketing", "Sales"];
+pub const SAMPLE_DATA_CITIES: &[&str] = &["Austin", "Chicago", "New York", "San Francisco", "Seattle"];
+
 // Transformation categories
 pub const TRANSFORM_CATEGORY_TEXT: &str = "text";
 pub const TRANSFORM_CATEGORY_NUMERIC: &str = "numeric";

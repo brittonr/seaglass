@@ -37,25 +37,23 @@ fn uppercase_spec() -> PipelineSpec {
     debug_assert!(!NODE_ID.is_empty());
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![TransformationSpec {
-            type_name: UPPERCASE_TRANSFORM.to_string(),
-            column: NAME_COLUMN.to_string(),
-            description: TRANSFORM_DESCRIPTION.to_string(),
-            enabled: true,
-            params: None,
-            where_clause: None,
-            validate: None,
-            output_mode: OutputMode::Replace,
-            order: TRANSFORM_ORDER,
-        }],
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![TransformationSpec {
+        type_name: UPPERCASE_TRANSFORM.to_string(),
+        column: NAME_COLUMN.to_string(),
+        description: TRANSFORM_DESCRIPTION.to_string(),
+        enabled: true,
+        params: None,
+        where_clause: None,
+        validate: None,
+        output_mode: OutputMode::Replace,
+        order: TRANSFORM_ORDER,
+    }], });
     spec
 }
 
@@ -101,7 +99,7 @@ fn polars_backend_is_selected_once_for_runtime_execution() {
 #[test]
 fn backend_selection_accepts_logical_plan_before_execution() {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new("node_1", "Node 1");
+    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Node 1");
     node.transformations.push(Transformation {
         type_name: TransformationType::Sort,
         column: String::new(),
@@ -127,15 +125,13 @@ fn backend_selection_accepts_logical_plan_before_execution() {
 #[test]
 fn polars_backend_surfaces_invalid_runtime_spec_before_execution() {
     let mut spec = uppercase_spec();
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: "duplicate".to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: Vec::new(),
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: "duplicate".to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: Vec::new(), });
 
     let result = execute_in_memory(InMemoryRuntimeRequest {
         pipeline: spec,

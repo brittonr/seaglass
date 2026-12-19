@@ -45,6 +45,7 @@ pub struct Validation {
     pub mode: ValidationMode,
 
     /// Index for explicit ordering of validations
+    #[serde(default)]
     pub index: u32,
 
     /// Hex color code for highlighting validation errors (e.g., "#FF5733")
@@ -128,6 +129,15 @@ impl Validation {
     /// Check if validation has a specific tag
     pub fn has_tag(&self, tag: &str) -> bool {
         self.tags.iter().any(|t| t == tag)
+    }
+
+    /// The rows this rule checks: its trimmed `where_clause`, or `None` when the rule
+    /// checks every row. A row the clause does not select (false or NULL) passes.
+    pub fn scope(&self) -> Option<&str> {
+        self.where_clause
+            .as_deref()
+            .map(str::trim)
+            .filter(|clause| !clause.is_empty())
     }
 
     /// Get the explicit color or the domain mode fallback.
@@ -295,5 +305,26 @@ pub fn apply_tag_colors(validations: &mut [Validation], color_map: &TagColorMap)
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Validation;
+
+    #[test]
+    fn authored_validations_accept_omitted_index_and_preserve_explicit_order() {
+        let minimal: Validation =
+            serde_json::from_str(r#"{"name":"positive","error_message":"Must be positive"}"#).unwrap();
+        assert_eq!(minimal.index, 0);
+        assert!(minimal.column.is_none());
+        assert!(minimal.description.is_none());
+
+        let ordered: Validation = serde_json::from_str(
+            r#"{"name":"positive","error_message":"Must be positive","index":9}"#,
+        ).unwrap();
+        assert_eq!(ordered.index, 9);
+
+        assert!(serde_json::from_str::<Validation>(r#"{"name":"positive"}"#).is_err());
     }
 }

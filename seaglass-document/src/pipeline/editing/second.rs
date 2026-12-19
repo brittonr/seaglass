@@ -61,22 +61,6 @@ fn validate_position_update(
 }
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn validate_input_source_update(node_id: &str, source: &seaglass_types::pipeline::input_source::InputSource) -> Result<(), crate::common::error::DocumentError> {
-    let source_node_id = match source {
-        seaglass_types::pipeline::input_source::InputSource::Node(source_id) | seaglass_types::pipeline::input_source::InputSource::NodeUnmatched(source_id) => {
-            Some(source_id.as_str())
-        }
-        _ => None,
-    };
-    super::codec_core::plan_input_source_update(super::codec_core::InputSourceUpdateFacts {
-        node_id,
-        source_node_id,
-    })
-    .map(|_| ())
-    .map_err(codec_error_to_document)
-}
-
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::fragile_exhaustive_enum_match, reason = "stable pipeline codec error domain requires explicit capacity and validation error ownership"))]
 fn codec_error_to_document(error: super::codec_core::PipelineCodecError) -> crate::common::error::DocumentError {
     match error {
@@ -86,8 +70,7 @@ fn codec_error_to_document(error: super::codec_core::PipelineCodecError) -> crat
         super::codec_core::PipelineCodecError::EmptyNodeId
         | super::codec_core::PipelineCodecError::EmptyNodeName { .. }
         | super::codec_core::PipelineCodecError::NonFinitePosition { .. }
-        | super::codec_core::PipelineCodecError::DuplicateNodeId { .. }
-        | super::codec_core::PipelineCodecError::EmptyInputSourceNodeId { .. } => {
+        | super::codec_core::PipelineCodecError::DuplicateNodeId { .. } => {
             crate::common::error::DocumentError::ValidationError(error.to_string())
         }
     }

@@ -1,6 +1,6 @@
 const GENERATED_SPACING_ARTIFACT: &str = include_str!("../../../src/generated/spacing.rs");
 const SPACING_NICKEL_SOURCE: &str =
-    include_str!("../../../../seaglass-nickel/src/configs/spacing.ncl");
+    include_str!("../../../../seaglass-config-nickel/src/configs/spacing.ncl");
 const GENERATED_SPACING_MARKER: &str = "@generated";
 const GENERATED_SPACING_SOURCE_PATH: &str = "configs/spacing.ncl";
 const GENERATED_SPACING_MD_DECL: &str = "pub const MD: &str = \"8px\";";

@@ -24,7 +24,7 @@ use seaglass_types::pipeline::position::Position;
 // ── Helpers ─────────────────────────────────────────────────────
 
 fn make_node(id: &str, pos: Position) -> Node {
-    let mut n = Node::new(id, id);
+    let mut n = Node::new((id).try_into().expect("valid fixture ID"), id);
     n.position = Some(pos);
     n
 }

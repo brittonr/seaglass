@@ -21,6 +21,12 @@ const INITIAL_TOKEN_CAPACITY_ITEMS: usize = 32;
 /// Maximum aggregate expression size accepted by the parser.
 const MAX_AGGREGATE_EXPRESSION_BYTES: usize = 10_000;
 
+/// Delta degrees of freedom of the sample statistics (`STDDEV`, `VARIANCE`).
+const SAMPLE_DDOF: u8 = 1;
+
+/// Delta degrees of freedom of the population statistics (`STDDEV_POP`, `VAR_POP`).
+const POPULATION_DDOF: u8 = 0;
+
 /// Aggregate function prefixes recognized by the lightweight detector.
 const AGGREGATE_FUNCTION_PATTERNS: &[&str] = &[
     "SUM(",
@@ -45,7 +51,9 @@ pub(crate) enum AggFunc {
     Min,
     Max,
     StdDev,
+    StdDevPop,
     Variance,
+    VariancePop,
     Median,
     CountDistinct,
 }
@@ -59,8 +67,10 @@ impl AggFunc {
             "AVG" => Some(Self::Avg),
             "MIN" => Some(Self::Min),
             "MAX" => Some(Self::Max),
-            "STDDEV" | "STDDEV_POP" => Some(Self::StdDev),
-            "VARIANCE" | "VAR_POP" => Some(Self::Variance),
+            "STDDEV" => Some(Self::StdDev),
+            "STDDEV_POP" => Some(Self::StdDevPop),
+            "VARIANCE" => Some(Self::Variance),
+            "VAR_POP" => Some(Self::VariancePop),
             "MEDIAN" => Some(Self::Median),
             "COUNT_DISTINCT" => Some(Self::CountDistinct),
             _ => None,
@@ -75,10 +85,13 @@ impl AggFunc {
             Self::Avg => expr.mean(),
             Self::Min => expr.min(),
             Self::Max => expr.max(),
-            Self::StdDev => expr.std(1),
-            Self::Variance => expr.var(1),
+            Self::StdDev => expr.std(SAMPLE_DDOF),
+            Self::StdDevPop => expr.std(POPULATION_DDOF),
+            Self::Variance => expr.var(SAMPLE_DDOF),
+            Self::VariancePop => expr.var(POPULATION_DDOF),
             Self::Median => expr.median(),
-            Self::CountDistinct => expr.n_unique(),
+            // COUNT(DISTINCT x) ignores NULLs, like COUNT(x).
+            Self::CountDistinct => expr.drop_nulls().n_unique(),
         }
     }
 
@@ -91,7 +104,9 @@ impl AggFunc {
             Self::Min => "min_result",
             Self::Max => "max_result",
             Self::StdDev => "stddev_result",
+            Self::StdDevPop => "stddev_pop_result",
             Self::Variance => "variance_result",
+            Self::VariancePop => "variance_pop_result",
             Self::Median => "median_result",
             Self::CountDistinct => "count_distinct_result",
         }
@@ -191,6 +206,30 @@ pub fn contains_aggregate_expression(expr_str: &str) -> bool {
         .any(|function_pattern| upper.contains(function_pattern));
 
     has_group_by && has_agg_func
+}
+
+/// Whether an expression calls an aggregate function (`SUM(v)`, `count (*)`, ...), with or
+/// without `GROUP BY`. Such a rule reads the whole table: `SUM(v) > 100` compares every row
+/// with the total, so evaluating it per streaming chunk compares with a chunk's total.
+pub fn uses_aggregate_function(expr_str: &str) -> bool {
+    let upper = expr_str.to_uppercase();
+    AGGREGATE_FUNCTION_PATTERNS.iter().any(|function_pattern| {
+        let name = function_pattern.trim_end_matches('(');
+        calls_function(&upper, name)
+    })
+}
+
+/// Pure: whether `upper` contains `name` as a whole identifier followed, after optional
+/// spaces, by `(`.
+fn calls_function(upper: &str, name: &str) -> bool {
+    let is_identifier_byte = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    upper.match_indices(name).any(|(start, _)| {
+        let preceded_by_identifier = upper.as_bytes()[..start]
+            .last()
+            .is_some_and(|byte| is_identifier_byte(*byte));
+        let after = &upper[start + name.len()..];
+        !preceded_by_identifier && after.trim_start().starts_with('(')
+    })
 }
 
 /// Parse an aggregate validation expression string.
@@ -386,7 +425,7 @@ fn tokenize_number(input: &[char], pos: &mut usize) -> Result<Token, ExecutorErr
     Ok(Token::Number(num))
 }
 
-/// Parse a quoted string (backtick-quoted identifiers).
+/// Parse a quoted identifier (backtick- or double-quoted).
 fn tokenize_quoted_string(
     input: &[char],
     pos: &mut usize,
@@ -466,8 +505,8 @@ fn next_token(input: &[char], pos: &mut usize) -> Result<Option<Token>, Executor
     if is_number_start(input, *pos) {
         return tokenize_number(input, pos).map(Some);
     }
-    if input[*pos] == '`' {
-        return tokenize_quoted_string(input, pos, '`').map(Some);
+    if matches!(input[*pos], '`' | '"') {
+        return tokenize_quoted_string(input, pos, input[*pos]).map(Some);
     }
     if input[*pos].is_alphanumeric() || input[*pos] == '_' {
         return Ok(Some(tokenize_word(input, pos)));
@@ -716,6 +755,7 @@ fn parse_err(msg: &str) -> ExecutorError {
 mod tests {
     use super::{parse_aggregate_validation, AggFunc, CompOp, ParsedAggregateValidation};
     use crate::executor::ExecutorError;
+    use polars::prelude::*;
 
     #[test]
     fn aggregate_literal_comparison_parses() -> Result<(), String> {
@@ -740,6 +780,28 @@ mod tests {
     }
 
     #[test]
+    fn aggregate_calls_are_found_with_or_without_group_by() {
+        for expression in [
+            "SUM(amount) > 100",
+            "count (*) = 6",
+            "amount <= MAX(amount) / 2",
+            "COUNT_DISTINCT(id) = COUNT(*)",
+            "AVG(score) GROUP BY team > 3",
+        ] {
+            assert!(super::uses_aggregate_function(expression), "{expression}");
+        }
+        for expression in [
+            "amount > 0",
+            "sum_total > 0",
+            "max_score >= 10",
+            "LENGTH(name) > 3",
+            "summary IS NOT NULL",
+        ] {
+            assert!(!super::uses_aggregate_function(expression), "{expression}");
+        }
+    }
+
+    #[test]
     fn over_limit_input_fails_closed() -> Result<(), String> {
         let input = "x".repeat(super::MAX_AGGREGATE_EXPRESSION_BYTES.saturating_add(1));
         let error = parse_aggregate_validation(&input)
@@ -761,6 +823,23 @@ mod tests {
     }
 
     #[test]
+    fn double_quoted_identifiers_parse_like_backticks() -> Result<(), String> {
+        // The expression language and the stdlib helpers quote special column names with
+        // double quotes; the aggregate mini-lexer used to accept only backticks.
+        let parsed = parse_aggregate_validation("COUNT(\"api-key\") GROUP BY \"api-key\" <= 1")
+            .map_err(|error| format!("double-quoted aggregate should parse: {error:?}"))?;
+        let ParsedAggregateValidation::LiteralComparison { aggregate, .. } = parsed else {
+            return Err(format!("expected literal comparison, got: {parsed:?}"));
+        };
+        assert_eq!(aggregate.column, "api-key");
+        assert_eq!(aggregate.group_by, vec!["api-key".to_string()]);
+
+        assert!(parse_aggregate_validation("SUM(\"unterminated) GROUP BY category").is_err());
+        assert!(parse_aggregate_validation("SUM(\"\") GROUP BY category").is_err());
+        Ok(())
+    }
+
+    #[test]
     fn malformed_group_by_separators_fail_closed() {
         assert!(parse_aggregate_validation("SUM(amount) GROUP BY category,").is_err());
         assert!(parse_aggregate_validation("SUM(amount) GROUP BY category,,region").is_err());
@@ -773,5 +852,55 @@ mod tests {
         let expression = format!("SUM(amount) GROUP BY category > {huge_numeric_literal}");
 
         assert!(parse_aggregate_validation(&expression).is_err());
+    }
+
+    #[test]
+    fn population_statistics_divide_by_the_row_count() -> Result<(), String> {
+        let frame = df!["v" => [2.0_f64, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]]
+            .map_err(|error| format!("fixture should build: {error}"))?;
+        let result = frame
+            .lazy()
+            .select([
+                AggFunc::StdDevPop.apply(col("v")).alias("std_pop"),
+                AggFunc::VariancePop.apply(col("v")).alias("var_pop"),
+                AggFunc::Variance.apply(col("v")).alias("var_sample"),
+            ])
+            .collect()
+            .map_err(|error| format!("statistics should collect: {error}"))?;
+        let value = |name: &str| -> Result<f64, String> {
+            result
+                .column(name)
+                .map_err(|error| error.to_string())?
+                .f64()
+                .map_err(|error| error.to_string())?
+                .get(0)
+                .ok_or_else(|| format!("{name} is null"))
+        };
+
+        assert_eq!(value("std_pop")?, 2.0);
+        assert_eq!(value("var_pop")?, 4.0);
+        assert!((value("var_sample")? - 32.0 / 7.0).abs() < 1e-12);
+        Ok(())
+    }
+
+    #[test]
+    fn count_distinct_ignores_nulls() -> Result<(), String> {
+        let frame = df!["v" => [Some(1_i64), Some(1), Some(2), None]]
+            .map_err(|error| format!("fixture should build: {error}"))?;
+        let result = frame
+            .lazy()
+            .select([AggFunc::CountDistinct.apply(col("v")).alias("n")])
+            .collect()
+            .map_err(|error| format!("count should collect: {error}"))?;
+        let distinct = result
+            .column("n")
+            .and_then(|column| column.cast(&DataType::Int64))
+            .map_err(|error| format!("count column: {error}"))?;
+
+        assert_eq!(
+            distinct.i64().map_err(|error| error.to_string())?.get(0),
+            Some(2)
+        );
+        Ok(())
     }
 }

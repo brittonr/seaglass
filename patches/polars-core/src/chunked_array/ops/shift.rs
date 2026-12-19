@@ -11,13 +11,14 @@ where
 {
     fn shift_and_fill(&self, periods: i64, fill_value: Option<T::Physical<'a>>) -> ChunkedArray<T>
 where {
-        let fill_length = abs(periods) as usize;
-        if fill_length >= self.len() {
+        let fill_length = periods.unsigned_abs();
+        if fill_length >= self.len() as u64 {
             return match fill_value {
                 Some(fill) => ChunkedArray::full(self.name().clone(), fill, self.len()),
                 None => ChunkedArray::full_null(self.name().clone(), self.len()),
             };
         }
+        let fill_length = fill_length as usize;
         let slice_offset = (-periods).max(0);
         let length = self.len() - fill_length;
         let mut slice = self.slice(slice_offset, length);

@@ -1,149 +1,29 @@
 //! Validation-domain vocabulary shared by core, UI, and reporting crates.
 
 use alloc::collections::BTreeSet;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 
-const WHERE_OPERATORS: &[&str] = &[
-    "=", "!=", "<", ">", "<=", ">=", "AND", "OR", "NOT", "IN", "MATCHES",
-];
-const BOOLEAN_LITERALS: &[&str] = &["true", "false"];
-const TOKEN_TRIM_CHARACTERS: &[char] = &['(', ')', ','];
-const BACKTICK_DELIMITER: char = '`';
-const SINGLE_QUOTE_DELIMITER: char = '\'';
-const DOUBLE_QUOTE_DELIMITER: char = '"';
-const DISALLOWED_NUL_CHARACTER: char = '\0';
+mod scanner;
 
 /// Deterministic column-name set extracted from validation/query text.
 pub type WhereClauseColumnSet = BTreeSet<String>;
 
-/// Extract candidate column names from a validation WHERE/expression clause.
+/// Extract candidate columns for compatibility with existing display callers.
 ///
-/// This is a pure compatibility parser for validation dependency checks. It
-/// accepts only the clause text, ignores operators and literal facts, strips
-/// simple backtick wrappers, and returns a deterministic set.
+/// Dependency guards must use [`checked_where_clause_columns`] instead: a
+/// partial set is not sufficient evidence that a column is unused.
 pub fn extract_where_clause_columns(where_clause: &str) -> WhereClauseColumnSet {
-    debug_assert!(
-        !where_clause.contains(DISALLOWED_NUL_CHARACTER),
-        "where clauses should not contain NUL bytes"
-    );
-
-    let mut columns = WhereClauseColumnSet::new();
-    let mut quoted_literal = None;
-
-    for token in where_clause.split_whitespace() {
-        if let Some(delimiter) = quoted_literal {
-            if token_ends_quoted_literal(token, delimiter) {
-                quoted_literal = None;
-            }
-            continue;
-        }
-
-        if let Some(delimiter) = token_opening_quote(token) {
-            if !token_ends_quoted_literal(token, delimiter) {
-                quoted_literal = Some(delimiter);
-            }
-            continue;
-        }
-
-        collect_column_token(token, &mut columns);
-    }
-
-    debug_assert!(
-        columns.iter().all(|column| !column.is_empty()),
-        "extracted column names should not be empty"
-    );
-    columns
+    scanner::scan_columns(where_clause).0
 }
 
-fn collect_column_token(token: &str, columns: &mut WhereClauseColumnSet) {
-    if is_skipped_where_token(token) {
-        return;
-    }
-
-    let clean_token = clean_where_column_token(token);
-    if clean_token.is_empty() {
-        return;
-    }
-    if is_skipped_where_token(clean_token) {
-        return;
-    }
-    if !has_column_name_character(clean_token) {
-        return;
-    }
-
-    columns.insert(clean_token.to_string());
-}
-
-fn clean_where_column_token(token: &str) -> &str {
-    let trimmed_token = trim_token_edges(token);
-    strip_wrapping_backticks(trimmed_token)
-}
-
-fn trim_token_edges(token: &str) -> &str {
-    token.trim_matches(|character| TOKEN_TRIM_CHARACTERS.contains(&character))
-}
-
-fn strip_wrapping_backticks(token: &str) -> &str {
-    let Some(trimmed_prefix) = token.strip_prefix(BACKTICK_DELIMITER) else {
-        return token;
-    };
-    let Some(trimmed_token) = trimmed_prefix.strip_suffix(BACKTICK_DELIMITER) else {
-        return token;
-    };
-    trimmed_token
-}
-
-fn token_opening_quote(token: &str) -> Option<char> {
-    trim_token_edges(token)
-        .chars()
-        .next()
-        .filter(|character| is_quote_delimiter(*character))
-}
-
-fn token_ends_quoted_literal(token: &str, delimiter: char) -> bool {
-    trim_token_edges(token).ends_with(delimiter)
-}
-
-const fn is_quote_delimiter(character: char) -> bool {
-    character == SINGLE_QUOTE_DELIMITER || character == DOUBLE_QUOTE_DELIMITER
-}
-
-fn is_skipped_where_token(token: &str) -> bool {
-    if is_where_operator(token) {
-        return true;
-    }
-    if token_opening_quote(token).is_some() {
-        return true;
-    }
-    if token.parse::<f64>().is_ok() {
-        return true;
-    }
-    is_boolean_literal(token)
-}
-
-fn is_where_operator(token: &str) -> bool {
-    WHERE_OPERATORS
-        .iter()
-        .any(|operator| token.eq_ignore_ascii_case(operator))
-}
-
-fn is_boolean_literal(token: &str) -> bool {
-    BOOLEAN_LITERALS
-        .iter()
-        .any(|literal| token.eq_ignore_ascii_case(literal))
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::missing_const_fn,
-        reason = "Unicode character classification and iteration are not available as const APIs"
-    )
-)]
-fn has_column_name_character(token: &str) -> bool {
-    token
-        .chars()
-        .any(|character| character.is_alphabetic() || character == '_')
+/// Extract dependencies only when every token can be classified safely.
+///
+/// This is intentionally a conservative lexical scan rather than a SQL parser.
+/// Unsupported syntax or incomplete quoting must prevent mutation of *any*
+/// column, not accidentally report that a referenced column is unused.
+pub fn checked_where_clause_columns(where_clause: &str) -> Option<WhereClauseColumnSet> {
+    let (columns, is_complete) = scanner::scan_columns(where_clause);
+    is_complete.then_some(columns)
 }
 
 /// Severity of a validation finding.
@@ -164,7 +44,7 @@ pub enum Severity {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_where_clause_columns, Severity};
+    use super::{checked_where_clause_columns, extract_where_clause_columns, Severity};
     use alloc::string::ToString;
 
     const REPRESENTATIVE_WHERE_CLAUSE: &str = "amount > 10 AND status != 'ok' OR active = true";
@@ -245,5 +125,154 @@ mod tests {
         assert!(backtick_columns.contains(CUSTOMER_ID_COLUMN));
         assert!(!backtick_columns.contains("`customer_id`"));
         assert!(malformed_columns.is_empty());
+    }
+
+    #[test]
+    fn compact_operators_and_qualified_function_arguments_retain_columns() {
+        let columns = checked_where_clause_columns(
+            "COALESCE(t.amount,0)>=1e2 AND \"t\".\"status\"='ok' AND `customer_id`!=0 AND \"a\"\"b\"=1 AND `q``u`.`v``w`=2 AND \"t\"\"q\".\"am\"\"ount\"=3",
+        )
+        .expect("supported compact expression");
+        assert!(columns.contains("t.amount"));
+        assert!(columns.contains("t.status"));
+        assert!(columns.contains("customer_id"));
+        assert!(columns.contains("a\"b"));
+        assert!(columns.contains("q`u.v`w"));
+        assert!(columns.contains("t\"q.am\"ount"));
+        assert!(!columns.contains("amount"));
+        assert!(!columns.contains("status"));
+        assert_eq!(columns.len(), 6);
+    }
+
+    #[test]
+    fn comments_do_not_contribute_columns_or_break_qualified_names() {
+        let columns = checked_where_clause_columns(
+            "t /* amount > 100 /* status */ active */ . \"amount\" > 1 -- status = 2\nAND active = 1 /* 'unterminated quote */",
+        )
+        .expect("comments between tokens");
+        assert_eq!(
+            columns,
+            ["t.amount".to_string(), "active".to_string()]
+                .into_iter()
+                .collect()
+        );
+    }
+
+    #[test]
+    fn quoted_literals_do_not_create_column_references() {
+        let columns = checked_where_clause_columns(
+            "status='amount>=10' AND note='it''s amount' AND label='\"amount\"'",
+        )
+        .expect("quoted literals");
+        assert!(columns.contains("status"));
+        assert!(columns.contains("note"));
+        assert!(columns.contains("label"));
+
+        assert!(!columns.contains("amount"));
+    }
+
+    #[test]
+    fn execution_supported_operators_and_literals_have_exact_dependencies() {
+        for (clause, expected) in [
+            ("name ~ '^A'", &["name"][..]),
+            ("name || suffix = 'ab'", &["name", "suffix"]),
+            ("score > .5", &["score"]),
+            (r"path = 'C:\'", &["path"]),
+            ("t.name ~ '^A' AND t.score > .5", &["t.name", "t.score"]),
+            ("name !~ '^A'", &["name"]),
+            ("amount::DOUBLE > 0", &["amount"]),
+            ("escape > 0 AND status LIKE 'A%' ESCAPE '!'", &["escape", "status"]),
+            ("status LIKE escape", &["status", "escape"]),
+            ("amount BETWEEN 1 AND 3 AND status IS NOT NULL", &["amount", "status"]),
+            ("Δ.σ > .5 AND \"名\" = 1e+2", &["Δ.σ", "名"]),
+        ] {
+            assert_eq!(
+                checked_where_clause_columns(clause),
+                Some(expected.iter().map(|name| (*name).to_string()).collect()),
+                "{clause}"
+            );
+        }
+    }
+
+    #[test]
+    fn similar_to_dependencies_preserve_unquoted_identifier_names() {
+        for (clause, expected) in [
+            ("email SIMILAR TO '^.+@.+$'", &["email"][..]),
+            ("email NOT SIMILAR TO 'A%'", &["email"]),
+            ("email SIMILAR /* comment */ TO 'A%'", &["email"]),
+            ("TO SIMILAR TO 'x' AND SIMILAR = 'y'", &["TO", "SIMILAR"]),
+            ("SIMILAR SIMILAR TO 'x'", &["SIMILAR"]),
+            ("email SIMILAR TO 'x' AND TO = 1", &["email", "TO"]),
+            ("email.SIMILAR = 1 AND email.TO = 2", &["email.SIMILAR", "email.TO"]),
+            ("TO = 1 AND SIMILAR = 2", &["TO", "SIMILAR"]),
+            ("\"TO\" = 1 AND \"SIMILAR\" = 2", &["TO", "SIMILAR"]),
+            ("t.SIMILAR SIMILAR /* operator */ TO t.TO", &["t.SIMILAR", "t.TO"]),
+        ] {
+            assert_eq!(
+                checked_where_clause_columns(clause),
+                Some(expected.iter().map(|name| (*name).to_string()).collect()),
+                "{clause}"
+            );
+        }
+        for clause in [
+            "email SIMILAR",
+            "email SIMILAR something",
+            "email SIMILAR (",
+            "email SIMILAR TO",
+            "email SIMILAR /* comment */ 'x'",
+        ] {
+            assert!(checked_where_clause_columns(clause).is_none(), "{clause}");
+        }
+    }
+
+    #[test]
+    fn rejected_clauses_retain_only_the_scanned_partial_dependencies() {
+        for (clause, expected) in [
+            ("known \"unclosed", &["known"][..]),
+            ("t. /* unclosed", &["t"]),
+            ("amount ? 10 AND other=1", &["amount", "other"]),
+            ("\"a\"\"b\"=1 AND tail /* unclosed", &["a\"b", "tail"]),
+            ("schema. 'literal'", &["schema"]),
+        ] {
+            assert!(checked_where_clause_columns(clause).is_none(), "{clause}");
+            assert_eq!(
+                extract_where_clause_columns(clause),
+                expected.iter().map(|name| (*name).to_string()).collect(),
+                "{clause}"
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_or_unterminated_expression_is_not_trusted() {
+        for clause in [
+            "amount ? 10",
+            "status='unclosed",
+            "amount >>> 10",
+            "table.",
+            "amount /* unclosed",
+            "name ~",
+            "name ~= '^A'",
+            "name ~ | suffix",
+            "name | suffix",
+            "name ||| suffix",
+            "name ~~ '^A'",
+            "name ~ ~ '^A'",
+            "name ~* '^A'",
+            "name !~",
+            "name !~* '^A'",
+            "name !~~ '^A'",
+            "amount::",
+            "amount:DOUBLE > 0",
+            "amount:::DOUBLE > 0",
+            "amount::'DOUBLE' > 0",
+            "amount::123 > 0",
+            r"path = 'C:\",
+            "amount /* outer /* unclosed outer",
+            "amount -- ignored\nAND `unclosed",
+            "t. /* comment */",
+        ] {
+            assert!(checked_where_clause_columns(clause).is_none(), "{clause}");
+        }
     }
 }

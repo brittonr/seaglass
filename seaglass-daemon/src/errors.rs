@@ -26,6 +26,12 @@ pub enum DaemonError {
 
     #[error("Request body too large (max {max_bytes} bytes)")]
     BodyTooLarge { max_bytes: usize },
+
+    #[error("Forbidden: {0}")]
+    Forbidden(String),
+
+    #[error("Process-port configuration failed: {0}")]
+    ProcessPortConfig(String),
 }
 
 impl IntoResponse for DaemonError {
@@ -38,6 +44,8 @@ impl IntoResponse for DaemonError {
             DaemonError::Execution(_) => StatusCode::UNPROCESSABLE_ENTITY,
             DaemonError::Serialization(_) => StatusCode::INTERNAL_SERVER_ERROR,
             DaemonError::BodyTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
+            DaemonError::Forbidden(_) => StatusCode::FORBIDDEN,
+            DaemonError::ProcessPortConfig(_) => StatusCode::UNPROCESSABLE_ENTITY,
         };
 
         let body = serde_json::json!({

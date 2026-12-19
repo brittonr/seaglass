@@ -3,14 +3,14 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-use calamine::{open_workbook, Reader as CalamineReader, Xlsx};
+use calamine::{Reader as CalamineReader, Xlsx, open_workbook};
 use polars::prelude::*;
-use seaglass_pipeline::executor::transformations::row_ops::{
-    apply_deduplicate_transformation, apply_export_transformation,
-    apply_export_transformation_with_sink, apply_filter_transformation, apply_sort_transformation,
-    build_export_config, validate_export_sink_policy, ExportSink, ExportSinkRequest,
-};
 use seaglass_pipeline::executor::ExecutorError;
+use seaglass_pipeline::executor::transformations::row_ops::{
+    ExportSink, ExportSinkRequest, apply_deduplicate_transformation, apply_export_transformation,
+    apply_export_transformation_with_sink, apply_filter_transformation, apply_sort_transformation,
+    build_export_config, validate_export_sink_policy,
+};
 use seaglass_pipeline::lazy_execution::ExportOperations;
 use seaglass_types::pipeline::transformation::Transformation;
 use std::collections::HashMap;
@@ -97,14 +97,24 @@ struct RecordingExportSink {
 }
 
 impl ExportSink for RecordingExportSink {
-    fn export(&mut self, request: ExportSinkRequest<'_>) -> Result<(), ExecutorError> {
+    fn export(
+        &mut self,
+        request: ExportSinkRequest<'_>,
+    ) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError> {
         self.records.push(RecordedExport {
             output_path: request.config.output_path.display().to_string(),
             format: request.config.format.clone(),
             row_count: request.dataframe.height(),
             overwrite: request.config.overwrite,
         });
-        Ok(())
+        Ok(if request.config.format == "csv" {
+            seaglass_platform_core::download::payload::Exported::csv(
+                (),
+                seaglass_platform_core::download::payload::CsvFormulaPolicy::Escape,
+            )
+        } else {
+            seaglass_platform_core::download::payload::Exported::other(())
+        })
     }
 }
 
@@ -112,7 +122,10 @@ impl ExportSink for RecordingExportSink {
 struct FailingExportSink;
 
 impl ExportSink for FailingExportSink {
-    fn export(&mut self, _request: ExportSinkRequest<'_>) -> Result<(), ExecutorError> {
+    fn export(
+        &mut self,
+        _request: ExportSinkRequest<'_>,
+    ) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError> {
         Err(ExecutorError::TransformationFailed(
             EXPORT_SINK_FAILURE_MESSAGE.to_string(),
         ))
@@ -214,13 +227,7 @@ fn string_values_or_return(df: &DataFrame, lookup: ColumnLookup<'_>) -> Option<V
     let Ok(strings) = strings_result else {
         return None;
     };
-    Some(
-        strings
-            .iter()
-            .flatten()
-            .map(ToString::to_string)
-            .collect(),
-    )
+    Some(strings.iter().flatten().map(ToString::to_string).collect())
 }
 
 struct FileWrite<'a> {
@@ -391,8 +398,8 @@ fn filter_from_params_condition() {
 }
 
 #[test]
-fn filter_top_level_takes_precedence_over_params() {
-    let Some(df) = data_frame_or_return(df!("age" => [10i32, 20, 30]), "precedence fixture") else {
+fn filter_predicate_sources_are_mutually_exclusive() {
+    let Some(df) = data_frame_or_return(df!("age" => [10i32, 20, 30]), "predicate fixture") else {
         return;
     };
     let mut params = HashMap::new();
@@ -403,12 +410,30 @@ fn filter_top_level_takes_precedence_over_params() {
         params: Some(params),
     });
     t.where_clause = Some("age > 15".to_string());
-    let Some(result) = filter_result_or_return(df, &t, "precedence filter should succeed") else {
+    let error = apply_filter_transformation(df, &t)
+        .expect_err("a top-level predicate and params predicate conflict");
+    assert!(
+        error
+            .to_string()
+            .contains("cannot be combined with params.condition or params.where_clause"),
+        "{error}"
+    );
+
+    let Some(df) = data_frame_or_return(df!("age" => [10i32, 20, 30]), "params fixture") else {
         return;
     };
-    assert_eq!(result.height(), 2);
+    let mut t = transformation(TransformDef {
+        type_name: "Filter",
+        column: "",
+        params: Some(HashMap::from([
+            ("condition".to_string(), "age > 25".to_string()),
+            ("where_clause".to_string(), "age > 15".to_string()),
+        ])),
+    });
+    t.where_clause = None;
+    let error = apply_filter_transformation(df, &t).expect_err("the params spellings conflict");
+    assert!(error.to_string().contains("cannot be combined"), "{error}");
 }
-
 #[test]
 fn filter_replay_preserves_matching_row_sequence() {
     let filter_once = || {
@@ -1333,10 +1358,11 @@ fn export_excel_writes_xlsx_file_and_preserves_dataframe() {
     };
     assert!(rows.iter().flatten().any(|cell| cell == "name"));
     assert!(rows.iter().flatten().any(|cell| cell == "alice"));
-    assert!(rows
-        .iter()
-        .flatten()
-        .any(|cell| cell == &EXPORT_BOB_AGE.to_string()));
+    assert!(
+        rows.iter()
+            .flatten()
+            .any(|cell| cell == &EXPORT_BOB_AGE.to_string())
+    );
 }
 
 #[test]

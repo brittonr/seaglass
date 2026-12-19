@@ -29,6 +29,8 @@ mod tests {
         }
     }
 
+    // Seeds `library.collections` directly: `create_collection_at` rejects duplicate
+    // names, so it cannot build the tie this test orders.
     #[test]
     fn collection_queries_break_name_ties_with_id() {
         let now = chrono::Utc.with_ymd_and_hms(2025, 6, 7, 8, 9, 10).unwrap();

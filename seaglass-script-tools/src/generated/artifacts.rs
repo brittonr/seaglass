@@ -1,6 +1,5 @@
 const GENERATED_CONSTANTS_PATHS: &[&str] = &[
     "seaglass-constants/src/generated",
-    "seaglass-nickel/tests/golden",
     "seaglass-nickel-codegen/tests/golden",
     "seaglass-web/src/theme.ncl",
     "seaglass-web/src/generated_vars.css",

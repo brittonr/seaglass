@@ -16,7 +16,7 @@ type HashMap<K, V> = std::collections::HashMap<K, V>;
     )
 )]
 fn add_expr(column: &str, params: super::common::NumericValueParam) -> Expr {
-    col(column).cast(DataType::Float64) + lit(params.value())
+    col(column).strict_cast(DataType::Float64) + lit(params.value())
 }
 
 #[cfg_attr(
@@ -27,7 +27,7 @@ fn add_expr(column: &str, params: super::common::NumericValueParam) -> Expr {
     )
 )]
 fn subtract_expr(column: &str, params: super::common::NumericValueParam) -> Expr {
-    col(column).cast(DataType::Float64) - lit(params.value())
+    col(column).strict_cast(DataType::Float64) - lit(params.value())
 }
 
 #[cfg_attr(
@@ -38,7 +38,7 @@ fn subtract_expr(column: &str, params: super::common::NumericValueParam) -> Expr
     )
 )]
 fn multiply_expr(column: &str, params: super::common::NumericValueParam) -> Expr {
-    col(column).cast(DataType::Float64) * lit(params.value())
+    col(column).strict_cast(DataType::Float64) * lit(params.value())
 }
 
 #[cfg_attr(
@@ -49,7 +49,7 @@ fn multiply_expr(column: &str, params: super::common::NumericValueParam) -> Expr
     )
 )]
 fn divide_expr(column: &str, params: super::common::NumericValueParam) -> Expr {
-    col(column).cast(DataType::Float64) / lit(params.value())
+    col(column).strict_cast(DataType::Float64) / lit(params.value())
 }
 
 // ============================================================================

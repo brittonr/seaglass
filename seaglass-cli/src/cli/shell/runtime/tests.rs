@@ -17,6 +17,11 @@ fn runner_matches(args: &[&str]) -> clap::ArgMatches {
                 .long("overwrite")
                 .action(clap::ArgAction::SetTrue),
         )
+        .arg(
+            clap::Arg::new("dry-run")
+                .long("dry-run")
+                .action(clap::ArgAction::SetTrue),
+        )
         .arg(clap::Arg::new("execution-timestamp").long("execution-timestamp"))
         .arg(clap::Arg::new("audit-receipt").long("audit-receipt"))
         .arg(
@@ -105,6 +110,25 @@ fn file_runtime_request_lowers_cli_paths_to_runtime_port() {
 }
 
 #[test]
+fn dry_run_preflights_existing_outputs_without_replace_authority() {
+    let dry_run = runner_matches(&["runner", "-p", "pipeline.ncl", "--dry-run"]);
+    let dry_run_request =
+        super::ExecutionRequest::from_matches(&dry_run).expect("dry run should parse");
+    assert!(dry_run_request.options.dry_run);
+    assert!(
+        dry_run_request.options.allow_output_overwrite,
+        "a dry run must plan even when the destination file exists"
+    );
+
+    let plain = runner_matches(&["runner", "-p", "pipeline.ncl"]);
+    let plain_request = super::ExecutionRequest::from_matches(&plain).expect("run should parse");
+    assert!(
+        !plain_request.options.allow_output_overwrite,
+        "a real run must still require explicit overwrite authority"
+    );
+}
+
+#[test]
 fn runtime_request_rejects_missing_pipeline_arg() {
     let matches = runner_matches(&["runner"]);
     let error = super::ExecutionRequest::from_matches(&matches)
@@ -136,11 +160,9 @@ fn audit_receipt_requires_explicit_execution_timestamp() {
     ]);
     let error = super::ExecutionRequest::from_matches(&matches)
         .expect_err("audit receipts should require explicit replay timestamp");
-    assert!(
-        error
-            .to_string()
-            .contains("--audit-receipt requires explicit --execution-timestamp")
-    );
+    assert!(error
+        .to_string()
+        .contains("--audit-receipt requires explicit --execution-timestamp"));
 }
 
 #[test]
@@ -214,6 +236,8 @@ fn enabled_cache_configuration_reaches_the_runtime_request() {
         ..Default::default()
     };
     let file_request = seaglass_runtime::FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: pipeline.clone(),
         import_paths: Vec::new(),
         input_path_override: None,
@@ -237,4 +261,351 @@ fn enabled_cache_configuration_reaches_the_runtime_request() {
     executed.expect(
         "RT-7: an enabled cache with config must execute; the round-trip must retain the policy",
     );
+}
+
+fn local_endpoint(path: &str, sink: bool) -> seaglass_kernel::pipeline::ProviderEndpointSpec {
+    use seaglass_connector_local_file::{
+        LOCAL_FILE_FORMAT_PARAM, LOCAL_FILE_PATH_PARAM, LOCAL_FILE_PROVIDER_NAME,
+        LOCAL_FILE_SINK_ENDPOINT, LOCAL_FILE_SOURCE_ENDPOINT,
+    };
+    seaglass_kernel::pipeline::ProviderEndpointSpec::new(
+        seaglass_kernel::pipeline::ProviderEndpointRequest {
+            provider: LOCAL_FILE_PROVIDER_NAME.to_string(),
+            endpoint: if sink {
+                LOCAL_FILE_SINK_ENDPOINT
+            } else {
+                LOCAL_FILE_SOURCE_ENDPOINT
+            }
+            .to_string(),
+            params: [
+                (LOCAL_FILE_FORMAT_PARAM.to_string(), "parquet".to_string()),
+                (LOCAL_FILE_PATH_PARAM.to_string(), path.to_string()),
+            ]
+            .into(),
+        },
+    )
+    .expect("valid local endpoint")
+}
+
+#[test]
+fn provider_preflight_rejects_forbidden_path_and_format_without_dispatch() {
+    let root = tempfile::tempdir().unwrap();
+    let host = seaglass_registry_model::ProviderHostCapability(std::sync::Arc::new(
+        super::provider::CliLocalProviderHost::new(root.path().to_path_buf()).unwrap(),
+    ));
+    for (path, format) in [("../outside.parquet", "parquet"), ("safe.parquet", "csv")] {
+        let mut endpoint = local_endpoint(path, false);
+        endpoint
+            .set_param(seaglass_kernel::pipeline::ProviderParameter {
+                key: "format".into(),
+                value: format.into(),
+            })
+            .unwrap();
+        let error = seaglass_pipeline::provider_execution::validate_source(&endpoint, &host)
+            .expect_err("invalid source must fail side-effect-free preflight");
+        assert!(matches!(
+            error,
+            seaglass_pipeline::executor::ExecutorError::Configuration(_)
+        ));
+        let mut pipeline = seaglass_types::pipeline::Pipeline::new();
+        pipeline.pipeline.push(seaglass_types::pipeline::Node::new(
+            ("source").try_into().expect("valid fixture ID"),
+            "Source",
+        ));
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Provider(endpoint);
+        let options = seaglass_pipeline::executor::ExecutionOptions {
+            provider_host: Some(host.clone()),
+            ..Default::default()
+        };
+        let preflight = seaglass_pipeline::executor::preflight_pipeline_with_options_and_facts(
+            &mut pipeline,
+            false,
+            options,
+            Default::default(),
+        )
+        .expect_err("invalid host-specific source must fail pipeline preflight");
+        assert!(matches!(
+            preflight,
+            seaglass_pipeline::executor::ExecutorError::Configuration(_)
+        ));
+    }
+    let valid_but_absent = local_endpoint("not-present.parquet", false);
+    let mut pipeline = seaglass_types::pipeline::Pipeline::new();
+    pipeline.pipeline.push(seaglass_types::pipeline::Node::new(
+        ("source").try_into().expect("valid fixture ID"),
+        "Source",
+    ));
+    pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Provider(valid_but_absent);
+    seaglass_pipeline::executor::preflight_pipeline_with_options_and_facts(
+        &mut pipeline,
+        false,
+        seaglass_pipeline::executor::ExecutionOptions {
+            provider_host: Some(host),
+            ..Default::default()
+        },
+        Default::default(),
+    )
+    .expect("valid absent source preflight must not open the source file");
+}
+
+#[test]
+fn provider_source_rejects_compressed_parquet_expansion_before_materialization() {
+    let root = tempfile::tempdir().unwrap();
+    let repeated = vec!["a".repeat(128); 512];
+    let mut frame = polars::df!("text" => repeated).unwrap();
+    let file = std::fs::File::create(root.path().join("source.parquet")).unwrap();
+    polars::prelude::ParquetWriter::new(file)
+        .with_compression(polars::prelude::ParquetCompression::Snappy)
+        .finish(&mut frame)
+        .unwrap();
+    assert!(
+        std::fs::metadata(root.path().join("source.parquet"))
+            .unwrap()
+            .len()
+            < 8192
+    );
+    let mut local = super::provider::CliLocalProviderHost::new(root.path().to_path_buf()).unwrap();
+    local.policy.limits.max_payload_bytes = 8192;
+    let host = seaglass_registry_model::ProviderHostCapability(std::sync::Arc::new(local));
+    let error = seaglass_pipeline::provider_execution::read_source(
+        &local_endpoint("source.parquet", false),
+        &host,
+    )
+    .expect_err("compressed file cannot evade decoded expansion limit");
+    assert!(matches!(
+        error,
+        seaglass_pipeline::executor::ExecutorError::BoundaryViolation(_)
+    ));
+}
+
+#[test]
+fn provider_publication_enforces_admitted_format_rows_bytes_schema_and_no_clobber() {
+    use seaglass_pipeline::provider_execution::{plan_sink, write_sink_with_plan};
+    use seaglass_registry_model::ProviderHostCapability;
+    let root = tempfile::tempdir().unwrap();
+    let host = ProviderHostCapability(std::sync::Arc::new(
+        super::provider::CliLocalProviderHost::new(root.path().to_path_buf()).unwrap(),
+    ));
+    let endpoint = local_endpoint("out.parquet", true);
+    let output = polars::df!("id" => [1_i64, 2]).unwrap();
+    let plan = plan_sink(&endpoint, &host, 10, 1_000_000).unwrap();
+    let mut wrong = plan.clone();
+    wrong.bounds.max_rows = Some(1);
+    assert!(write_sink_with_plan(&endpoint, &host, &output, &wrong).is_err());
+    wrong = plan.clone();
+    wrong.bounds.max_bytes = Some(1);
+    assert!(write_sink_with_plan(&endpoint, &host, &output, &wrong).is_err());
+    wrong = plan.clone();
+    wrong.accepted_schema_columns = vec!["other".into()];
+    assert!(write_sink_with_plan(&endpoint, &host, &output, &wrong).is_err());
+    wrong = plan.clone();
+    wrong.format = seaglass_registry_model::SharedSinkFormat::Csv;
+    assert!(write_sink_with_plan(&endpoint, &host, &output, &wrong).is_err());
+    wrong = plan.clone();
+    wrong.allow_overwrite = true;
+    assert!(write_sink_with_plan(&endpoint, &host, &output, &wrong).is_err());
+    let other_endpoint = local_endpoint("different.parquet", true);
+    assert!(
+        write_sink_with_plan(&other_endpoint, &host, &output, &plan).is_err(),
+        "admission for one endpoint cannot authorize another",
+    );
+    assert!(!root.path().join("different.parquet").exists());
+    assert!(
+        !root.path().join("out.parquet").exists(),
+        "denied plans must not publish"
+    );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ReceiptCorruption {
+    SourceParameters,
+    SinkParameters,
+    SinkPublishedHash,
+    MissingPublishedHash,
+    WrongSubmittedHash,
+}
+
+#[derive(Debug)]
+struct CorruptReceiptHost {
+    inner: super::provider::CliLocalProviderHost,
+    corruption: ReceiptCorruption,
+}
+
+impl seaglass_registry_model::ProviderEndpointRegistry for CorruptReceiptHost {
+    fn resolve_source_endpoint(
+        &self,
+        provider: &str,
+        endpoint: &str,
+    ) -> Option<(
+        seaglass_registry_model::PluginManifest,
+        seaglass_registry_model::EndpointMetadata,
+    )> {
+        self.inner.resolve_source_endpoint(provider, endpoint)
+    }
+    fn resolve_sink_endpoint(
+        &self,
+        provider: &str,
+        endpoint: &str,
+    ) -> Option<(
+        seaglass_registry_model::PluginManifest,
+        seaglass_registry_model::EndpointMetadata,
+    )> {
+        self.inner.resolve_sink_endpoint(provider, endpoint)
+    }
+    fn resolve_transform_endpoint(
+        &self,
+        provider: &str,
+        endpoint: &str,
+    ) -> Option<(
+        seaglass_registry_model::PluginManifest,
+        seaglass_registry_model::EndpointMetadata,
+    )> {
+        self.inner.resolve_transform_endpoint(provider, endpoint)
+    }
+}
+
+impl seaglass_registry_model::ProviderEndpointDispatcher for CorruptReceiptHost {
+    fn source(
+        &self,
+        request: seaglass_registry_model::SourceRequest,
+    ) -> Result<
+        seaglass_registry_model::SourceResponse,
+        seaglass_registry_model::ProviderDispatchError,
+    > {
+        let mut response = self.inner.source(request)?;
+        if matches!(self.corruption, ReceiptCorruption::SourceParameters) {
+            response.receipt.params_hash = "0".repeat(64);
+        }
+        Ok(response)
+    }
+    fn sink(
+        &self,
+        request: seaglass_registry_model::SinkRequest,
+    ) -> Result<seaglass_registry_model::SinkResponse, seaglass_registry_model::ProviderDispatchError>
+    {
+        let mut response = self.inner.sink(request)?;
+        match self.corruption {
+            ReceiptCorruption::SinkParameters => response.receipt.params_hash = "0".repeat(64),
+            ReceiptCorruption::SinkPublishedHash => {
+                response.receipt.output_data_hash = Some("0".repeat(64));
+            }
+            ReceiptCorruption::MissingPublishedHash => response.receipt.output_data_hash = None,
+            ReceiptCorruption::WrongSubmittedHash => {
+                response.receipt.input_data_hash = Some("incorrect".into());
+            }
+            ReceiptCorruption::SourceParameters => unreachable!("source fault on sink path"),
+        }
+        Ok(response)
+    }
+    fn transform(
+        &self,
+        request: seaglass_registry_model::TransformRequest,
+    ) -> Result<
+        seaglass_registry_model::TransformResponse,
+        seaglass_registry_model::ProviderDispatchError,
+    > {
+        self.inner.transform(request)
+    }
+}
+
+impl seaglass_registry_model::ProviderEndpointHost for CorruptReceiptHost {
+    fn endpoint_policy(&self) -> seaglass_registry_model::ProviderEndpointPolicy {
+        self.inner.endpoint_policy()
+    }
+    fn endpoint_policy_for_provider(
+        &self,
+        provider: &str,
+    ) -> seaglass_registry_model::ProviderEndpointPolicy {
+        self.inner.endpoint_policy_for_provider(provider)
+    }
+    fn validate_transform_invocation(
+        &self,
+        endpoint: &seaglass_kernel::pipeline::ProviderEndpointSpec,
+        params: &std::collections::BTreeMap<String, seaglass_registry_model::AbiValue>,
+    ) -> Result<(), seaglass_registry_model::ProviderHostError> {
+        self.inner.validate_transform_invocation(endpoint, params)
+    }
+    fn preferred_data_plane_format(
+        &self,
+        provider: &str,
+    ) -> seaglass_registry_model::DataPlaneFormat {
+        self.inner.preferred_data_plane_format(provider)
+    }
+    fn stream_host(&self) -> Option<&dyn seaglass_registry_model::ProviderEndpointStreamHost> {
+        None
+    }
+
+    fn validate_source_invocation(
+        &self,
+        endpoint: &seaglass_kernel::pipeline::ProviderEndpointSpec,
+        params: &std::collections::BTreeMap<String, seaglass_registry_model::AbiValue>,
+    ) -> Result<(), seaglass_registry_model::ProviderHostError> {
+        self.inner.validate_source_invocation(endpoint, params)
+    }
+    fn sink_facts(
+        &self,
+        endpoint: &seaglass_kernel::pipeline::ProviderEndpointSpec,
+        max_rows: u64,
+        max_bytes: u64,
+    ) -> Result<
+        seaglass_registry_model::SharedSinkPolicyFacts,
+        seaglass_registry_model::ProviderHostError,
+    > {
+        self.inner.sink_facts(endpoint, max_rows, max_bytes)
+    }
+}
+
+#[test]
+fn provider_sink_rejects_receipts_unbound_to_parameters_or_published_bytes() {
+    use seaglass_pipeline::provider_execution::{plan_sink, write_sink_with_plan};
+    use seaglass_registry_model::ProviderHostCapability;
+    let output = polars::df!("id" => [1_i64]).unwrap();
+    for corruption in [
+        ReceiptCorruption::MissingPublishedHash,
+        ReceiptCorruption::WrongSubmittedHash,
+        ReceiptCorruption::SinkParameters,
+        ReceiptCorruption::SinkPublishedHash,
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let host = ProviderHostCapability(std::sync::Arc::new(CorruptReceiptHost {
+            inner: super::provider::CliLocalProviderHost::new(root.path().to_path_buf()).unwrap(),
+            corruption,
+        }));
+        let endpoint = local_endpoint("out.parquet", true);
+        let plan = plan_sink(&endpoint, &host, 10, 1_000_000).unwrap();
+        let error = write_sink_with_plan(&endpoint, &host, &output, &plan)
+            .expect_err("untrustworthy sink receipt must not count as success");
+        assert!(
+            matches!(
+                error,
+                seaglass_pipeline::executor::ExecutorError::BoundaryViolation(_)
+            ),
+            "{corruption:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn provider_source_rejects_receipt_for_other_endpoint_parameters() {
+    let root = tempfile::tempdir().unwrap();
+    let mut frame = polars::df!("id" => [7_i64]).unwrap();
+    let file = std::fs::File::create(root.path().join("source.parquet")).unwrap();
+    polars::prelude::ParquetWriter::new(file)
+        .with_compression(polars::prelude::ParquetCompression::Snappy)
+        .finish(&mut frame)
+        .unwrap();
+    let host =
+        seaglass_registry_model::ProviderHostCapability(std::sync::Arc::new(CorruptReceiptHost {
+            inner: super::provider::CliLocalProviderHost::new(root.path().to_path_buf()).unwrap(),
+            corruption: ReceiptCorruption::SourceParameters,
+        }));
+    let error = seaglass_pipeline::provider_execution::read_source(
+        &local_endpoint("source.parquet", false),
+        &host,
+    )
+    .expect_err("source receipt for different parameters must not bind the audit artifact");
+    assert!(matches!(
+        error,
+        seaglass_pipeline::executor::ExecutorError::BoundaryViolation(_)
+    ));
 }

@@ -119,7 +119,7 @@ pub fn get_list(doc: &automerge::AutoCommit, obj: &automerge::ObjId, key: &str) 
 
 /// Get the length of a list object.
 ///
-/// Tiger Style: `usize` stays at this collection boundary because Automerge
+/// `usize` stays at this collection boundary because Automerge
 /// exposes list lengths in host indexing units.
 pub(crate) fn list_length(doc: &automerge::AutoCommit, list: &automerge::ObjId) -> usize {
     doc.length(list)

@@ -3,9 +3,12 @@
 pub const DEFAULT_LIMIT_BYTES: u64 = 1_048_576;
 pub const MAX_LIMIT_BYTES: u64 = 16_777_216;
 
+#[cfg(test)]
 const TRANSFORMATION_NAME: &str = "Mapping";
+#[cfg(test)]
 const SOURCE_PARAMETER: &str = "mapping_source";
 const PATH_PARAMETER: &str = "mapping_path";
+#[cfg(test)]
 const FILE_KIND: &str = "file";
 
 /// Validated byte limit for one source observation.
@@ -126,31 +129,30 @@ pub fn request(
 ) -> Result<Option<Request>, Error> {
     debug_assert!(limit.max_bytes() > 0);
     debug_assert!(limit.max_bytes() <= MAX_LIMIT_BYTES);
-    if type_name != TRANSFORMATION_NAME {
-        return Ok(None);
-    }
-
-    let source_kind = params
-        .get(SOURCE_PARAMETER)
-        .map_or(FILE_KIND, String::as_str);
-    if source_kind != FILE_KIND {
-        return Ok(None);
-    }
-
-    let Some(reference) = params.get(PATH_PARAMETER) else {
-        return Ok(None);
-    };
-    if looks_like_content(reference) {
-        return Ok(None);
-    }
-    if reference.trim().is_empty() {
-        return Err(Error::EmptyReference);
-    }
-
-    Ok(Some(Request {
-        reference: reference.clone(),
+    Ok(file_reference(type_name, params)?.map(|reference| Request {
+        reference: reference.to_string(),
         limit,
     }))
+}
+
+/// Whether a transformation resolves external mapping content at execution.
+/// Errors are retained so callers can reject reuse before execution reports them.
+pub fn needs_observation(
+    type_name: &str,
+    params: &std::collections::HashMap<String, String>,
+) -> Result<bool, Error> {
+    file_reference(type_name, params).map(|reference| reference.is_some())
+}
+
+fn file_reference<'a>(
+    type_name: &str,
+    params: &'a std::collections::HashMap<String, String>,
+) -> Result<Option<&'a str>, Error> {
+    seaglass_command_model::execution::mapping_file_reference(type_name, params).map_err(
+        |seaglass_command_model::execution::MappingSourceError::EmptyReference| {
+            Error::EmptyReference
+        },
+    )
 }
 
 /// Deterministically prepare parameters from supplied source facts.
@@ -215,10 +217,6 @@ pub fn validate_observation(observation: &Observation, limit: Limit) -> Result<(
         });
     }
     Ok(())
-}
-
-fn looks_like_content(value: &str) -> bool {
-    value.trim_start().starts_with('{') || value.contains('\n') || value.contains('=')
 }
 
 #[cfg(not(target_arch = "wasm32"))]

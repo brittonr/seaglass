@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 chrono = { workspace = true }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
 seaglass-types = { path = "../seaglass-types" }
 seaglass-ui-model = { path = "../seaglass-ui-model" }
 seaglass-validation-core = { path = "../seaglass-validation-core" }

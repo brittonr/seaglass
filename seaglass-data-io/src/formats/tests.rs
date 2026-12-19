@@ -140,6 +140,20 @@ fn pure_format_detection_request_normalizes_extension() {
 }
 
 #[test]
+fn json_document_and_record_extensions_detect_as_one_format() {
+    for (filename, extension) in [
+        ("rows.JSON", "json"),
+        ("rows.JsOnL", "jsonl"),
+        ("rows.NDJSON", "ndjson"),
+    ] {
+        let detection = detect_format_from_request(FormatDetectionRequest { filename })
+            .expect("JSON document and record extensions should be recognized");
+        assert_eq!(detection.format, FileFormat::Json);
+        assert_eq!(detection.normalized_extension, extension);
+    }
+}
+
+#[test]
 fn pure_format_detection_request_rejects_unsupported_extension() {
     let error = detect_format_from_request(FormatDetectionRequest {
         filename: "notes.txt",
@@ -332,17 +346,21 @@ fn excel_bytes_processor_loads_native_xlsx_rows() {
 }
 
 #[test]
-fn excel_bytes_processor_rejects_unsupported_variants() {
-    let error = block_on_ready(FileFormatProcessor::process_bytes(
-        b"legacy workbook placeholder",
-        "rows.xls",
-        None,
-    ))
-    .expect_err("legacy Excel content should remain unsupported");
+fn excel_bytes_processor_reads_real_biff8_and_rejects_spoofed_extension() {
+    let fixture = include_bytes!("../../../examples/file_example_XLS_50.xls");
+    let frame = block_on_ready(FileFormatProcessor::process_bytes(fixture, "rows.xls", None))
+        .expect("BIFF8 compound workbook should import");
+    assert_eq!(frame.height(), 50);
+    assert!(frame.width() > 1);
 
-    assert!(
-        matches!(error, FileFormatError::UnsupportedFormat(message) if message.contains("only native .xlsx Excel content is supported"))
-    );
+    let wrong_extension = block_on_ready(FileFormatProcessor::process_bytes(
+        fixture, "rows.xlsx", None,
+    ));
+    assert!(wrong_extension.is_err(), "BIFF data must not masquerade as XLSX");
+    let invalid = block_on_ready(FileFormatProcessor::process_bytes(
+        b"legacy workbook placeholder", "rows.xls", None,
+    ));
+    assert!(invalid.is_err(), "invalid BIFF content must fail closed");
 }
 
 #[test]
@@ -358,6 +376,45 @@ fn yaml_toml_content_processor_reports_tabular_boundary() {
             matches!(error, FileFormatError::ProcessingError(ref message) if message.contains("not part of the CSV/Parquet/Excel/JSON/generated XML tabular source/sink matrix")),
             "unexpected boundary error for {filename}: {error:?}"
         );
+    }
+}
+
+#[test]
+fn delimiter_names_and_symbols_parse_case_insensitively() {
+    let cases = [
+        ("comma", CsvDelimiter::Comma),
+        ("COMMA", CsvDelimiter::Comma),
+        (",", CsvDelimiter::Comma),
+        ("Semicolon", CsvDelimiter::Semicolon),
+        (";", CsvDelimiter::Semicolon),
+        ("TAB", CsvDelimiter::Tab),
+        ("\\t", CsvDelimiter::Tab),
+        ("\t", CsvDelimiter::Tab),
+        ("Pipe", CsvDelimiter::Pipe),
+        ("|", CsvDelimiter::Pipe),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(CsvDelimiter::from_string(text), Ok(expected.clone()), "{text:?}");
+        assert_eq!(CsvDelimiter::from_string_common(text), Ok(expected), "{text:?}");
+    }
+}
+
+#[test]
+fn custom_delimiters_keep_the_character_as_written() {
+    // A literal character is data, not a name: `X` must not become `x`.
+    for (text, byte) in [("X", b'X'), ("x", b'x'), ("@", b'@'), ("1", b'1'), (" ", b' ')] {
+        let delimiter = CsvDelimiter::from_string(text)
+            .unwrap_or_else(|error| panic!("{text:?} should parse: {error}"));
+        assert_eq!(delimiter.as_byte(), byte, "{text:?}");
+    }
+}
+
+#[test]
+fn delimiters_that_cannot_separate_csv_fields_are_rejected() {
+    // Quotes and line breaks break CSV framing; the delimiter must be one byte.
+    for text in ["\"", "'", "\n", "\r", "", "||", "semi", "§"] {
+        assert!(CsvDelimiter::from_string(text).is_err(), "{text:?} must be rejected");
+        assert!(CsvDelimiter::from_string_common(text).is_err(), "{text:?} must be rejected");
     }
 }
 

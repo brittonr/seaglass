@@ -11,6 +11,8 @@ use seaglass_pipeline::executor::data_loading::{
     load_data_from_file_with_policy, DataFormat, DataLoadConfig, FileLoadPolicy,
 };
 use seaglass_pipeline::executor::ExecutorError;
+use seaglass_types::parsed::ParsedFileFormat;
+use seaglass_types::pipeline::config::IoConfig;
 use std::fs;
 use std::future::Future;
 #[cfg(unix)]
@@ -70,7 +72,12 @@ fn csv_config() -> DataLoadConfig {
     DataLoadConfig {
         format: DataFormat::Csv,
         has_header: true,
+        csv_delimiter: b',',
         excel_sheet_name: None,
+        json_row_pointer: None,
+        json_column_paths: None,
+        xml_row_path: None,
+        xml_column_paths: None,
     }
 }
 
@@ -78,7 +85,12 @@ fn json_config() -> DataLoadConfig {
     DataLoadConfig {
         format: DataFormat::Json,
         has_header: true,
+        csv_delimiter: b',',
         excel_sheet_name: None,
+        json_row_pointer: None,
+        json_column_paths: None,
+        xml_row_path: None,
+        xml_column_paths: None,
     }
 }
 
@@ -86,7 +98,12 @@ fn async_json_config() -> AsyncDataLoadConfig {
     AsyncDataLoadConfig {
         format: AsyncDataFormat::Json,
         has_header: true,
+        csv_delimiter: b',',
         excel_sheet_name: None,
+        json_row_pointer: None,
+        json_column_paths: None,
+        xml_row_path: None,
+        xml_column_paths: None,
     }
 }
 
@@ -140,6 +157,76 @@ async fn load_async_error_or_return(
     let result = load_data_from_file_async_with_policy(&path_string(path), config, policy).await;
     assert!(result.is_err(), "{context}");
     result.err()
+}
+
+#[test]
+fn configured_delimiter_reaches_direct_sync_and_async_csv_loaders() {
+    let dir = TempDir::new().expect("CSV test directory");
+    let input = dir.path().join("semicolon.csv");
+    fs::write(&input, "name;age\nAlice;30\nBob;25\n").expect("CSV fixture");
+    let io = IoConfig {
+        input: seaglass_kernel::pipeline::InputEndpoint::Files(vec![path_string(&input)]),
+        output: seaglass_kernel::pipeline::OutputEndpoint::None,
+        output_format: ParsedFileFormat::Csv,
+        input_format: ParsedFileFormat::Csv,
+        delimiter: ";".to_string(),
+        excel_sheet_name: None,
+        has_header: true,
+        parquet_options: None,
+        ..Default::default()
+    };
+    let policy = policy_for_root(dir.path(), APPROVED_ROOT_LIMIT_BYTES);
+    let sync_config = DataLoadConfig::from_io_config(&io).expect("sync loader configuration");
+    let sync = load_data_from_file_with_policy(&path_string(&input), &sync_config, &policy)
+        .expect("sync direct CSV load");
+    assert_eq!(sync.get_column_names(), ["name", "age"]);
+    assert_eq!(sync.height(), 2);
+
+    let async_config =
+        AsyncDataLoadConfig::from_io_config(&io).expect("async loader configuration");
+    run_async_test(async {
+        let loaded = load_data_from_file_async_with_policy(&path_string(&input), &async_config, &policy)
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(loaded.get_column_names(), ["name", "age"]);
+        assert_eq!(loaded.height(), 2);
+        Ok(())
+    })
+    .expect("async direct CSV load");
+}
+
+#[test]
+fn unused_csv_delimiter_does_not_reject_json_input() {
+    let dir = TempDir::new().expect("JSON test directory");
+    let input = dir.path().join("input.json");
+    fs::write(&input, JSON_TWO_RECORD_CONTENT).expect("JSON fixture");
+    let io = IoConfig {
+        input: seaglass_kernel::pipeline::InputEndpoint::Files(vec![path_string(&input)]),
+        output: seaglass_kernel::pipeline::OutputEndpoint::None,
+        output_format: ParsedFileFormat::Json,
+        input_format: ParsedFileFormat::Json,
+        delimiter: "🚀".to_string(),
+        excel_sheet_name: None,
+        has_header: true,
+        parquet_options: None,
+        ..Default::default()
+    };
+    let policy = policy_for_root(dir.path(), APPROVED_ROOT_LIMIT_BYTES);
+    let sync_config = DataLoadConfig::from_io_config(&io).expect("JSON has no CSV delimiter");
+    let sync = load_data_from_file_with_policy(&path_string(&input), &sync_config, &policy)
+        .expect("sync JSON load");
+    assert_eq!(sync.height(), 2);
+
+    let async_config =
+        AsyncDataLoadConfig::from_io_config(&io).expect("JSON has no CSV delimiter");
+    run_async_test(async {
+        let loaded = load_data_from_file_async_with_policy(&path_string(&input), &async_config, &policy)
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(loaded.height(), 2);
+        Ok(())
+    })
+    .expect("async JSON load");
 }
 
 #[test]

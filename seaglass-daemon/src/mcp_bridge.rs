@@ -10,9 +10,9 @@
 use seaglass_agent_session::catalog_wire_owner::{
     decode_artifact_query_arguments, read_resource_result, render_prompt_result,
     session_control_tools, session_prompts, session_resources, McpAgentError, McpPromptRequest,
-    McpResourceRead, McpTextContent, McpToolCall, McpToolResult, TOOL_UI_APPLY_COMMAND,
-    TOOL_UI_COMMIT_PATCH, TOOL_UI_DISCARD_PATCH, TOOL_UI_GET_ARTIFACTS, TOOL_UI_OBSERVE,
-    TOOL_UI_PREVIEW_PATCH, TOOL_UI_RUN_PIPELINE, TOOL_UI_RUN_VALIDATION,
+    McpResourceRead, McpTextContent, McpToolCall, McpToolResult, McpToolSpec,
+    TOOL_UI_APPLY_COMMAND, TOOL_UI_COMMIT_PATCH, TOOL_UI_DISCARD_PATCH, TOOL_UI_GET_ARTIFACTS,
+    TOOL_UI_OBSERVE, TOOL_UI_PREVIEW_PATCH, TOOL_UI_RUN_PIPELINE, TOOL_UI_RUN_VALIDATION,
 };
 use seaglass_agent_session::model_owner::{
     AgentError, AgentErrorKind, AgentObservation, AgentPatchId, AgentResult, AgentRunRequest,
@@ -25,6 +25,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use crate::agent_rpc_client::AgentRpcTransport;
+use crate::ports::{
+    AttachSessionRequest, DaemonSessionRpcCall, DaemonSessionRpcOutcome, DaemonSessionRpcReply,
+    DaemonSessionRpcRequest, DaemonSessionRpcSuccess, LivePreviewRequest,
+    TOOL_EVALUATE_LIVE_PREVIEW, TOOL_PROCESS_PORTS_ATTACH, TOOL_PROCESS_PORTS_DETACH,
+    TOOL_PROCESS_PORTS_DISCOVER, TOOL_PROCESS_PORTS_LIST, TOOL_PROCESS_PORTS_RELOAD,
+};
 
 /// MCP JSON-RPC protocol version advertised by this native stdio bridge.
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
@@ -49,6 +55,10 @@ pub enum McpJsonRpcAction {
     AgentRpcToolCall {
         id: Option<Value>,
         request: AgentRpcRequest,
+    },
+    ProcessPortRpcToolCall {
+        id: Option<Value>,
+        request: DaemonSessionRpcRequest,
     },
     AgentRpcResourceRead {
         id: Option<Value>,
@@ -112,7 +122,7 @@ pub fn plan_mcp_jsonrpc_message(
         "tools/list" => Ok(success_plan(
             request_counter,
             id,
-            json!({ "tools": session_control_tools() }),
+            json!({ "tools": daemon_mcp_tools() }),
         )),
         "resources/list" => Ok(success_plan(
             request_counter,
@@ -168,6 +178,11 @@ where
             let result = to_json(tool_result_from_reply(reply)?)?;
             Ok(Some(success_response(id, result)))
         }
+        McpJsonRpcAction::ProcessPortRpcToolCall { id, request } => {
+            let reply = transport.send_process_port_rpc_request(request).await?;
+            let result = to_json(tool_result_from_process_port_reply(reply)?)?;
+            Ok(Some(success_response(id, result)))
+        }
         McpJsonRpcAction::AgentRpcResourceRead { id, read, request } => {
             let reply = transport.send_agent_rpc_request(request).await?;
             let observation = observation_from_reply(reply)?;
@@ -199,6 +214,27 @@ fn plan_tool_call(
             ));
         }
     };
+    if let Some(port_call_result) = try_tool_to_process_port_rpc_call(&call) {
+        let port_call = match port_call_result {
+            Ok(port_call) => port_call,
+            Err(error) => {
+                return Ok(agent_error_plan(
+                    request_counter,
+                    id,
+                    JSONRPC_INVALID_PARAMS_CODE,
+                    error,
+                ));
+            }
+        };
+        let (next_request_counter, request_id) = next_agent_request_parts(request_counter, &id)?;
+        return Ok(McpJsonRpcPlan {
+            next_request_counter,
+            action: McpJsonRpcAction::ProcessPortRpcToolCall {
+                id,
+                request: DaemonSessionRpcRequest::new(request_id, port_call),
+            },
+        });
+    }
     let rpc_call = match tool_to_rpc_call(call) {
         Ok(rpc_call) => rpc_call,
         Err(error) => {
@@ -345,6 +381,141 @@ pub fn tool_result_from_reply(reply: AgentRpcReply) -> AgentResult<McpToolResult
             is_error: true,
         }),
     }
+}
+
+/// Convert a daemon process-port RPC reply into MCP's `tools/call` result shape.
+pub fn tool_result_from_process_port_reply(
+    reply: DaemonSessionRpcReply,
+) -> AgentResult<McpToolResult> {
+    match reply.outcome {
+        DaemonSessionRpcOutcome::Ok { result } => Ok(McpToolResult {
+            content: vec![text_json(process_port_success_to_value(*result)?)?],
+            is_error: false,
+        }),
+        DaemonSessionRpcOutcome::Error { error } => Ok(McpToolResult {
+            content: vec![text_json(to_json(McpAgentError::from(error))?)?],
+            is_error: true,
+        }),
+    }
+}
+
+fn process_port_success_to_value(success: DaemonSessionRpcSuccess) -> AgentResult<Value> {
+    match success {
+        DaemonSessionRpcSuccess::ProviderCatalog(catalog) => to_json(catalog),
+        DaemonSessionRpcSuccess::Detached(detached) => to_json(detached),
+        DaemonSessionRpcSuccess::DiscoveredPorts(discovered) => to_json(discovered),
+        DaemonSessionRpcSuccess::ReloadedPorts(reloaded) => to_json(reloaded),
+        DaemonSessionRpcSuccess::LivePreview(preview) => to_json(preview),
+    }
+}
+
+fn try_tool_to_process_port_rpc_call(
+    call: &McpToolCall,
+) -> Option<AgentResult<DaemonSessionRpcCall>> {
+    match call.name.as_str() {
+        TOOL_PROCESS_PORTS_ATTACH => Some(
+            serde_json::from_value::<AttachSessionRequest>(call.arguments.clone())
+                .map(DaemonSessionRpcCall::ProcessPortsAttach)
+                .map_err(|error| AgentError {
+                    kind: AgentErrorKind::Serialization,
+                    message: format!(
+                        "invalid MCP arguments for '{TOOL_PROCESS_PORTS_ATTACH}': {error}"
+                    ),
+                    path: Some("arguments".to_string()),
+                    entity: None,
+                    retryable: false,
+                }),
+        ),
+        TOOL_PROCESS_PORTS_DETACH => Some(Ok(DaemonSessionRpcCall::ProcessPortsDetach)),
+        TOOL_PROCESS_PORTS_LIST => Some(Ok(DaemonSessionRpcCall::ProcessPortsList)),
+        TOOL_PROCESS_PORTS_DISCOVER => Some(Ok(DaemonSessionRpcCall::ProcessPortsDiscover)),
+        TOOL_PROCESS_PORTS_RELOAD => Some(Ok(DaemonSessionRpcCall::ProcessPortsReload)),
+        TOOL_EVALUATE_LIVE_PREVIEW => Some(parse_live_preview_arguments(&call.arguments)),
+        _ => None,
+    }
+}
+
+fn parse_live_preview_arguments(arguments: &Value) -> AgentResult<DaemonSessionRpcCall> {
+    if arguments.is_null() {
+        return Ok(DaemonSessionRpcCall::EvaluateLivePreview(
+            LivePreviewRequest::default(),
+        ));
+    }
+    serde_json::from_value::<LivePreviewRequest>(arguments.clone())
+        .map(DaemonSessionRpcCall::EvaluateLivePreview)
+        .map_err(|error| AgentError {
+            kind: AgentErrorKind::Serialization,
+            message: format!("invalid MCP arguments for '{TOOL_EVALUATE_LIVE_PREVIEW}': {error}"),
+            path: Some("arguments".to_string()),
+            entity: None,
+            retryable: false,
+        })
+}
+
+fn daemon_mcp_tools() -> Vec<McpToolSpec> {
+    let mut tools = session_control_tools();
+    tools.push(McpToolSpec {
+        name: TOOL_PROCESS_PORTS_ATTACH.to_string(),
+        description: "Attach host-authorized process-port config JSON paths (persistent_ndjson)"
+            .to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "config_paths": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                }
+            },
+            "required": ["config_paths"]
+        }),
+    });
+    tools.push(McpToolSpec {
+        name: TOOL_PROCESS_PORTS_DETACH.to_string(),
+        description: "Detach currently attached host-authorized process-port workers".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {}
+        }),
+    });
+    tools.push(McpToolSpec {
+        name: TOOL_PROCESS_PORTS_LIST.to_string(),
+        description: "List attached provider manifests, endpoints, capabilities, and concrete TableSchema columns".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {}
+        }),
+    });
+    tools.push(McpToolSpec {
+        name: TOOL_PROCESS_PORTS_DISCOVER.to_string(),
+        description: "Discover host-authorized *.process-port.{json,ncl} descriptors and live BLAKE3 binary attestation statuses".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {}
+        }),
+    });
+    tools.push(McpToolSpec {
+        name: TOOL_PROCESS_PORTS_RELOAD.to_string(),
+        description: "Atomically reload currently attached host-authorized process ports while re-verifying executable_blake3 pins".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {}
+        }),
+    });
+    tools.push(McpToolSpec {
+        name: TOOL_EVALUATE_LIVE_PREVIEW.to_string(),
+        description: "Evaluate a live pipeline preview returning bounded rows and cell-pinned redacted diagnostics".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "pipeline_source": { "type": "string" },
+                "input_csv": { "type": "string" },
+                "input_rows": { "type": "array", "items": { "type": "object" } },
+                "dry_run": { "type": "boolean" },
+                "max_rows": { "type": "integer", "minimum": 1 }
+            }
+        }),
+    });
+    tools
 }
 
 fn initialize_result() -> Value {
@@ -575,7 +746,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    use crate::agent_rpc_client::TransportFuture;
+    use crate::agent_rpc_client::{ProcessPortTransportFuture, TransportFuture};
     use seaglass_agent_session::catalog_wire_owner::{PROMPT_SAFE_PATCH_REVIEW, RESOURCE_PIPELINE};
     use seaglass_agent_session::model_owner::{
         AgentActionKind, AgentArtifactObservation, AgentAvailableAction, AgentObservation,
@@ -613,6 +784,8 @@ mod tests {
     struct FakeAgentRpcTransport {
         replies: Mutex<Vec<AgentResult<AgentRpcReply>>>,
         requests: Mutex<Vec<AgentRpcRequest>>,
+        port_replies: Mutex<Vec<AgentResult<DaemonSessionRpcReply>>>,
+        port_requests: Mutex<Vec<DaemonSessionRpcRequest>>,
     }
 
     impl FakeAgentRpcTransport {
@@ -620,6 +793,17 @@ mod tests {
             Self {
                 replies: Mutex::new(replies),
                 requests: Mutex::new(Vec::new()),
+                port_replies: Mutex::new(Vec::new()),
+                port_requests: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn with_port_replies(port_replies: Vec<AgentResult<DaemonSessionRpcReply>>) -> Self {
+            Self {
+                replies: Mutex::new(Vec::new()),
+                requests: Mutex::new(Vec::new()),
+                port_replies: Mutex::new(port_replies),
+                port_requests: Mutex::new(Vec::new()),
             }
         }
 
@@ -627,6 +811,13 @@ mod tests {
             self.requests
                 .lock()
                 .expect("fake transport requests lock")
+                .clone()
+        }
+
+        fn port_requests(&self) -> Vec<DaemonSessionRpcRequest> {
+            self.port_requests
+                .lock()
+                .expect("fake transport port requests lock")
                 .clone()
         }
     }
@@ -643,6 +834,23 @@ mod tests {
                     .expect("fake transport replies lock")
                     .pop()
                     .expect("fake transport reply")
+            })
+        }
+
+        fn send_process_port_rpc_request(
+            &self,
+            request: DaemonSessionRpcRequest,
+        ) -> ProcessPortTransportFuture<'_> {
+            Box::pin(async move {
+                self.port_requests
+                    .lock()
+                    .expect("fake transport port requests lock")
+                    .push(request);
+                self.port_replies
+                    .lock()
+                    .expect("fake transport port replies lock")
+                    .pop()
+                    .expect("fake transport port reply")
             })
         }
     }
@@ -1278,5 +1486,49 @@ mod tests {
             .get("resources")
             .is_some());
         assert!(response["result"]["capabilities"].get("prompts").is_some());
+    }
+
+    #[tokio::test]
+    async fn mcp_bridge_routes_process_port_tool_call_through_transport() {
+        let reply = DaemonSessionRpcReply {
+            request_id: "mcp-port-1".to_string(),
+            protocol_version: AGENT_RPC_PROTOCOL_VERSION,
+            outcome: DaemonSessionRpcOutcome::Ok {
+                result: Box::new(DaemonSessionRpcSuccess::ProviderCatalog(
+                    crate::ports::ProviderCatalogResponse {
+                        attached: false,
+                        provider_count: 0,
+                        providers: Vec::new(),
+                    },
+                )),
+            },
+        };
+        let transport = FakeAgentRpcTransport::with_port_replies(vec![Ok(reply)]);
+        let mut counter = INITIAL_REQUEST_COUNTER;
+        let response = handle_mcp_jsonrpc_message(
+            &transport,
+            &mut counter,
+            json!({
+                "jsonrpc": "2.0",
+                "id": "port-1",
+                "method": "tools/call",
+                "params": {
+                    "name": TOOL_PROCESS_PORTS_LIST,
+                    "arguments": {}
+                }
+            }),
+        )
+        .await
+        .expect("handle process port tool call")
+        .expect("response present");
+
+        assert_eq!(counter, NEXT_REQUEST_COUNTER);
+        assert_eq!(transport.port_requests().len(), EXPECTED_RPC_REQUESTS);
+        assert_eq!(response["result"]["isError"], json!(false));
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .expect("content text");
+        let payload: Value = serde_json::from_str(text).expect("catalog JSON");
+        assert_eq!(payload["attached"], json!(false));
     }
 }

@@ -686,6 +686,64 @@ fn notify_import_error(callback: &SharedErrorCallback, error: BrowserFileImportE
     callback(error);
 }
 
+/// Explicit row/column mappings for browser-granted tabular files. Unmapped
+/// generated XML and flat JSON keep their existing strict format readers.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BrowserTabularMapping<'a> {
+    pub json_row_pointer: Option<&'a str>,
+    pub json_column_paths: Option<&'a std::collections::BTreeMap<String, String>>,
+    pub xml_row_path: Option<&'a str>,
+    pub xml_column_paths: Option<&'a std::collections::BTreeMap<String, String>>,
+}
+
+/// Parse only a bounded user-granted byte payload, never a browser host path.
+/// Unsupported formats and incomplete selectors are rejected before parsing.
+pub fn parse_granted_tabular_bytes(
+    file_name: &str,
+    bytes: &[u8],
+    mapping: BrowserTabularMapping<'_>,
+) -> Result<seaglass_data_io::TabularDataFrame, String> {
+    use seaglass_data_io::file_formats::FileFormat;
+    if bytes.len() as u64 > DEFAULT_BROWSER_PIPELINE_IMPORT_MAX_BYTES {
+        return Err(browser_import_size_error(
+            file_name, bytes.len() as f64, DEFAULT_BROWSER_PIPELINE_IMPORT_MAX_BYTES,
+        ));
+    }
+    ensure_tabular_path_supported(file_name).map_err(|error| error.to_string())?;
+    let format = FileFormat::from_filename(file_name).map_err(|error| error.to_string())?;
+    let has_json_mapping = mapping.json_row_pointer.is_some() || mapping.json_column_paths.is_some();
+    let has_xml_mapping = mapping.xml_row_path.is_some() || mapping.xml_column_paths.is_some();
+    if has_json_mapping && (format != FileFormat::Json
+        || mapping.json_row_pointer.is_none() || mapping.json_column_paths.is_none())
+        || has_xml_mapping && (format != FileFormat::Xml
+            || mapping.xml_row_path.is_none() || mapping.xml_column_paths.is_none())
+    {
+        return Err("JSON/XML row and column selectors must be paired with their matching file format".to_string());
+    }
+    match format {
+        FileFormat::Json if has_json_mapping => {
+            seaglass_data_io::records::read_mapped_json_to_dataframe(
+                bytes,
+                mapping.json_row_pointer.unwrap_or_default(),
+                mapping.json_column_paths.ok_or("Missing JSON column paths")?,
+            ).map_err(|error| error.to_string())
+        }
+        FileFormat::Xml if has_xml_mapping => {
+            let xml = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+            seaglass_data_io::markup::read_mapped_xml_to_dataframe(
+                xml,
+                mapping.xml_row_path.unwrap_or_default(),
+                mapping.xml_column_paths.ok_or("Missing XML column paths")?,
+            ).map_err(|error| error.to_string())
+        }
+        FileFormat::Csv | FileFormat::Json | FileFormat::Xml | FileFormat::Excel =>
+            format.handler().process_bytes(bytes, file_name, None)
+                .map_err(|error| error.to_string()),
+        FileFormat::Parquet | FileFormat::Yaml | FileFormat::Toml =>
+            Err(format!("Browser byte import for {format:?} is not available")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -956,4 +1014,36 @@ mod tests {
         assert!(message.contains("2048 bytes"));
         assert!(message.contains("max 1024 bytes"));
     }
+    #[test]
+    fn browser_granted_json_bytes_select_nested_rows_without_paths() {
+        let columns = std::collections::BTreeMap::from([
+            ("person".to_string(), "/person/name".to_string()),
+            ("score".to_string(), "/score".to_string()),
+        ]);
+        let frame = parse_granted_tabular_bytes(
+            "selected.json",
+            br#"{"data":[{"person":{"name":"Ada"},"score":8}]}"#,
+            BrowserTabularMapping {
+                json_row_pointer: Some("/data"),
+                json_column_paths: Some(&columns),
+                ..BrowserTabularMapping::default()
+            },
+        ).expect("granted JSON bytes should select a mapped row");
+        assert_eq!(frame.column("person").unwrap().str().unwrap().get(0), Some("Ada"));
+        assert_eq!(frame.column("score").unwrap().str().unwrap().get(0), Some("8"));
+    }
+
+    #[test]
+    fn browser_granted_bytes_reject_unmapped_nested_and_oversized_payloads() {
+        let nested = br#"[{"person":{"name":"Ada"}}]"#;
+        assert!(parse_granted_tabular_bytes("selected.json", nested, BrowserTabularMapping::default()).is_err());
+        assert!(parse_granted_tabular_bytes(
+            "selected.xlsm", nested, BrowserTabularMapping::default(),
+        ).is_err());
+        let oversized = vec![b'x'; DEFAULT_BROWSER_PIPELINE_IMPORT_MAX_BYTES as usize + 1];
+        assert!(parse_granted_tabular_bytes(
+            "selected.json", &oversized, BrowserTabularMapping::default(),
+        ).is_err());
+    }
+
 }

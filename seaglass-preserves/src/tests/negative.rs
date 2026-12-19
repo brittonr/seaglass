@@ -34,6 +34,62 @@ fn wrong_schema_and_kind_fail_closed() {
 }
 
 #[test]
+fn json_projection_rejects_non_json_records_after_profile_check() {
+    let encoded = encode_preserves(&expected(), profile(), PreservesLimits::default())
+        .expect("record fixture should encode");
+    let wrong_version = crate::decode_json_preserves(
+        &encoded.packed_bytes,
+        PreservesSyntax::Packed,
+        PreservesProfile {
+            schema_version: OTHER_SCHEMA_VERSION,
+            kind: TEST_KIND,
+        },
+        PreservesLimits::default(),
+    );
+    let unsupported_payload = crate::decode_json_preserves(
+        &encoded.packed_bytes,
+        PreservesSyntax::Packed,
+        profile(),
+        PreservesLimits::default(),
+    );
+
+    assert!(matches!(
+        wrong_version,
+        Err(PreservesError::UnsupportedSchemaVersion { .. })
+    ));
+    assert!(matches!(
+        unsupported_payload,
+        Err(PreservesError::TypedDecode(_))
+    ));
+}
+
+#[test]
+fn json_projection_rejects_invalid_tagged_number() {
+    let input = br#"<seaglass-preserves-envelope-v1 "seaglass.test.v1" "test-record" {"n": <'$serde_json::private::Number' "NaN">}>"#;
+    let error = crate::decode_json_preserves(
+        input,
+        PreservesSyntax::Text,
+        profile(),
+        PreservesLimits::default(),
+    );
+
+    assert!(matches!(error, Err(PreservesError::TypedDecode(_))));
+}
+
+#[test]
+fn json_projection_rejects_out_of_range_tagged_integer() {
+    let input = br#"<seaglass-preserves-envelope-v1 "seaglass.test.v1" "test-record" {"n": <'$serde_json::private::Number' "18446744073709551616">}>"#;
+    let error = crate::decode_json_preserves(
+        input,
+        PreservesSyntax::Text,
+        profile(),
+        PreservesLimits::default(),
+    );
+
+    assert!(matches!(error, Err(PreservesError::TypedDecode(_))));
+}
+
+#[test]
 fn malformed_trailing_and_json_fallback_inputs_are_rejected() {
     let malformed = decode_preserves::<TestRecord>(
         b"<seaglass-preserves-envelope-v1",

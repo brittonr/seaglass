@@ -1,8 +1,10 @@
 use super::{ValidationRuleExport, ValidationRuleExportError};
 use seaglass_preserves::{
-    decode_preserves, encode_preserves, CanonicalPreservesArtifact, PreservesLimits,
+    decode_json_preserves, encode_json_preserves, CanonicalPreservesArtifact, PreservesLimits,
     PreservesProfile, PreservesSyntax,
 };
+#[cfg(test)]
+use seaglass_preserves::encode_preserves;
 use seaglass_validation_core::advanced::validate_advanced_rule;
 use std::collections::BTreeSet;
 
@@ -32,7 +34,7 @@ pub fn encode_validation_rule_export_preserves(
     validate_validation_rule_export(rules)?;
     let projection = serde_json::to_value(rules)
         .map_err(|error| ValidationRuleExportError::Serialization(error.to_string()))?;
-    encode_preserves(&projection, validation_rule_profile(), limits)
+    encode_json_preserves(&projection, validation_rule_profile(), limits)
         .map_err(|error| ValidationRuleExportError::Preserves(error.to_string()))
 }
 
@@ -43,7 +45,7 @@ pub fn decode_validation_rule_export_preserves(
     limits: PreservesLimits,
 ) -> Result<ValidationRuleExport, ValidationRuleExportError> {
     let projection: serde_json::Value =
-        decode_preserves(input, syntax, validation_rule_profile(), limits)
+        decode_json_preserves(input, syntax, validation_rule_profile(), limits)
             .map_err(|error| ValidationRuleExportError::Preserves(error.to_string()))?;
     let rules = serde_json::from_value(projection)
         .map_err(|error| ValidationRuleExportError::Deserialization(error.to_string()))?;

@@ -1,0 +1,232 @@
+//! Bounded O(batch) chunked mid-pipeline transform streaming (`InvokeTransformBatch`) for `host`.
+
+type EndpointSpec = seaglass_kernel::pipeline::config::ProviderEndpointSpec;
+type ExecError = crate::executor::ExecutorError;
+type ProviderReceipt = seaglass_registry_model::ExecutionReceipt;
+
+pub(crate) const DEFAULT_TRANSFORM_BATCH_ROWS: usize = 16_384;
+
+pub(crate) struct TransformBatchParams<'a> {
+    pub(crate) endpoint: &'a EndpointSpec,
+    pub(crate) resolved: crate::provider_boundary::ResolvedProviderTransformEndpoint,
+    pub(crate) policy: seaglass_registry_model::ProviderEndpointPolicy,
+    pub(crate) params_hash: &'a blake3::Hash,
+    pub(crate) wire_format: seaglass_registry_model::DataPlaneFormat,
+    pub(crate) max_bytes: usize,
+    pub(crate) batch_rows: usize,
+}
+
+struct TransformSliceSpec {
+    batch_index: u64,
+    batch_rows: usize,
+    wire_format: seaglass_registry_model::DataPlaneFormat,
+    max_bytes: usize,
+    limits: seaglass_registry_model::AbiLimits,
+}
+
+pub(crate) fn apply_transform_batches(
+    stream_host: &dyn seaglass_registry_model::ProviderEndpointStreamHost,
+    input: &polars::prelude::DataFrame,
+    params: TransformBatchParams<'_>,
+) -> Result<(polars::prelude::DataFrame, ProviderReceipt), super::first::ProviderTransformError> {
+    debug_assert!(params.batch_rows > 0);
+    debug_assert!(!params.endpoint.provider().is_empty());
+    let total_rows = input.height();
+    let limits = params.policy.limits;
+    let wire_format = params.wire_format;
+    let max_bytes = params.max_bytes;
+    let batch_rows = params.batch_rows.max(1);
+    let stream_req = seaglass_registry_model::TransformStreamRequest {
+        provider: params.resolved.invocation.provider,
+        endpoint: params.resolved.invocation.endpoint,
+        params: params.resolved.invocation.params,
+        limits,
+        allowed_capabilities: params.policy.allowed_capabilities,
+    };
+    let mut accumulated: Option<polars::prelude::DataFrame> = None;
+    let mut stream_failure: Option<ExecError> = None;
+    let mut decode_failure: Option<ExecError> = None;
+    let summary = stream_host
+        .transform_stream(
+            stream_req,
+            &mut |batch_index| {
+                encode_next_transform_slice(
+                    input,
+                    total_rows,
+                    TransformSliceSpec {
+                        batch_index,
+                        batch_rows,
+                        wire_format,
+                        max_bytes,
+                        limits,
+                    },
+                    &mut stream_failure,
+                )
+            },
+            &mut |batch| match decode_and_accumulate_batch(&mut accumulated, &batch, limits) {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    let message = error.to_string();
+                    decode_failure = Some(error);
+                    Err(seaglass_registry_model::ProviderDispatchError::provider(
+                        message,
+                    ))
+                }
+            },
+        )
+        .map_err(|error| {
+            decode_failure
+                .take()
+                .or_else(|| stream_failure.take())
+                .unwrap_or_else(|| ExecError::BoundaryViolation(error.to_string()))
+        })?;
+    verify_stream_receipt(&summary, params.endpoint, params.params_hash)?;
+    let frame = accumulated.ok_or_else(|| {
+        ExecError::BoundaryViolation("provider transform stream returned zero batches".into())
+    })?;
+    Ok((frame, summary.receipt))
+}
+
+fn verify_stream_receipt(
+    summary: &seaglass_registry_model::TransformStreamSummary,
+    endpoint: &EndpointSpec,
+    params_hash: &blake3::Hash,
+) -> Result<(), super::first::ProviderTransformError> {
+    debug_assert!(!summary.expected_input_data_hash.is_empty());
+    debug_assert!(!summary.expected_output_data_hash.is_empty());
+    super::first::ensure_receipt_identity(
+        &summary.receipt,
+        endpoint,
+        seaglass_registry_model::ExecutionMode::TransformExecute,
+        params_hash,
+    )?;
+    if summary.receipt.input_data_hash.as_deref() != Some(summary.expected_input_data_hash.as_str())
+    {
+        return Err(ExecError::BoundaryViolation(
+            "provider transform stream receipt does not bind submitted input batches".into(),
+        )
+        .into());
+    }
+    if summary.receipt.status != seaglass_registry_model::ExecutionReceiptStatus::Succeeded {
+        return Err(super::first::ProviderTransformError {
+            error: ExecError::BoundaryViolation(
+                "provider returned an unsuccessful endpoint receipt".into(),
+            ),
+            receipt: Some(Box::new(summary.receipt.clone())),
+        });
+    }
+    if summary.receipt.output_data_hash.as_deref()
+        != Some(summary.expected_output_data_hash.as_str())
+    {
+        return Err(ExecError::BoundaryViolation(
+            "provider transform stream receipt does not describe returned batches".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn decode_and_accumulate_batch(
+    accumulated: &mut Option<polars::prelude::DataFrame>,
+    batch: &seaglass_registry_model::TransformBatch,
+    limits: seaglass_registry_model::AbiLimits,
+) -> Result<(), ExecError> {
+    debug_assert!(limits.max_payload_bytes > 0);
+    debug_assert!(!batch.output.data_hash.is_empty());
+    let batch_frame = super::third::decode_provider_dataframe(
+        &batch.output,
+        &batch.output_schema,
+        limits,
+        "transform",
+    )?;
+    match accumulated {
+        None => {
+            *accumulated = Some(batch_frame);
+        }
+        Some(acc) => {
+            acc.vstack_mut(&batch_frame).map_err(|error| {
+                ExecError::BoundaryViolation(format!(
+                    "provider transform stream batch schema mismatch: {error}"
+                ))
+            })?;
+            let total_rows = super::second::usize_to_u64(acc.height())?;
+            let total_bytes = super::second::usize_to_u64(acc.estimated_size())?;
+            if total_rows > limits.max_rows || total_bytes > limits.max_payload_bytes {
+                return Err(ExecError::BoundaryViolation(
+                    "provider transform stream cumulative rows or bytes exceed host policy".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn encode_next_transform_slice(
+    input: &polars::prelude::DataFrame,
+    total_rows: usize,
+    spec: TransformSliceSpec,
+    encode_failure: &mut Option<ExecError>,
+) -> Result<
+    Option<(seaglass_registry_model::DataPlanePayload, bool)>,
+    seaglass_registry_model::ProviderDispatchError,
+> {
+    debug_assert!(spec.batch_rows > 0);
+    debug_assert!(spec.limits.max_payload_bytes > 0);
+    let Ok(idx_usize) = usize::try_from(spec.batch_index) else {
+        return Err(seaglass_registry_model::ProviderDispatchError::provider(
+            "transform batch_index exceeds platform addressable bound",
+        ));
+    };
+    let start = idx_usize.saturating_mul(spec.batch_rows);
+    if total_rows == 0 {
+        if spec.batch_index > 0 {
+            return Ok(None);
+        }
+        let payload = encode_slice_checked(input, &spec, encode_failure)?;
+        return Ok(Some((payload, true)));
+    }
+    if start >= total_rows {
+        return Ok(None);
+    }
+    let remaining = total_rows.saturating_sub(start);
+    let chunk_len = remaining.min(spec.batch_rows);
+    let is_final = start.saturating_add(chunk_len) >= total_rows;
+    let Ok(offset_i64) = i64::try_from(start) else {
+        return Err(seaglass_registry_model::ProviderDispatchError::provider(
+            "transform batch offset exceeds i64 bound",
+        ));
+    };
+    let slice = input.slice(offset_i64, chunk_len);
+    let payload = encode_slice_checked(&slice, &spec, encode_failure)?;
+    Ok(Some((payload, is_final)))
+}
+
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "encodes Polars DataFrame bytes and formats ExecutorError at runtime"
+    )
+)]
+fn encode_slice_checked(
+    slice: &polars::prelude::DataFrame,
+    spec: &TransformSliceSpec,
+    encode_failure: &mut Option<ExecError>,
+) -> Result<seaglass_registry_model::DataPlanePayload, seaglass_registry_model::ProviderDispatchError>
+{
+    match super::second::encode_provider_dataframe(
+        slice,
+        spec.wire_format,
+        spec.max_bytes,
+        spec.limits,
+    ) {
+        Ok(encoded) => Ok(encoded),
+        Err(error) => {
+            let message = error.to_string();
+            *encode_failure = Some(error);
+            Err(seaglass_registry_model::ProviderDispatchError::provider(
+                message,
+            ))
+        }
+    }
+}

@@ -29,6 +29,20 @@ let T = import "transforms.ncl" in
     transformations = T.indexed transforms,
   },
 
+  # Chain nodes in array order, starting at source (usually "original").
+  # Rewires every node, including any existing input_source; use P.node for
+  # new nodes and P.node_from only if an earlier source should be discarded.
+  # Each non-first node must have an id on its predecessor; Nickel fails
+  # instead of guessing a missing source.
+  chain_from = fun source nodes =>
+    std.array.map_with_index (fun i node =>
+      let previous = if i == 0 then source else (std.array.at (i - 1) nodes).id in
+      let unlinked = if std.record.has_field "input_source" node then
+        std.record.remove "input_source" node
+      else node in
+      std.record.insert "input_source" previous unlinked
+    ) nodes,
+
   # CSV I/O config.
   csv_io = fun input output => {
     io = {

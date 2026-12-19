@@ -35,7 +35,7 @@ impl ValidationRuleExportService {
         &self,
         rules_payload: &crate::rule_export::ValidationRuleExport,
     ) -> Result<String, crate::rule_export::ValidationRuleExportError> {
-        seaglass_nickel::to_nickel(rules_payload).map_err(|e| {
+        seaglass_nickel_eval::to_nickel(rules_payload).map_err(|e| {
             crate::rule_export::ValidationRuleExportError::Serialization(e.to_string())
         })
     }

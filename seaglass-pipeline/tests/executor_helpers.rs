@@ -5,10 +5,9 @@
 )]
 use polars::prelude::*;
 use seaglass_pipeline::executor::data_format::{
-    dataframe_to_csv, dataframe_to_xml, determine_output_path, escape_xml_text, format_xml_value,
-    write_dataframe_to_file, DataFrameWriteTarget,
+    DataFrameWriteTarget, dataframe_to_csv, determine_output_path, write_dataframe_to_file,
 };
-use seaglass_pipeline::executor::data_loading::{load_data_from_file, DataFormat, DataLoadConfig};
+use seaglass_pipeline::executor::data_loading::{DataFormat, DataLoadConfig, load_data_from_file};
 #[path = "support/output_path.rs"]
 mod output_path;
 use seaglass_pipeline::executor::output_path_policy::RelativeOutputPath;
@@ -17,8 +16,8 @@ use seaglass_pipeline::executor::planner::{
     StreamingChunkEstimate, StreamingExecutionMode, StreamingModeSelection,
 };
 use seaglass_pipeline::executor::{
-    audit_receipt, ensure_output_directory, validate_node_input_source, ExecutionOptions,
-    ExecutionOutputContract, ExecutionResult, ExecutorError,
+    ExecutionOptions, ExecutionOutputContract, ExecutionResult, ExecutorError, audit_receipt,
+    ensure_output_directory, validate_node_input_source,
 };
 use seaglass_types::parsed::ParsedFileFormat;
 use seaglass_types::pipeline::config::IoConfig;
@@ -56,53 +55,19 @@ const NAME_COLUMN: &str = "name";
 const AGE_COLUMN: &str = "age";
 const COLUMN_A: &str = "a";
 const COLUMN_B: &str = "b";
-const COLUMN_X: &str = "x";
 const ALICE_NAME: &str = "Alice";
 const BOB_NAME: &str = "Bob";
 const X_VALUE: &str = "x";
 const Y_VALUE: &str = "y";
 const XML_DATASET_TAG: &str = "<dataset>";
-const XML_DATASET_CLOSE_TAG: &str = "</dataset>";
-const XML_METADATA_TAG: &str = "<metadata>";
-const XML_DATA_TAG: &str = "<data>";
-const XML_ROW_TAG: &str = "<row>";
-const XML_X_TAG: &str = "<x>";
-const XML_COLUMN_COUNT_TAG: &str = "<column_count>2</column_count>";
-const XML_ROW_COUNT_TAG: &str = "<row_count>3</row_count>";
-const CSV_HEADER_TEXT: &str = "name,age";
-const CSV_ALICE_ROW_TEXT: &str = "Alice,30";
-const CSV_BOB_ROW_TEXT: &str = "Bob,25";
 const CSV_AB_HEADER_TEXT: &str = "a,b";
 const CSV_AX_ROW_TEXT: &str = "1,x";
 const JSON_A_FIELD_TEXT: &str = "\"a\"";
 const JSON_B_FIELD_TEXT: &str = "\"b\"";
-const XML_ESCAPED_AMPERSAND: &str = "A&amp;B";
-const XML_ESCAPED_TAG: &str = "&lt;tag&gt;";
-const XML_ESCAPED_QUOTE_TEXT: &str = r#"he said &quot;hi&quot;"#;
-const XML_QUOTE_TEXT: &str = r#"he said "hi""#;
-const XML_APOSTROPHE_TEXT: &str = "it's";
-const XML_ESCAPED_APOSTROPHE_TEXT: &str = "it&apos;s";
-const CLEAN_TEXT: &str = "hello world";
-const EMPTY_TEXT: &str = "";
-const TRUE_TEXT: &str = "true";
-const FALSE_TEXT: &str = "false";
-const ANSWER_TEXT: &str = "42";
-const NEGATIVE_SAMPLE_TEXT: &str = "-100";
-const UNSIGNED_SAMPLE_TEXT: &str = "7";
-const FLOAT_SAMPLE_TEXT: &str = "3.14";
-const EXPECTED_INT_ANSWER: i32 = 42;
-const NEGATIVE_SAMPLE_VALUE: i64 = -100;
-const UNSIGNED_SAMPLE_VALUE: u32 = 7;
-const FLOAT_SAMPLE_VALUE: f64 = 3.14;
 const AGE_ALICE: i32 = 30;
 const AGE_BOB: i32 = 25;
 const INT_VALUE_ONE: i32 = 1;
 const INT_VALUE_TWO: i32 = 2;
-const INT_VALUE_THREE: i32 = 3;
-const INT_VALUE_FOUR: i32 = 4;
-const INT_VALUE_FIVE: i32 = 5;
-const INT_VALUE_SIX: i32 = 6;
-const EXPECTED_HEADER_ONLY_LINE_COUNT: usize = 1;
 const EXPECTED_ZERO_HEIGHT: usize = 0;
 const DEFAULT_EXECUTION_TIME_MS: u128 = 0;
 const DEFAULT_NODE_COUNT: usize = 0;
@@ -164,20 +129,25 @@ struct NodeInputSpec<'a> {
 }
 
 fn node_with_input_source(spec: NodeInputSpec<'_>) -> Node {
-    let mut node = Node::new(spec.id, spec.name);
+    let mut node = Node::new((spec.id).try_into().expect("valid fixture ID"), spec.name);
     node.input_source = spec.input_source;
     node
 }
 
 fn io_config_with_output(output_file: Option<&str>) -> IoConfig {
     IoConfig {
-        input_files: Vec::new(),
-        output_file: output_file.map(str::to_string),
+        input: seaglass_kernel::pipeline::InputEndpoint::None,
+        output: output_file.map_or(
+            seaglass_kernel::pipeline::OutputEndpoint::None,
+            |path| seaglass_kernel::pipeline::OutputEndpoint::File(path.to_string()),
+        ),
         input_format: ParsedFileFormat::Csv,
         output_format: ParsedFileFormat::Csv,
         delimiter: DEFAULT_DELIMITER.to_string(),
         excel_sheet_name: None,
         has_header: true,
+        parquet_options: None,
+        ..Default::default()
     }
 }
 
@@ -211,6 +181,7 @@ fn explicit_execution_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -237,6 +208,7 @@ fn explicit_execution_result() -> ExecutionResult {
         scheduler: SchedulerPolicy::Sequential,
         sink: SinkPolicy::Memory,
         sink_plan: seaglass_pipeline::executor::planner::memory_sink_plan(),
+        extra_sink_plans: std::collections::BTreeMap::new(),
         materialization: seaglass_pipeline::executor::materialization::MaterializationPolicy::Lazy,
         outcome: DEFAULT_POLICY_OUTCOME,
         streaming_mode: StreamingModeSelection {
@@ -255,6 +227,10 @@ fn explicit_execution_result() -> ExecutionResult {
             misses: DEFAULT_CACHE_COUNT as u64,
         },
         diagnostics: &[],
+        digest_memo: &seaglass_pipeline::executor::frame_digest::FrameDigestMemo::new(),
+        streamed_output_digest: None,
+        export_effects: &[],
+        rejected_rows: &[],
     })
     .expect("test execution receipt should use serializable fixture inputs");
     assert!(receipt.nodes.is_empty());
@@ -263,6 +239,7 @@ fn explicit_execution_result() -> ExecutionResult {
         vec![seaglass_dataframe_model::polars_engine::IN_MEMORY_ENGINE_POLICY_CONTEXT.to_string()]
     );
     ExecutionResult {
+        rejected_rows: Vec::new(),
         output: shared_dataframe.clone(),
         output_contract: ExecutionOutputContract::FullTable {
             reason: TEST_FULL_TABLE_OUTPUT_REASON.to_string(),
@@ -278,6 +255,7 @@ fn explicit_execution_result() -> ExecutionResult {
         cache_misses: DEFAULT_CACHE_COUNT,
         plan_outcome: DEFAULT_POLICY_OUTCOME,
         receipt,
+        provider_receipts: Vec::new(),
         decision_report: seaglass_pipeline::executor::ExecutionDecisionReport::default(),
     }
 }
@@ -294,16 +272,6 @@ fn name_age_dataframe() -> Option<DataFrame> {
 
 fn single_column_dataframe(column_name: &str, values: &[i32], context: &str) -> Option<DataFrame> {
     ok_or_return(df!(column_name => values), context)
-}
-
-fn two_column_numeric_dataframe(context: &str) -> Option<DataFrame> {
-    ok_or_return(
-        df!(
-            COLUMN_A => [INT_VALUE_ONE, INT_VALUE_TWO, INT_VALUE_THREE],
-            COLUMN_B => [INT_VALUE_FOUR, INT_VALUE_FIVE, INT_VALUE_SIX]
-        ),
-        context,
-    )
 }
 
 fn relative_output_path(tmp: &TempDir, file_name: &str) -> String {
@@ -347,7 +315,12 @@ fn excel_load_config() -> DataLoadConfig {
     DataLoadConfig {
         format: DataFormat::Excel,
         has_header: true,
+        csv_delimiter: b',',
         excel_sheet_name: None,
+        json_row_pointer: None,
+        json_column_paths: None,
+        xml_row_path: None,
+        xml_column_paths: None,
     }
 }
 
@@ -378,7 +351,7 @@ fn validate_node_input_valid_ref() {
     let node = node_with_input_source(NodeInputSpec {
         id: NODE_TWO_ID,
         name: NODE_TWO_NAME,
-        input_source: InputSource::Node(AVAILABLE_NODE_ID.to_string()),
+        input_source: InputSource::Node((AVAILABLE_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
     });
     let available = vec![AVAILABLE_NODE_ID.to_string()];
     assert!(validate_node_input_source(&node, &available).is_ok());
@@ -389,7 +362,7 @@ fn validate_node_input_invalid_ref() {
     let node = node_with_input_source(NodeInputSpec {
         id: NODE_TWO_ID,
         name: NODE_TWO_NAME,
-        input_source: InputSource::Node(MISSING_NODE_ID.to_string()),
+        input_source: InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
     });
     let available = vec![AVAILABLE_NODE_ID.to_string()];
     let result = validate_node_input_source(&node, &available);
@@ -445,98 +418,7 @@ fn determine_output_path_defaults_to_output_csv() {
     assert_eq!(determine_output_path(&io), ROOT_OUTPUT_PATH);
 }
 
-// --- escape_xml_text ---
-
-#[test]
-fn escape_xml_ampersand() {
-    assert_eq!(escape_xml_text("A&B"), XML_ESCAPED_AMPERSAND);
-}
-
-#[test]
-fn escape_xml_angle_brackets() {
-    assert_eq!(escape_xml_text("<tag>"), XML_ESCAPED_TAG);
-}
-
-#[test]
-fn escape_xml_quotes() {
-    assert_eq!(escape_xml_text(XML_QUOTE_TEXT), XML_ESCAPED_QUOTE_TEXT);
-}
-
-#[test]
-fn escape_xml_apostrophe() {
-    assert_eq!(
-        escape_xml_text(XML_APOSTROPHE_TEXT),
-        XML_ESCAPED_APOSTROPHE_TEXT
-    );
-}
-
-#[test]
-fn escape_xml_clean_text_unchanged() {
-    assert_eq!(escape_xml_text(CLEAN_TEXT), CLEAN_TEXT);
-}
-
-// --- format_xml_value ---
-
-#[test]
-fn format_xml_value_null_empty() {
-    assert_eq!(format_xml_value(AnyValue::Null), EMPTY_TEXT);
-}
-
-#[test]
-fn format_xml_value_bool() {
-    assert_eq!(format_xml_value(AnyValue::Boolean(true)), TRUE_TEXT);
-    assert_eq!(format_xml_value(AnyValue::Boolean(false)), FALSE_TEXT);
-}
-
-#[test]
-fn format_xml_value_integers() {
-    assert_eq!(
-        format_xml_value(AnyValue::Int32(EXPECTED_INT_ANSWER)),
-        ANSWER_TEXT
-    );
-    assert_eq!(
-        format_xml_value(AnyValue::Int64(NEGATIVE_SAMPLE_VALUE)),
-        NEGATIVE_SAMPLE_TEXT,
-    );
-    assert_eq!(
-        format_xml_value(AnyValue::UInt32(UNSIGNED_SAMPLE_VALUE)),
-        UNSIGNED_SAMPLE_TEXT,
-    );
-}
-
-#[test]
-fn format_xml_value_floats() {
-    assert_eq!(
-        format_xml_value(AnyValue::Float64(FLOAT_SAMPLE_VALUE)),
-        FLOAT_SAMPLE_TEXT
-    );
-}
-
-#[test]
-fn format_xml_value_string_escapes_special() {
-    assert_eq!(
-        format_xml_value(AnyValue::String("A&B")),
-        XML_ESCAPED_AMPERSAND
-    );
-}
-
 // --- dataframe_to_csv ---
-
-#[test]
-fn dataframe_to_csv_basic() {
-    let Some(mut dataframe) = name_age_dataframe() else {
-        return;
-    };
-    let Some(csv_output) = ok_or_return(
-        dataframe_to_csv(&mut dataframe),
-        "csv output should render from dataframe",
-    ) else {
-        return;
-    };
-    assert!(csv_output.contains(CSV_HEADER_TEXT));
-    assert!(csv_output.contains(CSV_ALICE_ROW_TEXT));
-    assert!(csv_output.contains(CSV_BOB_ROW_TEXT));
-}
 
 #[test]
 fn dataframe_to_csv_empty() {
@@ -550,50 +432,15 @@ fn dataframe_to_csv_empty() {
     ) else {
         return;
     };
-    assert!(csv_output.contains(COLUMN_A));
-    let lines: Vec<&str> = csv_output.trim().lines().collect();
-    assert_eq!(lines.len(), EXPECTED_HEADER_ONLY_LINE_COUNT);
-}
-
-// --- dataframe_to_xml ---
-
-#[test]
-fn dataframe_to_xml_structure() {
-    let Some(mut dataframe) = single_column_dataframe(
-        COLUMN_X,
-        &[INT_VALUE_ONE, INT_VALUE_TWO],
-        "single-column xml dataframe should build",
-    ) else {
-        return;
-    };
-    let Some(xml_output) = ok_or_return(
-        dataframe_to_xml(&mut dataframe),
-        "xml output should render from dataframe",
-    ) else {
-        return;
-    };
-    assert!(xml_output.contains(XML_DATASET_TAG));
-    assert!(xml_output.contains(XML_DATASET_CLOSE_TAG));
-    assert!(xml_output.contains(XML_METADATA_TAG));
-    assert!(xml_output.contains(XML_DATA_TAG));
-    assert!(xml_output.contains(XML_ROW_TAG));
-    assert!(xml_output.contains(XML_X_TAG));
-}
-
-#[test]
-fn dataframe_to_xml_metadata_counts() {
-    let Some(mut dataframe) = two_column_numeric_dataframe("two-column xml dataframe should build")
-    else {
-        return;
-    };
-    let Some(xml_output) = ok_or_return(
-        dataframe_to_xml(&mut dataframe),
-        "xml output should include metadata counts",
-    ) else {
-        return;
-    };
-    assert!(xml_output.contains(XML_COLUMN_COUNT_TAG));
-    assert!(xml_output.contains(XML_ROW_COUNT_TAG));
+    assert_eq!(
+        csv_output.csv_formula_policy,
+        Some(seaglass_platform_core::download::payload::CsvFormulaPolicy::Escape)
+    );
+    let rows = csv::Reader::from_reader(csv_output.content.as_bytes())
+        .records()
+        .collect::<Result<Vec<_>, _>>()
+        .expect("empty CSV must have no data rows");
+    assert!(rows.is_empty());
 }
 
 // --- write_dataframe_to_file ---

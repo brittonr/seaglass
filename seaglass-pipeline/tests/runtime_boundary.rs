@@ -56,25 +56,23 @@ fn uppercase_spec() -> PipelineSpec {
     debug_assert!(!NODE_ID.is_empty());
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![TransformationSpec {
-            type_name: UPPERCASE_TRANSFORM.to_string(),
-            column: NAME_COLUMN.to_string(),
-            description: TRANSFORM_DESCRIPTION.to_string(),
-            enabled: true,
-            params: None,
-            where_clause: None,
-            validate: None,
-            output_mode: OutputMode::Replace,
-            order: TRANSFORM_ORDER,
-        }],
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![TransformationSpec {
+        type_name: UPPERCASE_TRANSFORM.to_string(),
+        column: NAME_COLUMN.to_string(),
+        description: TRANSFORM_DESCRIPTION.to_string(),
+        enabled: true,
+        params: None,
+        where_clause: None,
+        validate: None,
+        output_mode: OutputMode::Replace,
+        order: TRANSFORM_ORDER,
+    }], });
     spec
 }
 
@@ -83,25 +81,23 @@ fn filter_without_predicate_spec() -> PipelineSpec {
     debug_assert!(!NAME_COLUMN.is_empty());
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![TransformationSpec {
-            type_name: FILTER_TRANSFORM.to_string(),
-            column: NAME_COLUMN.to_string(),
-            description: "Invalid filter".to_string(),
-            enabled: true,
-            params: None,
-            where_clause: None,
-            validate: None,
-            output_mode: OutputMode::Replace,
-            order: TRANSFORM_ORDER,
-        }],
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![TransformationSpec {
+        type_name: FILTER_TRANSFORM.to_string(),
+        column: NAME_COLUMN.to_string(),
+        description: "Invalid filter".to_string(),
+        enabled: true,
+        params: None,
+        where_clause: None,
+        validate: None,
+        output_mode: OutputMode::Replace,
+        order: TRANSFORM_ORDER,
+    }], });
     spec
 }
 
@@ -240,7 +236,7 @@ fn runtime_boundary_error_names_backend_and_operation() {
         }) => {
             assert_eq!(backend, RuntimeBackend::Polars);
             assert!(
-                reason.contains("filter"),
+                reason.contains("Filter"),
                 "runtime error should name operation: {reason}"
             );
             assert!(

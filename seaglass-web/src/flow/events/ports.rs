@@ -27,14 +27,21 @@ pub(super) fn handle_click_event(
     let connecting_from =
         seaglass_ui_model::flow::adapter::graph::pending_to_fact(state.connecting_from);
     let connecting_from_unmatched = state.connecting_from_unmatched;
+    let connecting_from_role = state.connecting_from_role;
     drop(state);
 
     let pipeline = global_radio.read();
+    if !pipeline.pipeline.iter().any(|node| {
+        node.id == endpoint.node_id() && super::port_available(node, endpoint.role())
+    }) {
+        return;
+    }
     let input = StablePortClickInput {
         endpoint,
         connecting_from,
         connecting_from_endpoint: endpoint_from_pending(
             connecting_from,
+            connecting_from_role,
             connecting_from_unmatched,
             &pipeline.pipeline,
         ),
@@ -74,6 +81,7 @@ fn apply_port_click_update(
         visual_state,
         update.new_connecting_from,
         update.connecting_from_unmatched,
+        update.connecting_from_role,
     );
     dispatch_connection(update.dispatch, global_radio, command_history_radio);
 }
@@ -82,6 +90,7 @@ fn update_connection_state(
     mut visual_state: Signal<crate::flow::state::VisualGraphState>,
     new_connecting_from: seaglass_ui_model::flow::types::PendingPort,
     connecting_from_unmatched: bool,
+    connecting_from_role: Option<seaglass_kernel::editor::PortRole>,
 ) {
     debug_assert!(visual_state().zoom.is_finite());
     debug_assert!(visual_state().pan_x.is_finite());
@@ -90,6 +99,7 @@ fn update_connection_state(
     state.connecting_from =
         seaglass_ui_model::flow::adapter::graph::fact_to_pending(new_connecting_from);
     state.connecting_from_unmatched = connecting_from_unmatched;
+    state.connecting_from_role = connecting_from_role;
     state.keyboard_connect_candidate = None;
 }
 

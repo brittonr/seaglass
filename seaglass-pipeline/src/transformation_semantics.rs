@@ -17,6 +17,7 @@ use thiserror::Error;
 const NO_REQUIRED_PARAMS: &[&str] = &[];
 const REPLACE_REQUIRED_PARAMS: &[&str] = &["from", "to"];
 const CONCATENATE_REQUIRED_PARAMS: &[&str] = &["other_column"];
+const VALUE_MAP_EXPR_REQUIRED_PARAMS: &[&str] = &["expression"];
 
 /// Transformation semantic lookup failed for a required decision.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -258,12 +259,20 @@ impl TransformationSemantics for BuiltinTransformationSemantics {
         &self,
         transformation_type: &TransformationType,
     ) -> StreamingCompatibility {
+        if transformation_type.as_str() == seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME {
+            return StreamingCompatibility::RequiresFullDataset {
+                reason: "ProviderTransform requires bounded in-memory execution",
+            };
+        }
         match transformation_type {
             TransformationType::Sort => StreamingCompatibility::RequiresFullDataset {
                 reason: "sort needs all rows before producing output",
             },
             TransformationType::Deduplicate => StreamingCompatibility::RequiresFullDataset {
                 reason: "deduplicate needs all rows to find duplicates",
+            },
+            TransformationType::Export => StreamingCompatibility::RequiresFullDataset {
+                reason: "export publishes one file per run, so it needs the whole dataset",
             },
             TransformationType::Aggregate
             | TransformationType::GroupBy
@@ -307,7 +316,10 @@ impl TransformationSemantics for BuiltinTransformationSemantics {
         if matches!(transformation_type, TransformationType::ConditionalSplit) {
             return LazyExecutionShape::PostExecution;
         }
-        if transformation_type.is_executor_managed() {
+        if transformation_type.is_executor_managed()
+            || transformation_type.as_str()
+                == seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME
+        {
             return LazyExecutionShape::ExecutorManaged;
         }
         match transformation_type {
@@ -326,10 +338,13 @@ impl TransformationSemantics for BuiltinTransformationSemantics {
         }
     }
 
+    // Hand-listed rather than read from registry `required`: Sort accepts legacy
+    // `by`/`descending`, a cross Join has no keys, and Filter may use `where_clause`.
     fn required_params(&self, transformation_type: &TransformationType) -> &'static [&'static str] {
         match transformation_type {
             TransformationType::Replace => REPLACE_REQUIRED_PARAMS,
             TransformationType::Concatenate => CONCATENATE_REQUIRED_PARAMS,
+            TransformationType::ValueMapExpr => VALUE_MAP_EXPR_REQUIRED_PARAMS,
             _ => NO_REQUIRED_PARAMS,
         }
     }
@@ -339,6 +354,11 @@ impl TransformationSemantics for BuiltinTransformationSemantics {
         transformation_type: &TransformationType,
     ) -> Result<(), TransformationSemanticsError> {
         match transformation_type {
+            TransformationType::Custom(type_name)
+                if type_name == seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME =>
+            {
+                Ok(())
+            }
             TransformationType::Custom(type_name) => Err(TransformationSemanticsError::Missing {
                 type_name: type_name.clone(),
             }),

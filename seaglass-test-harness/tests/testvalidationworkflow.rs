@@ -15,7 +15,9 @@ async fn wait_for_validation_ready(
     >,
 ) -> Result<(), seaglass_test_harness::harness::HarnessError> {
     ctx.step("wait for data");
-    common::import_validation_data(&ctx.harness).await?;
+    ctx.harness
+        .wait_for_text("50 rows", std::time::Duration::from_secs(5))
+        .await?;
     ctx.harness
         .wait_for_test_id("validation-panel", std::time::Duration::from_secs(5))
         .await?;
@@ -44,7 +46,7 @@ fn interaction_validation_apply_button() {
                         let before = ctx.harness.scoped_text(
                             "[data-testid='validation-panel'] .validation-warning-section",
                         ).await?;
-                        assert!(before.contains("Contract age must be at least 30"));
+                        assert!(before.contains("Age must be between 0 and 120"));
 
                         ctx.step("click validation apply");
                         ctx.harness
@@ -87,7 +89,7 @@ fn interaction_validation_warning_summary_visible() {
                         let count = ctx.harness.element_count(
                             "[data-testid='validation-panel'] .validation-warning-item",
                         ).await?;
-                        assert!(count > 0, "caller-owned violation should produce warning findings");
+                        assert!(count > 0, "sample violations should produce warning findings");
                         let summary = ctx.harness.scoped_text(
                             "[data-testid='validation-panel'] .validation-summary-stats .text-warning",
                         ).await?;

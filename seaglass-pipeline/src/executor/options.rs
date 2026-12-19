@@ -1,6 +1,9 @@
+use std::borrow::Cow;
+
 use chrono::{DateTime, Utc};
 
 use crate::cache::port::CacheCapability;
+use crate::streaming::StreamingConfig;
 
 use super::{data_loading, planner, ExecutorError};
 
@@ -91,11 +94,13 @@ pub struct ExecutionOptions {
     pub enable_memory_budget: bool,
     /// Memory budget in MB (None = use default)
     pub memory_budget_mb: Option<usize>,
-    /// Override for the maximum output rows the execution sink will admit.
-    /// Defaults to the closed sink bound when unset.
+    /// Override for the maximum output rows the execution sink and the native and
+    /// streaming file writers will admit. Defaults to the closed sink bound when
+    /// unset.
     pub max_output_rows: Option<usize>,
-    /// Override for the maximum estimated output bytes the execution sink will
-    /// admit. Defaults to the closed sink bound when unset.
+    /// Override for the maximum estimated output bytes the execution sink and the
+    /// native and streaming file writers will admit. Defaults to the closed sink
+    /// bound when unset.
     pub max_output_estimated_bytes: Option<usize>,
     /// Enable parallel node execution
     pub enable_parallel: bool,
@@ -118,6 +123,8 @@ pub struct ExecutionOptions {
     pub require_explicit_execution_timestamp: bool,
     /// Request-scoped extension policy for optional evaluator components.
     pub extension_policy: RuntimeExtensionPolicy,
+    /// Host-authorized registry, policy and dispatcher for provider endpoints.
+    pub provider_host: Option<seaglass_registry_model::ProviderHostCapability>,
 }
 
 impl ExecutionOptions {
@@ -145,7 +152,17 @@ impl ExecutionOptions {
             execution_facts: None,
             require_explicit_execution_timestamp: false,
             extension_policy: RuntimeExtensionPolicy::default(),
+            provider_host: None,
         }
+    }
+
+    /// Streaming configuration in effect: the caller-supplied config, or
+    /// [`StreamingConfig::default`] (including its auto-streaming size threshold)
+    /// when none was supplied.
+    pub fn effective_streaming_config(&self) -> Cow<'_, StreamingConfig> {
+        self.streaming_config
+            .as_ref()
+            .map_or_else(|| Cow::Owned(StreamingConfig::default()), Cow::Borrowed)
     }
 }
 
@@ -174,6 +191,7 @@ impl Default for ExecutionOptions {
             execution_facts: None,
             require_explicit_execution_timestamp: false,
             extension_policy: RuntimeExtensionPolicy::default(),
+            provider_host: None,
         }
     }
 }

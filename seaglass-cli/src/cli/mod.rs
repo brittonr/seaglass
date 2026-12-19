@@ -4,7 +4,6 @@ pub mod app;
 pub mod commands;
 pub mod errors;
 pub mod logging;
-pub mod options;
 pub mod pipeline;
 pub mod results;
 pub mod shell;

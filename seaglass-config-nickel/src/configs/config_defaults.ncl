@@ -23,7 +23,7 @@
   network = { request_timeout_secs = 30, download_timeout_secs = 300, upload_timeout_secs = 300 },
   event_loop = { max_iterations = 10000, recv_timeout_ms = 30000 },
   storage_keys = { preferences = "seaglass_preferences", recent_files = "seaglass_recent_files", theme = "seaglass_theme", layout = "seaglass_layout", cache_metadata = "seaglass_cache_metadata" },
-  env_vars = { debug_mode = "SEAGLASS_DEBUG", cache_dir = "SEAGLASS_CACHE_DIR", log_level = "SEAGLASS_LOG_LEVEL" },
+  env_vars = { sample_data = "SEAGLASS_SAMPLE_DATA", debug_mode = "SEAGLASS_DEBUG", cache_dir = "SEAGLASS_CACHE_DIR", log_level = "SEAGLASS_LOG_LEVEL" },
   version = { min_supported = "0.1.0", check_url = "https://api.seaglass.app/version" },
   directories = { cache = ".seaglass/cache", logs = ".seaglass/logs", backups = ".seaglass/backups" },
 }

@@ -117,10 +117,12 @@ pub struct AppReadinessSnapshot {
     pub schema_version: u32,
     pub generation: u64,
     pub wasm_boot: AppReadinessMilestone,
+    pub fixture_load: AppReadinessMilestone,
     pub pipeline_execution: AppReadinessMilestone,
     pub data_table_render: AppReadinessMilestone,
     pub file_import: AppReadinessMilestone,
     pub autosave_idle: AppReadinessMilestone,
+    pub demo_evidence: AppReadinessMilestone,
     pub errors: Vec<String>,
 }
 
@@ -143,10 +145,12 @@ pub enum AppReadinessStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppReadinessMilestoneName {
     WasmBoot,
+    FixtureLoad,
     PipelineExecution,
     DataTableRender,
     FileImport,
     AutosaveIdle,
+    DemoEvidence,
 }
 
 impl AppReadinessMilestoneName {
@@ -154,10 +158,12 @@ impl AppReadinessMilestoneName {
     pub const fn label(self) -> &'static str {
         match self {
             Self::WasmBoot => "wasm_boot",
+            Self::FixtureLoad => "fixture_load",
             Self::PipelineExecution => "pipeline_execution",
             Self::DataTableRender => "data_table_render",
             Self::FileImport => "file_import",
             Self::AutosaveIdle => "autosave_idle",
+            Self::DemoEvidence => "demo_evidence",
         }
     }
 
@@ -165,10 +171,12 @@ impl AppReadinessMilestoneName {
     const fn milestone(self, snapshot: &AppReadinessSnapshot) -> &AppReadinessMilestone {
         match self {
             Self::WasmBoot => &snapshot.wasm_boot,
+            Self::FixtureLoad => &snapshot.fixture_load,
             Self::PipelineExecution => &snapshot.pipeline_execution,
             Self::DataTableRender => &snapshot.data_table_render,
             Self::FileImport => &snapshot.file_import,
             Self::AutosaveIdle => &snapshot.autosave_idle,
+            Self::DemoEvidence => &snapshot.demo_evidence,
         }
     }
 }

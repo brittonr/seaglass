@@ -22,11 +22,10 @@ fn main() -> std::process::ExitCode {
     match seaglass_script_tools::review_evidence_hygiene::check(&repo_root) {
         Ok(report) => {
             println!(
-                "{}: active_changes={} review_indexes={} hygiene_doc={}",
+                "{}: active_changes={} review_indexes={}",
                 seaglass_script_tools::review_evidence_hygiene::success_message(),
                 report.active_changes_checked,
-                report.review_indexes_checked,
-                report.hygiene_doc
+                report.review_indexes_checked
             );
             std::process::ExitCode::SUCCESS
         }

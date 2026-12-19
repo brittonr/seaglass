@@ -10,15 +10,87 @@ type Metadata = TransformationMetadata;
 /// Chosen to accommodate most transformation names while maintaining readability.
 const MAX_NAME_LEN: usize = 20;
 
+/// Functional core: registry entries plus executor-managed entries as JSON values.
+pub(crate) fn transformations_json(items: &[Metadata], filter: Option<&str>) -> Result<String> {
+    use crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS;
+
+    let needle = filter.map(str::to_lowercase);
+    let matches = |name: &str, description: &str| {
+        needle.as_deref().is_none_or(|needle| {
+            name.to_lowercase().contains(needle) || description.to_lowercase().contains(needle)
+        })
+    };
+    let mut values = Vec::with_capacity(
+        items
+            .len()
+            .saturating_add(EXECUTOR_MANAGED_TRANSFORMS.len()),
+    );
+    for item in items
+        .iter()
+        .filter(|item| matches(&item.name, &item.description))
+    {
+        let mut value = serde_json::to_value(item)?;
+        if let serde_json::Value::Object(ref mut object) = value {
+            object.insert(
+                "source".to_string(),
+                serde_json::Value::String("registry".to_string()),
+            );
+        }
+        values.push(value);
+    }
+    for transform in EXECUTOR_MANAGED_TRANSFORMS
+        .iter()
+        .filter(|transform| matches(transform.name, transform.description))
+    {
+        values.push(serde_json::json!({
+            "source": "executor_managed",
+            "name": transform.name,
+            "description": transform.description,
+            "parameters": transform.parameters.iter().map(|(name, kind, required)| serde_json::json!({
+                "name": name,
+                "type": kind,
+                "required": required,
+            })).collect::<Vec<_>>(),
+        }));
+    }
+    values.sort_by(|left, right| {
+        left.get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .cmp(
+                right
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default(),
+            )
+    });
+    Ok(serde_json::to_string_pretty(&values)?)
+}
+
 /// Imperative shell: handles the list-transformations command, printing results to stdout.
-pub fn handle(_matches: &clap::ArgMatches) -> Result<()> {
+pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
     seaglass_runtime::export::try_init_transformations().map_err(|error| {
         Error::ExecutionFailure {
-            node_id: "registry".to_string(),
+            stage: crate::cli::errors::FailedStage::Registry,
             reason: error.to_string(),
         }
     })?;
-    let items = load_items()?;
+    let filter = matches.get_one::<String>("filter").map(String::as_str);
+    let items = filter_items(load_items()?, filter);
+    if matches.get_flag("json") {
+        println!("{}", transformations_json(&items, filter)?);
+        return Ok(());
+    }
+    if items.is_empty() && !executor_managed_matches(filter) {
+        match filter {
+            Some(text) => println!(
+                "No transformation matches '{}'",
+                crate::cli::results::console::escape_control_chars(text)
+            ),
+            None => println!("No transformations registered."),
+        }
+        return Ok(());
+    }
     let items_by_category = group_by_category(items);
 
     println!("Available Transformations\n");
@@ -26,14 +98,86 @@ pub fn handle(_matches: &clap::ArgMatches) -> Result<()> {
         print_category(category, transforms);
     }
 
-    print_summary(&items_by_category);
+    print_executor_managed(filter);
+    print_summary(&items_by_category, filter);
     Ok(())
+}
+
+/// Imperative shell: list transformations the registry does not hold.
+fn print_executor_managed(filter: Option<&str>) {
+    use crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS;
+
+    println!("Executor-Managed Transformations:");
+    println!("----------------------------");
+    /// The executor-managed transformation whose predicate has a `where_clause` alias.
+    const SPLIT_TRANSFORM: &str = "ConditionalSplit";
+    for transform in EXECUTOR_MANAGED_TRANSFORMS {
+        if !transform_matches(transform.name, transform.description, filter) {
+            continue;
+        }
+        println!(
+            "  {:<MAX_NAME_LEN$} - {}",
+            transform.name, transform.description
+        );
+        let mut groups = Vec::new();
+        let required = transform
+            .parameters
+            .iter()
+            .filter(|(_, _, required)| *required)
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>();
+        if !required.is_empty() {
+            let mut required_label = required.join(", ");
+            // A split names its predicate as `condition` or `params.where_clause`; the list
+            // prints parameter names, so name the alias beside the required one.
+            if transform.name == SPLIT_TRANSFORM {
+                required_label.push_str(" (or where_clause)");
+            }
+            groups.push(format!("required: {required_label}"));
+        }
+        let optional = transform
+            .parameters
+            .iter()
+            .filter(|(_, _, required)| !*required)
+            .map(|(name, _, _)| *name)
+            .collect::<Vec<_>>();
+        if !optional.is_empty() {
+            groups.push(format!("optional: {}", optional.join(", ")));
+        }
+        if !groups.is_empty() {
+            println!(
+                "                               Parameters: {}",
+                groups.join("; ")
+            );
+        }
+    }
+    println!();
+}
+
+fn transform_matches(name: &str, description: &str, filter: Option<&str>) -> bool {
+    let Some(needle) = filter.map(str::to_lowercase) else {
+        return true;
+    };
+    name.to_lowercase().contains(&needle) || description.to_lowercase().contains(&needle)
+}
+
+fn filter_items(items: Vec<Metadata>, filter: Option<&str>) -> Vec<Metadata> {
+    items
+        .into_iter()
+        .filter(|item| transform_matches(&item.name, &item.description, filter))
+        .collect()
+}
+
+fn executor_managed_matches(filter: Option<&str>) -> bool {
+    crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS
+        .iter()
+        .any(|transform| transform_matches(transform.name, transform.description, filter))
 }
 
 fn load_items() -> Result<Vec<Metadata>> {
     seaglass_transformations::registry::list_transformations().map_err(|error| {
         Error::ExecutionFailure {
-            node_id: "registry".to_string(),
+            stage: crate::cli::errors::FailedStage::Registry,
             reason: format!("Failed to list transformations: {error}"),
         }
     })
@@ -127,12 +271,19 @@ fn format_parameter_info(item: &Metadata) -> Option<String> {
     Some(parameter_groups.join("; "))
 }
 
-fn print_summary(items_by_category: &std::collections::BTreeMap<String, Vec<Metadata>>) {
+fn print_summary(
+    items_by_category: &std::collections::BTreeMap<String, Vec<Metadata>>,
+    filter: Option<&str>,
+) {
     let total_count = items_by_category.values().map(Vec::len).sum::<usize>();
     println!(
-        "Total: {} transformations across {} categories",
+        "Total: {} registry transformations across {} categories, plus {} executor-managed",
         total_count,
-        items_by_category.len()
+        items_by_category.len(),
+        crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS
+            .iter()
+            .filter(|transform| transform_matches(transform.name, transform.description, filter))
+            .count()
     );
 }
 
@@ -162,5 +313,39 @@ mod tests {
         let item = Metadata::new("NoParams", Vec::new());
 
         assert_eq!(format_parameter_info(&item), None);
+    }
+    #[test]
+    fn json_includes_registry_and_executor_managed_sources() {
+        let value = transformations_json(&[], None).expect("serialize transformations");
+        let parsed: serde_json::Value = serde_json::from_str(&value).expect("valid JSON");
+        let entries = parsed.as_array().expect("array");
+        assert!(!entries.is_empty());
+        assert!(entries.iter().all(|entry| entry.get("source").is_some()));
+        assert!(entries
+            .iter()
+            .any(|entry| entry["source"] == "executor_managed"));
+        assert!(entries.windows(2).all(|pair| {
+            pair[0]["name"].as_str().unwrap_or_default()
+                <= pair[1]["name"].as_str().unwrap_or_default()
+        }));
+    }
+
+    #[test]
+    fn json_filter_keeps_matching_executor_managed_transforms() {
+        let value =
+            transformations_json(&[], Some("export")).expect("serialize filtered transforms");
+        let parsed: serde_json::Value = serde_json::from_str(&value).expect("valid JSON");
+        let entries = parsed.as_array().expect("array");
+        assert!(entries.iter().any(|entry| entry["name"] == "Export"));
+        assert!(entries.iter().all(|entry| entry["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_lowercase()
+            .contains("export")
+            || entry["description"]
+                .as_str()
+                .unwrap_or_default()
+                .to_lowercase()
+                .contains("export")));
     }
 }

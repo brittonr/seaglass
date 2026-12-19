@@ -86,7 +86,7 @@ The JSON sidecar mirrors the operator summary with stable fields:
 }
 ```
 
-A promotion record for an internal dogfood revision must cite the generated report, [dogfood-supported-surface.md](dogfood-supported-surface.md), [release-connector-support-scope.md](release-connector-support-scope.md), and any known exclusions. Collect evidence on the exact public revision; historical private evidence bundles are not distributed.
+A promotion record for an internal dogfood revision must cite the generated report, [dogfood-supported-surface.md](dogfood-supported-surface.md), [release-connector-support-scope.md](release-connector-support-scope.md), and any known exclusions.
 
 ## Required gates
 
@@ -98,11 +98,13 @@ The script fails if any required gate fails:
 - generated artifact freshness;
 - output path authority guard;
 - WASM shell harness;
-- headless CLI fixture generated at run time for `seaglass-run`;
+- headless CLI fixture using `examples/audit-receipts/` and `seaglass-run`;
 - full headless receipt matrix via `cargo test -p seaglass-cli --test audit_receipt_acceptance`;
 - browser UI dogfood workflow via `scripts/check-dogfood-ui-parity-smoke.sh`;
 - supported-surface matrix consistency via `scripts/check-dogfood-supported-surface.sh`;
 - Full test harness matrix consistency via `scripts/check-full-test-harness-matrix.sh`;
+- example fixture inventory coverage via `scripts/check-example-fixture-coverage.sh`;
+- example fixture execution coverage via `scripts/check-example-fixture-execution.sh`;
 - readiness promotion profile consistency via `scripts/check-dogfood-readiness-profile.sh --profile default-local`;
 - optional file-format promotion via `scripts/check-dogfood-readiness-profile.sh --profile file-format-matrix` or `scripts/check-dogfood-file-format-matrix.sh` when JSON/Parquet/XML/compatibility evidence is required;
 - optional cache regression promotion via `scripts/check-dogfood-readiness-profile.sh --profile cache-regression` or `scripts/check-dogfood-cache-regression.sh` when fresh/hit/invalidation/disabled-cache/skip-unchanged evidence is required;
@@ -112,7 +114,7 @@ The script fails if any required gate fails:
 - optional VM app promotion via `scripts/capture-dogfood-vm-app-matrix.sh` and `SEAGLASS_VM_APP_EVIDENCE_DIR=<capture-dir> scripts/check-dogfood-readiness-profile.sh --profile vm-app-matrix` to validate VM boot and served-app HTTP without any browser claim;
 - optional OMP browser-matrix promotion via `await runOmpBrowserRail({ command: ['./scripts/capture-dogfood-browser-matrix.sh'] })` inside active OMP JavaScript Eval and `SEAGLASS_BROWSER_MATRIX_EVIDENCE_DIR=<capture-dir> scripts/check-dogfood-readiness-profile.sh --profile browser-matrix` for DOM, screenshot, log, and visual-editor evidence;
 - optional-expensive aggregate via `SEAGLASS_VM_APP_EVIDENCE_DIR=<vm-capture-dir> SEAGLASS_BROWSER_MATRIX_EVIDENCE_DIR=<browser-capture-dir> scripts/check-dogfood-readiness-profile.sh --profile optional-expensive`; requires both fresh child evidence directories;
-- optional bounded P2P promotion via `scripts/capture-dogfood-p2p-networking.sh --evidence-dir <capture-dir>` and `SEAGLASS_P2P_NETWORKING_EVIDENCE_DIR=<capture-dir> scripts/check-dogfood-readiness-profile.sh --profile p2p-networking`; this validates only the local two-peer iroh agent-RPC no-relay target and is not part of `default-local`;
+- optional bounded P2P promotion via `scripts/capture-dogfood-p2p-networking.sh --evidence-dir <capture-dir>` and `SEAGLASS_P2P_NETWORKING_EVIDENCE_DIR=<capture-dir> scripts/check-dogfood-readiness-profile.sh --profile p2p-networking`; this validates only the bounded target `local-iroh-two-peer-agent-rpc-no-relay` and is not part of `default-local`;
 - headless release build for `seaglass-run`;
 - Tiger Style smoke via the Nix check.
 

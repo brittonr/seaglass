@@ -36,6 +36,45 @@ fn create_replace_transformation() {
 }
 
 #[test]
+fn regex_extract_from_a_pattern_and_group_string_extracts_that_group() {
+    ensure_registry();
+    // The factory stored the group as `group_index`, which the executor never reads, so
+    // every row came back as the whole match ("10-20") instead of the second group.
+    let created =
+        TransformationFactory::create_transformation("RegexExtract", "val", r"(\d+)-(\d+),2", ",");
+    assert!(created.is_ok(), "pattern and group string should be accepted");
+    let Ok(transformation) = created else {
+        return;
+    };
+    let expression = seaglass_transformations::execution::execute_transformation_expr(&transformation);
+    assert!(expression.is_ok(), "the transformation should build an expression");
+    let Ok(expression) = expression else {
+        return;
+    };
+
+    let frame = polars::df! { "val" => &["10-20", "3-4"] };
+    assert!(frame.is_ok(), "fixture frame should build");
+    let Ok(frame) = frame else {
+        return;
+    };
+    let collected = polars::prelude::IntoLazy::lazy(frame)
+        .with_column(expression)
+        .collect();
+    assert!(collected.is_ok(), "the expression should run");
+    let Ok(collected) = collected else {
+        return;
+    };
+
+    let extracted: Vec<Option<&str>> = collected
+        .column("val")
+        .ok()
+        .and_then(|column| column.str().ok())
+        .map(|strings| (0..strings.len()).map(|row| strings.get(row)).collect())
+        .unwrap_or_default();
+    assert_eq!(extracted, vec![Some("20"), Some("4")]);
+}
+
+#[test]
 fn available_transformations_not_empty() {
     ensure_registry();
     let available = TransformationFactory::get_available_transformations();

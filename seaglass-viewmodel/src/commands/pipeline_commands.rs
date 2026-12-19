@@ -112,6 +112,33 @@ impl Command for BatchCommand {
     }
 }
 
+/// Command to load sample data into the pipeline
+pub struct LoadSampleDataCommand {
+    sample_df: SharedDataFrame,
+    created_at: DateTime<Utc>,
+}
+
+impl LoadSampleDataCommand {
+    pub fn new_at(sample_df: SharedDataFrame, created_at: DateTime<Utc>) -> Self {
+        Self {
+            sample_df,
+            created_at,
+        }
+    }
+
+    fn execute_impl(&mut self, state: &mut dyn StateAccess) -> CommandResult {
+        let pipeline = state.write();
+        pipeline.original_df = self.sample_df.clone();
+        pipeline.file_loaded = true;
+        for node in &mut pipeline.pipeline {
+            node.dirty = true;
+        }
+        Ok(())
+    }
+}
+
+impl_command!(LoadSampleDataCommand, "Load Sample Data");
+
 /// Command to import a file into the pipeline
 pub struct ImportFileCommand {
     imported_df: SharedDataFrame,

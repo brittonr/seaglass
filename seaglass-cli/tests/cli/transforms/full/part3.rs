@@ -154,6 +154,83 @@ fn transform_conditional_transform() {
     assert!(content.contains("bob"), "intern unchanged: {content}");
 }
 
+#[test]
+fn transform_conditional_cast() {
+    // `docs/transformations.md`: only the rows where the condition holds are cast, and the
+    // column is widened to a type that holds both results, so the untouched row renders in
+    // the widened type.
+    let (ok, content, stderr) = run_transform(
+        "value,kind\n3,num\n4,txt\n",
+        vec![TransformConfig::with_params(
+            "ConditionalCast",
+            "value",
+            &[("condition", "kind = 'num'"), ("to_type", "Float64")],
+        )],
+    );
+    assert!(ok, "ConditionalCast: {stderr}");
+    assert!(
+        content.contains("3.0") && content.contains("4.0"),
+        "both rows render in the widened float column: {content}"
+    );
+}
+
+#[test]
+fn conditional_cast_boolean_text_nulls_unconvertible_values() {
+    let (ok, content, stderr) = run_transform(
+        "value,kind\ntrue,a\nyes,a\nmaybe,a\n",
+        vec![TransformConfig::with_params(
+            "ConditionalCast",
+            "value",
+            &[("condition", "kind = 'a'"), ("to_type", "Boolean")],
+        )],
+    );
+    assert!(ok, "ConditionalCast Boolean on text: {stderr}");
+    assert_eq!(
+        content,
+        "value,kind\ntrue,a\ntrue,a\n,a\n",
+        "unconvertible text becomes null"
+    );
+}
+
+#[test]
+fn conditional_cast_boolean_refuses_a_date_column() {
+    let (ok, _content, stderr) = run_transform(
+        "day\n2024-01-15\n",
+        vec![
+            TransformConfig::with_params("ParseDate", "day", &[("format", "%Y-%m-%d")]),
+            TransformConfig::with_params(
+                "ConditionalCast",
+                "day",
+                &[("condition", "day IS NOT NULL"), ("to_type", "Boolean")],
+            ),
+        ],
+    );
+    assert!(!ok, "ConditionalCast Boolean on a date must fail: {stderr}");
+    assert!(
+        stderr.contains("a Boolean conditional cast cannot combine with a date")
+            && stderr.contains("FormatDate")
+            && stderr.contains("ToBoolean"),
+        "the failure explains the incompatible branches: {stderr}"
+    );
+}
+
+#[test]
+fn null_text_column_passes_through_text_steps() {
+    let (ok, content, stderr) = run_transform(
+        "x\n1\n",
+        vec![
+            TransformConfig::with_params(
+                "SqlQuery",
+                "*",
+                &[("query", "SELECT NULL AS v FROM input")],
+            ),
+            TransformConfig::simple("UpperCase", "v"),
+        ],
+    );
+    assert!(ok, "text steps on a null column: {stderr}");
+    assert_eq!(content, "v\n\n", "the null value stays null");
+}
+
 // ===========================================================================
 // DateTime transformations (using string dates)
 // ===========================================================================
@@ -171,6 +248,23 @@ fn transform_parse_date_and_extract_year() {
     assert!(content.contains("year"), "year column: {content}");
     assert!(content.contains("2024"), "year 2024: {content}");
     assert!(content.contains("2023"), "year 2023: {content}");
+}
+
+#[test]
+fn extract_hour_requires_a_datetime() {
+    let (ok, _content, stderr) = run_transform(
+        "date_str\n2024-01-15\n",
+        vec![
+            TransformConfig::with_params("ParseDate", "date_str", &[("format", "%Y-%m-%d")]),
+            TransformConfig::simple("ExtractHour", "date_str"),
+        ],
+    );
+    assert!(!ok, "ExtractHour on a date must fail: {stderr}");
+    assert!(
+        stderr.contains("ExtractHour needs a datetime column")
+            && stderr.contains("a date has no time of day"),
+        "the failure explains the date input: {stderr}"
+    );
 }
 
 #[test]

@@ -12,30 +12,9 @@
 // r[verify seaglass.effect_attempt_extraction.publication.scenario.blocked]
 // r[verify seaglass.effect_attempt_extraction.publication.scenario.non-claim]
 
-/// Declared sink write mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PluginSinkWriteMode {
-    DryRunOnly,
-    CreateOrOverwrite,
-    IdempotentUpsert,
-    AppendWithIdempotencyKey,
-    TransactionalCommit,
-    CompensatingRollback,
-    Unsupported,
-}
-
-/// Sink write declaration evaluated before write authority admission.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PluginSinkDeclaration {
-    pub mode: PluginSinkWriteMode,
-    pub supports_dry_run: bool,
-    pub requires_idempotency_key: bool,
-    pub supports_retry: bool,
-    pub supports_transactional_commit: bool,
-    pub supports_rollback: bool,
-    pub idempotency_key_scope: Option<String>,
-}
+// PluginSinkWriteMode, PluginSinkDeclaration, SharedSinkTargetKind, SharedSinkFormat,
+// SharedSinkWriteMode, SharedSinkTargetFacts, SharedSinkBoundsFacts, and SharedSinkPolicyFacts
+// are canonically defined in `seaglass-process-port-wire` and re-exported through `crate::abi`.
 
 /// Sink declaration validation diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -98,46 +77,6 @@ pub struct PluginSinkReceiptCorrelation {
     pub payload_identity: Option<String>,
 }
 
-/// Canonical connector family for sink policy facts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SharedSinkTargetKind {
-    Memory,
-    NativeFile,
-    StreamingFile,
-    LocalFile,
-    LocalDuckDb,
-    S3ObjectStore,
-    HttpWebhook,
-    Postgres,
-}
-
-/// Canonical sink payload format vocabulary shared by adapters and receipts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SharedSinkFormat {
-    ArrowIpc,
-    Parquet,
-    Csv,
-    Json,
-    GeneratedXml,
-    Xlsx,
-    Binary,
-    TableRows,
-}
-
-/// Canonical sink write-mode vocabulary shared by adapters and receipts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SharedSinkWriteMode {
-    DryRun,
-    Create,
-    Overwrite,
-    Append,
-    Upsert,
-    TransactionalCommit,
-}
-
 /// Shared denial classes used before adapter-specific sink diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -154,38 +93,6 @@ pub enum SharedSinkDenialClass {
     TransactionRequired,
     SchemaRequired,
     BoundsRequired,
-}
-
-/// Deterministic target identity and authority facts for a sink request.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SharedSinkTargetFacts {
-    pub kind: SharedSinkTargetKind,
-    pub identity: String,
-    pub authority_ref: Option<String>,
-}
-
-/// Explicit bounds facts consumed by sink policy planning.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SharedSinkBoundsFacts {
-    pub max_rows: Option<u64>,
-    pub max_bytes: Option<u64>,
-}
-
-/// Canonical sink policy facts consumed before adapter side effects.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SharedSinkPolicyFacts {
-    pub target: SharedSinkTargetFacts,
-    pub format: SharedSinkFormat,
-    pub write_mode: SharedSinkWriteMode,
-    pub allow_overwrite: bool,
-    pub require_idempotency: bool,
-    pub idempotency_key: Option<String>,
-    pub supports_retry: bool,
-    pub timeout_millis: Option<u64>,
-    pub transaction_ref: Option<String>,
-    pub bounds: SharedSinkBoundsFacts,
-    pub accepted_schema_columns: Vec<String>,
-    pub redaction_fields: Vec<String>,
 }
 
 /// Deterministic policy decision with shared denial class plus adapter-local context.
@@ -596,23 +503,29 @@ fn network_timeout_required(kind: SharedSinkTargetKind) -> bool {
         SharedSinkTargetKind::S3ObjectStore
             | SharedSinkTargetKind::HttpWebhook
             | SharedSinkTargetKind::Postgres
+            | SharedSinkTargetKind::MySql
+            | SharedSinkTargetKind::ExternalProcess
     )
 }
 
-fn transaction_required(kind: SharedSinkTargetKind, mode: SharedSinkWriteMode) -> bool {
-    matches!(
+const fn transaction_required(kind: SharedSinkTargetKind, mode: SharedSinkWriteMode) -> bool {
+    (matches!(
         kind,
         SharedSinkTargetKind::Postgres | SharedSinkTargetKind::LocalDuckDb
     ) && matches!(
         mode,
         SharedSinkWriteMode::TransactionalCommit | SharedSinkWriteMode::Upsert
-    )
+    )) || (matches!(kind, SharedSinkTargetKind::ExternalProcess)
+        && matches!(mode, SharedSinkWriteMode::TransactionalCommit))
 }
 
 fn schema_required(kind: SharedSinkTargetKind) -> bool {
     matches!(
         kind,
-        SharedSinkTargetKind::LocalDuckDb | SharedSinkTargetKind::Postgres
+        SharedSinkTargetKind::LocalDuckDb
+            | SharedSinkTargetKind::LocalSqlite
+            | SharedSinkTargetKind::Postgres
+            | SharedSinkTargetKind::MySql
     )
 }
 
@@ -637,6 +550,7 @@ const fn target_supports_format(kind: SharedSinkTargetKind, format: SharedSinkFo
                 | SharedSinkFormat::Json
                 | SharedSinkFormat::GeneratedXml
                 | SharedSinkFormat::Xlsx
+                | SharedSinkFormat::Xls
                 | SharedSinkFormat::ArrowIpc
         ),
         SharedSinkTargetKind::StreamingFile => matches!(
@@ -645,6 +559,7 @@ const fn target_supports_format(kind: SharedSinkTargetKind, format: SharedSinkFo
                 | SharedSinkFormat::Parquet
                 | SharedSinkFormat::Json
                 | SharedSinkFormat::GeneratedXml
+                | SharedSinkFormat::Xlsx
         ),
         SharedSinkTargetKind::LocalFile => matches!(
             format,
@@ -654,12 +569,18 @@ const fn target_supports_format(kind: SharedSinkTargetKind, format: SharedSinkFo
             format,
             SharedSinkFormat::TableRows | SharedSinkFormat::ArrowIpc | SharedSinkFormat::Parquet
         ),
+        SharedSinkTargetKind::LocalSqlite => matches!(format, SharedSinkFormat::Parquet),
         SharedSinkTargetKind::S3ObjectStore => matches!(
             format,
             SharedSinkFormat::ArrowIpc | SharedSinkFormat::Parquet | SharedSinkFormat::Binary
         ),
         SharedSinkTargetKind::HttpWebhook => matches!(format, SharedSinkFormat::Json),
         SharedSinkTargetKind::Postgres => matches!(format, SharedSinkFormat::TableRows),
+        SharedSinkTargetKind::MySql => matches!(format, SharedSinkFormat::Parquet),
+        SharedSinkTargetKind::ExternalProcess => matches!(
+            format,
+            SharedSinkFormat::Parquet | SharedSinkFormat::ArrowIpc | SharedSinkFormat::Json
+        ),
     }
 }
 
@@ -687,17 +608,83 @@ const fn target_supports_write_mode(kind: SharedSinkTargetKind, mode: SharedSink
                 | SharedSinkWriteMode::Overwrite
                 | SharedSinkWriteMode::TransactionalCommit
         ),
+        SharedSinkTargetKind::LocalSqlite => matches!(
+            mode,
+            SharedSinkWriteMode::Create
+                | SharedSinkWriteMode::Overwrite
+                | SharedSinkWriteMode::Append
+        ),
         SharedSinkTargetKind::Postgres => matches!(
             mode,
             SharedSinkWriteMode::Append
                 | SharedSinkWriteMode::Upsert
                 | SharedSinkWriteMode::TransactionalCommit
         ),
+        SharedSinkTargetKind::MySql => matches!(
+            mode,
+            SharedSinkWriteMode::Create
+                | SharedSinkWriteMode::Overwrite
+                | SharedSinkWriteMode::Append
+        ),
         SharedSinkTargetKind::S3ObjectStore => matches!(
             mode,
             SharedSinkWriteMode::Create | SharedSinkWriteMode::Overwrite
         ),
         SharedSinkTargetKind::HttpWebhook => matches!(mode, SharedSinkWriteMode::Append),
+        SharedSinkTargetKind::ExternalProcess => matches!(
+            mode,
+            SharedSinkWriteMode::DryRun
+                | SharedSinkWriteMode::Create
+                | SharedSinkWriteMode::Overwrite
+                | SharedSinkWriteMode::Append
+                | SharedSinkWriteMode::Upsert
+                | SharedSinkWriteMode::TransactionalCommit
+        ),
+    }
+}
+
+/// Check that a planned sink write mode is authorized by the endpoint's declared sink semantics.
+pub fn validate_sink_mode_against_declaration(
+    mode: SharedSinkWriteMode,
+    declaration: &PluginSinkDeclaration,
+) -> Result<(), String> {
+    let validation = validate_plugin_sink_declaration(declaration);
+    if !validation.admitted {
+        return Err("sink endpoint declaration is invalid".to_string());
+    }
+    if mode == SharedSinkWriteMode::DryRun {
+        return if declaration.supports_dry_run {
+            Ok(())
+        } else {
+            Err("sink endpoint declaration does not authorize dry_run mode".to_string())
+        };
+    }
+    let allowed = match declaration.mode {
+        PluginSinkWriteMode::DryRunOnly => false,
+        PluginSinkWriteMode::CreateOrOverwrite => {
+            matches!(
+                mode,
+                SharedSinkWriteMode::Create | SharedSinkWriteMode::Overwrite
+            )
+        }
+        PluginSinkWriteMode::IdempotentUpsert => mode == SharedSinkWriteMode::Upsert,
+        PluginSinkWriteMode::AppendWithIdempotencyKey => mode == SharedSinkWriteMode::Append,
+        PluginSinkWriteMode::TransactionalCommit => {
+            mode == SharedSinkWriteMode::TransactionalCommit
+        }
+        PluginSinkWriteMode::CompensatingRollback => matches!(
+            mode,
+            SharedSinkWriteMode::Create
+                | SharedSinkWriteMode::Overwrite
+                | SharedSinkWriteMode::Append
+                | SharedSinkWriteMode::Upsert
+        ),
+        PluginSinkWriteMode::Unsupported => false,
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err("planned sink write_mode conflicts with endpoint sink_declaration".to_string())
     }
 }
 
@@ -854,6 +841,7 @@ mod sink_semantics_tests {
             transaction_ref: Some(TEST_TRANSACTION.to_string()),
             status,
             diagnostics: Vec::new(),
+            provenance_edges: Vec::new(),
         }
     }
 
@@ -867,6 +855,16 @@ mod sink_semantics_tests {
             ),
             policy(
                 SharedSinkTargetKind::NativeFile,
+                SharedSinkFormat::Xlsx,
+                SharedSinkWriteMode::Create,
+            ),
+            policy(
+                SharedSinkTargetKind::NativeFile,
+                SharedSinkFormat::Xls,
+                SharedSinkWriteMode::Create,
+            ),
+            policy(
+                SharedSinkTargetKind::StreamingFile,
                 SharedSinkFormat::Xlsx,
                 SharedSinkWriteMode::Create,
             ),
@@ -905,6 +903,26 @@ mod sink_semantics_tests {
                 SharedSinkFormat::Parquet,
                 SharedSinkWriteMode::Overwrite,
             ),
+            policy(
+                SharedSinkTargetKind::LocalSqlite,
+                SharedSinkFormat::Parquet,
+                SharedSinkWriteMode::Create,
+            ),
+            policy(
+                SharedSinkTargetKind::LocalSqlite,
+                SharedSinkFormat::Parquet,
+                SharedSinkWriteMode::Append,
+            ),
+            policy(
+                SharedSinkTargetKind::MySql,
+                SharedSinkFormat::Parquet,
+                SharedSinkWriteMode::Overwrite,
+            ),
+            policy(
+                SharedSinkTargetKind::MySql,
+                SharedSinkFormat::Parquet,
+                SharedSinkWriteMode::Append,
+            ),
         ];
 
         for facts in cases {
@@ -932,11 +950,32 @@ mod sink_semantics_tests {
             SharedSinkFormat::Parquet,
             SharedSinkWriteMode::Append,
         );
-        let unsupported_streaming_xlsx = policy(
+        let unsupported_streaming_xls = policy(
             SharedSinkTargetKind::StreamingFile,
-            SharedSinkFormat::Xlsx,
+            SharedSinkFormat::Xls,
             SharedSinkWriteMode::Create,
         );
+        let unsupported_sqlite_format = policy(
+            SharedSinkTargetKind::LocalSqlite,
+            SharedSinkFormat::ArrowIpc,
+            SharedSinkWriteMode::Create,
+        );
+        let unsupported_sqlite_mode = policy(
+            SharedSinkTargetKind::LocalSqlite,
+            SharedSinkFormat::Parquet,
+            SharedSinkWriteMode::Upsert,
+        );
+        let unsupported_mysql_mode = policy(
+            SharedSinkTargetKind::MySql,
+            SharedSinkFormat::Parquet,
+            SharedSinkWriteMode::Upsert,
+        );
+        let mut mysql_without_timeout = policy(
+            SharedSinkTargetKind::MySql,
+            SharedSinkFormat::Parquet,
+            SharedSinkWriteMode::Create,
+        );
+        mysql_without_timeout.timeout_millis = None;
         let mut raw_authority = policy(
             SharedSinkTargetKind::Postgres,
             SharedSinkFormat::TableRows,
@@ -958,9 +997,22 @@ mod sink_semantics_tests {
             Some(SharedSinkDenialClass::UnsupportedFormat)
         );
         assert_eq!(
-            evaluate_shared_sink_policy(&unsupported_streaming_xlsx).denial_class,
+            evaluate_shared_sink_policy(&unsupported_streaming_xls).denial_class,
             Some(SharedSinkDenialClass::UnsupportedFormat)
         );
+        assert_eq!(
+            evaluate_shared_sink_policy(&unsupported_sqlite_format).denial_class,
+            Some(SharedSinkDenialClass::UnsupportedFormat)
+        );
+        assert_eq!(
+            evaluate_shared_sink_policy(&unsupported_sqlite_mode).denial_class,
+            Some(SharedSinkDenialClass::UnsupportedWriteMode)
+        );
+        assert_eq!(
+            evaluate_shared_sink_policy(&unsupported_mysql_mode).denial_class,
+            Some(SharedSinkDenialClass::UnsupportedWriteMode)
+        );
+        assert!(!evaluate_shared_sink_policy(&mysql_without_timeout).admitted);
         assert_eq!(
             evaluate_shared_sink_policy(&raw_authority).denial_class,
             Some(SharedSinkDenialClass::RawAuthorityMaterial)
@@ -1039,11 +1091,9 @@ mod sink_semantics_tests {
         let validation = validate_plugin_sink_declaration(&invalid);
 
         assert!(!validation.admitted);
-        assert!(
-            validation
-                .diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.code == "plugin_sink_idempotency_missing")
-        );
+        assert!(validation
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "plugin_sink_idempotency_missing"));
     }
 }

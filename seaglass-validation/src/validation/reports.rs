@@ -157,7 +157,6 @@ impl ValidationReportService {
     }
 
     /// Convert report to markdown
-    /// Tiger Style: Use write! macro to avoid intermediate string allocations.
     pub fn to_markdown(
         &self,
         report: &super::ValidationReport,
@@ -170,7 +169,6 @@ impl ValidationReportService {
             }};
         }
 
-        // Tiger Style: Estimate capacity to avoid reallocations.
         // Base report ~500 bytes + ~200 bytes per recommendation.
         let mut markdown = String::with_capacity(
             REPORT_MARKDOWN_BASE_CAPACITY_BYTE_COUNT.saturating_add(

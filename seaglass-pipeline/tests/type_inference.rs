@@ -10,7 +10,6 @@ use seaglass_types::pipeline::transformation::Transformation;
 const COLUMN_VALUE: &str = "val";
 const COLUMN_NAME: &str = "name";
 const COLUMN_PRICE: &str = "price";
-const UNKNOWN_COLUMN: &str = "nonexistent";
 const NAME_ALICE: &str = "Alice";
 const NAME_BOB: &str = "Bob";
 const TRANSFORMATION_UPPERCASE: &str = "UpperCase";
@@ -111,10 +110,4 @@ fn inferred_type_to_polars() {
         InferredType::String.to_polars_type(),
         Some(DataType::String)
     );
-}
-
-#[test]
-fn needs_conversion_unknown_column() {
-    let engine = TypeInferenceEngine::new();
-    assert!(!engine.needs_conversion(UNKNOWN_COLUMN, &InferredType::String));
 }

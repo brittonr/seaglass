@@ -148,3 +148,59 @@ fn numeric_empty_dataframe() {
     };
     assert_eq!(result.height(), 0);
 }
+
+fn execute_error(name: &str, column: &str, params: HashMap<String, String>) -> Option<String> {
+    ensure_registry();
+    let lookup = get_transformation(name);
+    assert!(lookup.is_ok(), "{name} lookup should succeed");
+    let Ok(Some(transformation)) = lookup else {
+        return None;
+    };
+    let args = TransformationArgs {
+        column: column.to_string(),
+        params,
+        where_clause: None,
+    };
+    transformation
+        .execute(&args)
+        .err()
+        .map(|error| error.to_string())
+}
+
+#[test]
+fn round_refuses_more_than_ten_decimal_places() {
+    // 99 places returned 1.2340000000000002 for 1.234, and 400 places overflowed the scale
+    // factor and turned every value into NaN, both with a successful run.
+    for decimals in ["11", "99", "400", "4294967295"] {
+        let mut params = HashMap::new();
+        params.insert("decimals".to_string(), decimals.to_string());
+        let message = execute_error("Round", "val", params);
+        assert_eq!(
+            message.as_deref(),
+            Some(
+                format!(
+                    "Invalid parameter value '{decimals}' for decimals: must be an integer from 0 through 10"
+                )
+                .as_str()
+            ),
+            "decimals = {decimals}"
+        );
+    }
+}
+
+#[test]
+fn round_keeps_ten_decimal_places() {
+    let mut params = HashMap::new();
+    params.insert("decimals".into(), "10".into());
+    let Some(df) = data_frame_or_none(df! { "val" => &[1.23456789012f64] }, "ten place fixture")
+    else {
+        return;
+    };
+    let Some(result) = apply_transform("Round", df, "val", params) else {
+        return;
+    };
+    let Some(values) = float_values(&result, "val") else {
+        return;
+    };
+    assert_eq!(values, vec![1.2345678901]);
+}

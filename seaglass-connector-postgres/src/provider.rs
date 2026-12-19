@@ -55,6 +55,7 @@ where
                 EndpointMode::Sink,
                 ProviderCapability::SinkWrite,
             )],
+            transform_endpoints: Vec::new(),
         }
     }
 }

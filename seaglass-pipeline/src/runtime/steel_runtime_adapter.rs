@@ -6,6 +6,10 @@
 //! durable transformation parameters and Steel values; they do not touch files,
 //! clocks, networks, process state, or the Steel VM.
 
+// thiserror derives `Self { source }` from a `#[from] source` field declaration; the
+// generated initializers trip `redundant_field_names` at the field's span.
+#![allow(clippy::redundant_field_names)]
+
 use super::table::{RuntimeColumn, RuntimeTable, RuntimeTableError, RuntimeValue};
 use seaglass_kernel::pipeline::{PipelineSpec, TransformationSpec};
 use seaglass_steel::request_owner::{
@@ -299,7 +303,7 @@ pub fn prepare_enabled_steel_transformations(
             let spec =
                 steel_transformation_from_durable_spec(transformation).map_err(|source| {
                     SteelRuntimeExecutionError::Mapping {
-                        node_id: node.id.clone(),
+                        node_id: node.id.to_string(),
                         transformation_order: transformation.order,
                         source,
                     }
@@ -309,7 +313,7 @@ pub fn prepare_enabled_steel_transformations(
             let transformation_id = spec.id.clone();
             let output_contract = spec.request.output.clone();
             prepared.push(PreparedSteelTransformation {
-                node_id: node.id.clone(),
+                node_id: node.id.to_string(),
                 transformation_id,
                 transformation_order: transformation.order,
                 identity,
@@ -1020,7 +1024,10 @@ mod tests {
     fn runtime_path_skips_disabled_steel_transformations() {
         let mut transformation = steel_transformation(sample_params());
         transformation.enabled = false;
-        let mut node = NodeSpec::new("node-1", "steel node");
+        let mut node = NodeSpec::new(
+            ("node-1").try_into().expect("valid fixture ID"),
+            "steel node",
+        );
         node.transformations.push(transformation);
         let pipeline = PipelineSpec {
             pipeline: vec![node],
@@ -1302,7 +1309,10 @@ mod tests {
     }
 
     fn steel_pipeline(params: BTreeMap<String, String>) -> PipelineSpec {
-        let mut node = NodeSpec::new(SAMPLE_NODE_ID, "steel node");
+        let mut node = NodeSpec::new(
+            (SAMPLE_NODE_ID).try_into().expect("valid fixture ID"),
+            "steel node",
+        );
         node.transformations.push(steel_transformation(params));
         PipelineSpec {
             pipeline: vec![node],

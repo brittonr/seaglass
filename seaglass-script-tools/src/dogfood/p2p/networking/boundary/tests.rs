@@ -64,11 +64,14 @@ fn rejects_not_ready_evidence_family() {
         .contains("evidence family must be ready after promotion"));
 }
 
+const RELEASE_RAIL_SOURCE_FILE: &str =
+    "seaglass-script-tools/src/dogfood/release/readiness/commands.rs";
+
 #[test]
 fn rejects_release_rail_without_profile_delegation() {
     let temp = fixture_repo();
     std::fs::write(
-            temp.path().join(RELEASE_RAIL_SOURCE),
+            temp.path().join(RELEASE_RAIL_SOURCE_FILE),
             "const SUMMARY_SCOPE: &str = \"internal dogfood readiness only; not public production readiness\"; p2p\n",
         )
         .unwrap();
@@ -112,7 +115,7 @@ fn fixture_repo() -> tempfile::TempDir {
     );
     write_file(
         temp.path(),
-        RELEASE_RAIL_SOURCE,
+        RELEASE_RAIL_SOURCE_FILE,
         "--profile readiness-profile scripts/check-dogfood-readiness-profile.sh p2p\n",
     );
     temp

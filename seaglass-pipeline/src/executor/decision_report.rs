@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use crate::schema::{Node, NodeExecutionState, Pipeline};
 use seaglass_kernel::pipeline::input::InputSource;
 
-use super::ExecutionOptions;
 use super::materialization::MaterializationPolicy;
 use super::planner::{
     ExecutionFacts, ExecutionPlan, FactSource, FileArtifactDirection, PolicyOutcome,
     SchedulerPolicy, SinkPolicy, StreamingChunkEstimate, StreamingExecutionMode,
 };
+use super::ExecutionOptions;
 
 const DECISION_REPORT_SCHEMA_VERSION: u32 = 1;
 const FACT_FIRST_INPUT_SIZE: &str = "first_input_file_size_bytes";
@@ -361,7 +361,7 @@ fn plan_outcome_decision(outcome: &PolicyOutcome) -> PlanOutcomeDecision {
 fn scheduler_decision(scheduler: SchedulerPolicy) -> SchedulerDecision {
     match scheduler {
         SchedulerPolicy::Sequential => SchedulerDecision::Sequential,
-        SchedulerPolicy::Parallel => SchedulerDecision::Parallel,
+        SchedulerPolicy::Parallel { .. } => SchedulerDecision::Parallel,
     }
 }
 
@@ -440,7 +440,7 @@ fn node_decision(
     mode: DecisionReportMode,
 ) -> NodeDecision {
     NodeDecision {
-        node_id: node.id.clone(),
+        node_id: node.id.to_string(),
         transformation_family: transformation_family(node),
         action: node_action(node, mode),
         reason: node_reason(node, mode),
@@ -517,8 +517,9 @@ fn validation_decision(node: &Node, mode: DecisionReportMode) -> ValidationDecis
             warning_count: 0,
         };
     };
-    let error_count = report.errors.len();
-    let warning_count = report.warnings.len();
+    let counts = report.issue_counts();
+    let error_count = counts.errors;
+    let warning_count = counts.warnings;
     let status = if error_count > 0 {
         ValidationStatusCode::Failed
     } else if warning_count > 0 {
@@ -560,7 +561,7 @@ fn cache_decision(
             Some(node_identity_fingerprint(node)),
         );
     }
-    if node.has_conditional_split() {
+    if node.has_enabled_conditional_split() {
         return cache_status(
             CacheStatusCode::Bypassed,
             CacheReasonCode::ConditionalSplit,
@@ -620,7 +621,7 @@ fn node_sink_decision(node: &Node, plan: &ExecutionPlan) -> NodeSinkDecision {
         .groups
         .last()
         .and_then(|group| group.node_ids.last())
-        .is_some_and(|last_id| last_id == &node.id);
+        .is_some_and(|last_id| last_id == node.id.as_str());
     if is_last_planned_node {
         return match plan.sink {
             SinkPolicy::Memory => NodeSinkDecision::MemoryOnly,
@@ -744,7 +745,7 @@ mod tests {
 
     use super::*;
     use crate::executor::planner::{ExecutionFacts, FactSource, StreamingChunkEstimate};
-    use crate::executor::{ExecutionOptions, StreamingProgressFacts, planner};
+    use crate::executor::{planner, ExecutionOptions, StreamingProgressFacts};
     use crate::schema::{NodeExecutionState, Pipeline};
     use seaglass_types::parsed::TransformationType;
     use seaglass_types::pipeline::{Node, Transformation};
@@ -755,7 +756,10 @@ mod tests {
     const TEST_CHUNK_COUNT: usize = 2;
 
     fn pipeline_with_transform() -> Pipeline {
-        let mut node = Node::new(TEST_NODE_ID, TEST_NODE_NAME);
+        let mut node = Node::new(
+            (TEST_NODE_ID).try_into().expect("valid fixture ID"),
+            TEST_NODE_NAME,
+        );
         node.transformations.push(Transformation {
             type_name: TransformationType::RenameColumn,
             enabled: true,
@@ -860,10 +864,11 @@ mod tests {
     #[test]
     fn streaming_mode_is_reported_without_inferring_from_sink_side_effects() {
         let mut pipeline = pipeline_with_transform();
-        pipeline.io.input_files = vec!["source.csv".to_string()];
-        pipeline.io.output_file = Some("out.csv".to_string());
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Csv;
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.csv".to_string()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         let facts = known_facts();
         let options = ExecutionOptions {
             enable_streaming: true,
@@ -886,13 +891,11 @@ mod tests {
             report.plan.streaming_mode.mode,
             StreamingModeCode::SourceBounded
         );
-        assert!(
-            report
-                .plan
-                .streaming_mode
-                .reason
-                .contains("csv source to csv sink")
-        );
+        assert!(report
+            .plan
+            .streaming_mode
+            .reason
+            .contains("csv source to csv sink"));
     }
 
     #[test]
@@ -964,10 +967,8 @@ mod tests {
             diagnostic.code == DIAGNOSTIC_FACT_UNKNOWN
                 && diagnostic.field == FACT_STREAMING_CHUNK_ESTIMATE
         }));
-        assert!(
-            !serde_json::to_string(&report)
-                .expect("report should serialize")
-                .contains("secret")
-        );
+        assert!(!serde_json::to_string(&report)
+            .expect("report should serialize")
+            .contains("secret"));
     }
 }

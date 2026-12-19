@@ -18,7 +18,6 @@ use super::ExecutorError;
 pub fn topological_sort(nodes: &[Node]) -> Result<Vec<String>, ExecutorError> {
     tracing::debug!("Starting topological sort for {} nodes", nodes.len());
 
-    // AIDEV-NOTE: Cycle detection prevents infinite loops in pipeline execution
     let dag = crate::dag::PipelineDag::from_nodes(nodes);
     dag.topological_sort()
         .map_err(|_| ExecutorError::CyclicDependency)
@@ -65,15 +64,6 @@ pub fn execute_nodes_in_order_at(
     options: &crate::executor::ExecutionOptions,
     now_utc: DateTime<Utc>,
 ) -> Result<(), ExecutorError> {
-    use crate::debug::ExecutorDebugger;
-
-    debug_assert!(
-        pipeline
-            .pipeline
-            .iter()
-            .all(|node| !node.id.trim().is_empty()),
-        "pipeline nodes must have stable non-empty ids"
-    );
     debug_assert!(
         node_outputs.keys().all(|key| !key.trim().is_empty()),
         "node output keys must not be empty"
@@ -82,6 +72,19 @@ pub fn execute_nodes_in_order_at(
     validate_node_dependencies(pipeline)?;
 
     let ordered_nodes = topological_sort(&pipeline.pipeline)?;
+    // Compute the behavior identity once for this traversal. Without a canonical
+    // identity the direct executor can still run, but cannot prove cache replay.
+    let cache_identity = if cache.is_enabled() {
+        match pipeline.try_identity() {
+            Ok(identity) => Some(identity),
+            Err(error) => {
+                tracing::warn!(%error, "pipeline identity unavailable; bypassing direct DAG cache");
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     tracing::debug!(
         "Executing {} nodes in topological order",
@@ -90,24 +93,6 @@ pub fn execute_nodes_in_order_at(
 
     for node_id in ordered_nodes {
         let node_idx = find_node_index(pipeline, &node_id)?;
-
-        // Log node dependencies
-        let node = &pipeline.pipeline[node_idx];
-        let mut deps = match &node.input_source {
-            crate::InputSource::Original | crate::InputSource::File => Vec::new(),
-            crate::InputSource::Node(source_node_id)
-            | crate::InputSource::NodeUnmatched(source_node_id) => {
-                vec![source_node_id.clone()]
-            }
-        };
-        // Include join_source in dependency tracking
-        if let Some(
-            crate::InputSource::Node(ref join_id) | crate::InputSource::NodeUnmatched(ref join_id),
-        ) = node.join_source
-        {
-            deps.push(join_id.clone());
-        }
-        ExecutorDebugger::log_dependency_resolution(&node_id, &deps);
 
         super::node_execution::process_node(
             pipeline,
@@ -118,6 +103,7 @@ pub fn execute_nodes_in_order_at(
                 memory_tracker,
                 options,
                 now_utc,
+                cache_identity.as_ref(),
             ),
         )?;
     }
@@ -152,13 +138,6 @@ pub fn get_node_input_dataframe(
     pipeline: &Pipeline,
     node_n: usize,
 ) -> Result<SharedDataFrame, ExecutorError> {
-    debug_assert!(
-        pipeline
-            .pipeline
-            .iter()
-            .all(|node| !node.id.trim().is_empty()),
-        "pipeline nodes must have stable non-empty ids"
-    );
     let node = pipeline.pipeline.get(node_n).ok_or_else(|| {
         ExecutorError::NodeDependency(format!("Node at index {node_n} not found in pipeline"))
     })?;
@@ -216,7 +195,7 @@ pub fn get_final_output(
     input_df: SharedDataFrame,
 ) -> Result<SharedDataFrame, ExecutorError> {
     if let Some(last_node) = pipeline.pipeline.last() {
-        match node_outputs.get(&last_node.id) {
+        match node_outputs.get(last_node.id.as_str()) {
             Some(df) => Ok(df.clone()),
             None => {
                 // If last node has no output, return its input
@@ -240,7 +219,7 @@ pub fn validate_node_dependencies(pipeline: &Pipeline) -> Result<(), ExecutorErr
     let available_nodes: Vec<String> = pipeline
         .pipeline
         .iter()
-        .map(|node| node.id.clone())
+        .map(|node| node.id.to_string())
         .collect();
 
     for node in &pipeline.pipeline {
@@ -278,7 +257,7 @@ mod tests {
             .expect("input DataFrame should build")
             .into();
 
-        let mut node = Node::new("sql_now", "SQL now");
+        let mut node = Node::new(("sql_now").try_into().expect("valid fixture ID"), "SQL now");
         node.transformations.push(Transformation {
             type_name: TransformationType::SqlQuery,
             enabled: true,

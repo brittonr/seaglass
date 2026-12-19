@@ -12,9 +12,9 @@
 //! owns deterministic action selection over minimal flow hit-test facts.
 
 use crate::flow::interactions::FlowHitNode;
+use seaglass_kernel::editor::PortRole;
 
 type FlowEndpoint = crate::flow::types::FlowEndpoint;
-type FlowPortRole = crate::flow::types::FlowPortRole;
 type PortRef = crate::flow::types::PortRef;
 
 /// Stable result of determining what action a click should perform on the flow canvas.
@@ -77,6 +77,7 @@ pub enum StablePortClickIntent {
 pub struct StablePortClickUpdate {
     pub new_connecting_from: crate::flow::types::PendingPort,
     pub connecting_from_unmatched: bool,
+    pub connecting_from_role: Option<PortRole>,
     pub dispatch: PortClickDispatch,
 }
 
@@ -111,25 +112,32 @@ fn node_ordinal_for_id<N: FlowHitNode>(
 
 fn clicked_port_ref<N: FlowHitNode>(endpoint: &FlowEndpoint, nodes: &[N]) -> Option<PortRef> {
     node_ordinal_for_id(endpoint.node_id(), nodes)
-        .map(|node| crate::flow::types::PortRef::new(node, endpoint.role().port_kind()))
+        .map(|node| crate::flow::types::PortRef::new(node, endpoint.role().into()))
 }
 
 fn pending_endpoint<N: FlowHitNode>(
     pending: crate::flow::types::PendingPort,
+    role: Option<PortRole>,
     was_unmatched_output: bool,
     nodes: &[N],
 ) -> Option<FlowEndpoint> {
     let port = pending?;
     let node_index = port.node().as_usize()?;
     let node = nodes.get(node_index)?;
+    if let Some(role) = role {
+        if crate::flow::types::PortKind::from(role) != port.kind() {
+            return None;
+        }
+        return Some(FlowEndpoint::new(node.flow_id(), role));
+    }
     let role = if port.is_output() {
         if was_unmatched_output {
-            FlowPortRole::UnmatchedOutput
+            PortRole::UnmatchedOutput
         } else {
-            FlowPortRole::MatchedOutput
+            PortRole::MatchedOutput
         }
     } else {
-        FlowPortRole::PrimaryInput
+        PortRole::PrimaryInput
     };
 
     Some(FlowEndpoint::new(node.flow_id(), role))
@@ -138,10 +146,11 @@ fn pending_endpoint<N: FlowHitNode>(
 /// Reconstruct a typed endpoint for legacy pending visual state.
 pub fn endpoint_from_pending<N: FlowHitNode>(
     pending: crate::flow::types::PendingPort,
+    role: Option<PortRole>,
     was_unmatched_output: bool,
     nodes: &[N],
 ) -> Option<FlowEndpoint> {
-    pending_endpoint(pending, was_unmatched_output, nodes)
+    pending_endpoint(pending, role, was_unmatched_output, nodes)
 }
 
 fn new_pending_endpoint(
@@ -231,11 +240,16 @@ pub fn determine_stable_port_click_intent<N: FlowHitNode>(
         new_endpoint
             .as_ref()
             .map(crate::flow::types::FlowEndpoint::role),
-        Some(FlowPortRole::UnmatchedOutput)
+        Some(PortRole::UnmatchedOutput)
     );
 
     let dispatch = if legacy_connection.is_some() {
-        port_click_dispatch(input.connecting_from_endpoint, &input.endpoint)
+        let source = input.connecting_from_endpoint.as_ref();
+        if input.endpoint.role().is_output() {
+            port_click_dispatch(Some(input.endpoint.clone()), source.unwrap_or(&input.endpoint))
+        } else {
+            port_click_dispatch(input.connecting_from_endpoint, &input.endpoint)
+        }
     } else {
         PortClickDispatch::NoCommand
     };
@@ -243,6 +257,7 @@ pub fn determine_stable_port_click_intent<N: FlowHitNode>(
     StablePortClickIntent::Apply(StablePortClickUpdate {
         new_connecting_from,
         connecting_from_unmatched: is_connecting_from_unmatched,
+        connecting_from_role: new_endpoint.as_ref().map(FlowEndpoint::role),
         dispatch,
     })
 }
@@ -388,24 +403,24 @@ mod tests {
         )
     }
 
-    fn endpoint(node_id: &str, role: FlowPortRole) -> FlowEndpoint {
+    fn endpoint(node_id: &str, role: PortRole) -> FlowEndpoint {
         FlowEndpoint::new(node_id, role)
     }
 
     fn source_output_endpoint() -> FlowEndpoint {
-        endpoint(SOURCE_ID, FlowPortRole::MatchedOutput)
+        endpoint(SOURCE_ID, PortRole::MatchedOutput)
     }
 
     fn unmatched_source_endpoint() -> FlowEndpoint {
-        endpoint(SOURCE_ID, FlowPortRole::UnmatchedOutput)
+        endpoint(SOURCE_ID, PortRole::UnmatchedOutput)
     }
 
     fn target_input_endpoint() -> FlowEndpoint {
-        endpoint(TARGET_ID, FlowPortRole::PrimaryInput)
+        endpoint(TARGET_ID, PortRole::PrimaryInput)
     }
 
     fn target_join_input_endpoint() -> FlowEndpoint {
-        endpoint(TARGET_ID, FlowPortRole::JoinInput)
+        endpoint(TARGET_ID, PortRole::JoinInput)
     }
 
     fn port_click_input(
@@ -570,6 +585,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: Some(source_output_port()),
                 connecting_from_unmatched: false,
+                connecting_from_role: Some(PortRole::MatchedOutput),
                 dispatch: PortClickDispatch::NoCommand,
             })
         );
@@ -588,6 +604,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: Some(source_output_port()),
                 connecting_from_unmatched: true,
+                connecting_from_role: Some(PortRole::UnmatchedOutput),
                 dispatch: PortClickDispatch::NoCommand,
             })
         );
@@ -610,6 +627,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: None,
                 connecting_from_unmatched: false,
+                connecting_from_role: None,
                 dispatch: PortClickDispatch::Standard {
                     from_id: SOURCE_ID.to_string(),
                     to_id: TARGET_ID.to_string(),
@@ -635,6 +653,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: None,
                 connecting_from_unmatched: false,
+                connecting_from_role: None,
                 dispatch: PortClickDispatch::StandardJoin {
                     from_id: SOURCE_ID.to_string(),
                     to_id: TARGET_ID.to_string(),
@@ -660,6 +679,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: None,
                 connecting_from_unmatched: false,
+                connecting_from_role: None,
                 dispatch: PortClickDispatch::UnmatchedJoin {
                     from_id: SOURCE_ID.to_string(),
                     to_id: TARGET_ID.to_string(),
@@ -685,6 +705,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: None,
                 connecting_from_unmatched: false,
+                connecting_from_role: None,
                 dispatch: PortClickDispatch::Unmatched {
                     from_id: SOURCE_ID.to_string(),
                     to_id: TARGET_ID.to_string(),
@@ -698,7 +719,7 @@ mod tests {
         let nodes = nodes();
         let action = determine_stable_port_click_intent(
             port_click_input(
-                endpoint(TARGET_ID, FlowPortRole::MatchedOutput),
+                endpoint(TARGET_ID, PortRole::MatchedOutput),
                 Some(source_output_port()),
                 Some(source_output_endpoint()),
             ),
@@ -710,6 +731,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: Some(source_output_port()),
                 connecting_from_unmatched: false,
+                connecting_from_role: Some(PortRole::MatchedOutput),
                 dispatch: PortClickDispatch::NoCommand,
             })
         );
@@ -722,7 +744,7 @@ mod tests {
             port_click_input(
                 unmatched_source_endpoint(),
                 Some(target_output_port()),
-                Some(endpoint(TARGET_ID, FlowPortRole::MatchedOutput)),
+                Some(endpoint(TARGET_ID, PortRole::MatchedOutput)),
             ),
             &nodes,
         );
@@ -732,17 +754,59 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: Some(target_output_port()),
                 connecting_from_unmatched: false,
+                connecting_from_role: Some(PortRole::MatchedOutput),
                 dispatch: PortClickDispatch::NoCommand,
             })
         );
     }
+    #[test]
+    fn join_input_starts_pending_and_completes_when_output_clicked_second() {
+        let nodes = nodes();
+        let started = determine_stable_port_click_intent(
+            port_click_input(target_join_input_endpoint(), None, None),
+            &nodes,
+        );
+        assert_eq!(
+            started,
+            StablePortClickIntent::Apply(StablePortClickUpdate {
+                new_connecting_from: Some(crate::flow::types::PortRef::new(
+                    crate::flow::types::NodeOrdinal::new(TARGET_INDEX as u32),
+                    crate::flow::types::PortKind::Input,
+                )),
+                connecting_from_unmatched: false,
+                connecting_from_role: Some(PortRole::JoinInput),
+                dispatch: PortClickDispatch::NoCommand,
+            })
+        );
+        let StablePortClickIntent::Apply(update) = started else {
+            panic!("Join input must start a pending connection");
+        };
+        let pending = update.new_connecting_from;
+        let completed = determine_stable_port_click_intent(
+            port_click_input(unmatched_source_endpoint(), pending, Some(target_join_input_endpoint())),
+            &nodes,
+        );
+        assert_eq!(
+            completed,
+            StablePortClickIntent::Apply(StablePortClickUpdate {
+                new_connecting_from: None,
+                connecting_from_unmatched: false,
+                connecting_from_role: None,
+                dispatch: PortClickDispatch::UnmatchedJoin {
+                    from_id: SOURCE_ID.to_string(),
+                    to_id: TARGET_ID.to_string(),
+                },
+            })
+        );
+    }
+
 
     #[test]
     fn stable_port_click_unknown_node_is_noop() {
         let nodes = nodes();
         let action = determine_stable_port_click_intent(
             port_click_input(
-                endpoint(UNKNOWN_ID, FlowPortRole::MatchedOutput),
+                endpoint(UNKNOWN_ID, PortRole::MatchedOutput),
                 None,
                 None,
             ),
@@ -756,7 +820,7 @@ mod tests {
     fn stable_port_click_empty_node_id_is_noop() {
         let nodes = nodes();
         let action = determine_stable_port_click_intent(
-            port_click_input(endpoint(EMPTY_ID, FlowPortRole::MatchedOutput), None, None),
+            port_click_input(endpoint(EMPTY_ID, PortRole::MatchedOutput), None, None),
             &nodes,
         );
 
@@ -768,7 +832,7 @@ mod tests {
         let nodes = nodes();
         let action = determine_stable_port_click_intent(
             port_click_input(
-                endpoint(UNKNOWN_ID, FlowPortRole::UnmatchedOutput),
+                endpoint(UNKNOWN_ID, PortRole::UnmatchedOutput),
                 None,
                 None,
             ),
@@ -795,6 +859,7 @@ mod tests {
             StablePortClickIntent::Apply(StablePortClickUpdate {
                 new_connecting_from: None,
                 connecting_from_unmatched: false,
+                connecting_from_role: None,
                 dispatch: PortClickDispatch::NoCommand,
             })
         );

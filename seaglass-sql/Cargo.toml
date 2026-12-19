@@ -13,24 +13,43 @@ workspace = true
 thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 regex = "1.10"
+libm = "0.2"
+unicode-normalization = "0.1"
+unicode-segmentation = "1.13"
+md-5 = "0.10"
+sha1 = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
+serde_json = { workspace = true }
+percent-encoding = "2"
+strsim = "0.11"
 logos = "0.14"
-sqlparser = "0.39"
-polars = { workspace = true, features = ["lazy", "strings", "regex", "temporal", "dtype-datetime", "dtype-date", "concat_str", "cum_agg", "rank", "cov", "cross_join", "semi_anti_join"] }
-polars-lazy = { workspace = true, features = ["strings", "concat_str", "range"] }
+sqlparser = { version = "0.39", features = ["visitor"] }
+polars = { workspace = true, features = ["lazy", "dtype-decimal", "strings", "regex", "temporal", "dtype-datetime", "dtype-date", "dtype-array", "concat_str", "cum_agg", "rank", "cov", "cross_join", "semi_anti_join", "mode", "is_in", "list_eval", "list_drop_nulls", "list_sets", "list_count", "list_gather", "diff", "repeat_by", "month_start", "month_end", "offset_by", "string_reverse", "string_pad", "replace", "product", "bitwise", "unique_counts", "dtype-u128", "dtype-u8", "dtype-u16"] }
+polars-core = { workspace = true }
+polars-lazy = { workspace = true, features = ["strings", "concat_str", "range", "search_sorted", "meta", "mode", "is_in", "list_eval", "list_drop_nulls", "list_sets", "list_count", "list_gather", "diff", "repeat_by", "month_start", "month_end", "offset_by", "string_reverse", "string_pad", "replace"] }
+polars-utils = { version = "=0.55.2", default-features = false }
 seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
 chrono = { version = "0.4", features = ["serde"] }
+# Same formatter (and version) Polars uses for Float64 -> text casts.
+zmij = "=1.0.23"
 
 [dev-dependencies]
 hegeltest = "0.3.4"
 proptest = { version = "1", default-features = false, features = ["std"] }
 seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
 seaglass-content-identity = { path = "../seaglass-content-identity" }
 sqllogictest = { version = "0.29", default-features = false }
 differential-execution-core = { git = "https://seed.radicle.garden/z2pbwQ4Zd52M4oC1W9bLT3nQem9ay.git", rev = "cad5a7cb6c6502b0ec5dc76c51e03352260d8efd" }
 duckdb = { version = "1.10505", features = ["bundled"] }
+blake3 = "1"
 serde_json = { workspace = true }
 
 [features]
 default = []
 wasm = []
 
+[[example]]
+name = "migration_adapter_demo"
+path = "examples/migrationadapterdemo.rs"

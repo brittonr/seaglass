@@ -30,14 +30,14 @@ fn apply_aggregate_order_by_with_hidden_sort_aggregates(
         .collect::<Vec<(String, Expr)>>();
     let resolved_order_by = order_by
         .iter()
-        .map(|order| sqlparser::ast::OrderByExpr {
-            expr: resolve_aggregate_order_term(&order.expr, projection),
+        .map(|order| Ok(sqlparser::ast::OrderByExpr {
+            expr: resolve_aggregate_order_term(&order.expr, projection)?,
             asc: order.asc,
             nulls_first: order.nulls_first,
-        })
-        .collect::<Vec<_>>();
+        }))
+        .collect::<Result<Vec<_>>>()?;
     validate_aggregate_order_by(&lazy, &resolved_order_by, projection)?;
-    let sort_order_by = order_by
+    let sort_order_by = resolved_order_by
         .iter()
         .enumerate()
         .map(|(index, order)| sqlparser::ast::OrderByExpr {
@@ -46,7 +46,7 @@ fn apply_aggregate_order_by_with_hidden_sort_aggregates(
                 .map(|(marker, _)| {
                     sqlparser::ast::Expr::Identifier(sqlparser::ast::Ident::new(marker))
                 })
-                .unwrap_or_else(|| resolve_aggregate_order_term(&order.expr, projection)),
+                .unwrap_or_else(|| order.expr.clone()),
             asc: order.asc,
             nulls_first: order.nulls_first,
         })

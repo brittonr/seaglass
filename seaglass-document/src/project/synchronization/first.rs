@@ -1,7 +1,7 @@
 impl super::document::ProjectDocument {
     /// Apply a set of pipeline changes using targeted Automerge mutations.
     ///
-    /// Tiger Style: apply the full batch to a staged document first, then swap
+    /// Apply the full batch to a staged document first, then swap
     /// it in only if every change succeeds. This keeps the public contract
     /// fail-fast and atomic.
     pub fn apply_changes(&mut self, changes: &[crate::common::diff::PipelineChange]) -> Result<(), crate::common::error::DocumentError> {
@@ -41,6 +41,12 @@ impl super::document::ProjectDocument {
                     Ok(())
                 })
             }
+            crate::common::diff::PipelineChange::NodeRoleChanged { node_id, role } => {
+                self.mutate_raw_for_storage(|doc| {
+                    let node_obj = find_pipeline_node(doc, node_id)?;
+                    crate::pipeline::writer::put_node_role(doc, &node_obj, *role)
+                })
+            }
             crate::common::diff::PipelineChange::NodePositionChanged { node_id, position } => {
                 validate_node_position_change(node_id, *position)?;
                 self.mutate_raw_for_storage(|doc| {
@@ -56,15 +62,25 @@ impl super::document::ProjectDocument {
                         };
                         put_f64(doc, &pos_obj, crate::pipeline::schema::X, pos.x as f64)?;
                         put_f64(doc, &pos_obj, crate::pipeline::schema::Y, pos.y as f64)?;
+                    } else {
+                        doc.delete(&node_obj, crate::pipeline::schema::POSITION).map_err(|e| {
+                            crate::common::error::DocumentError::HydrateError(format!("delete position: {e}"))
+                        })?;
                     }
                     Ok(())
                 })
             }
             crate::common::diff::PipelineChange::NodeInputSourceChanged { node_id, source } => {
-                validate_node_input_source_change(node_id, source)?;
                 self.mutate_raw_for_storage(|doc| {
                     let node_obj = find_pipeline_node(doc, node_id)?;
-                    put_string(doc, &node_obj, crate::pipeline::schema::INPUT_SOURCE, Some(source.as_str()))?;
+                    crate::pipeline::source_codec::put_input_source(doc, &node_obj, source)?;
+                    Ok(())
+                })
+            }
+            crate::common::diff::PipelineChange::NodeJoinSourceChanged { node_id, source } => {
+                self.mutate_raw_for_storage(|doc| {
+                    let node_obj = find_pipeline_node(doc, node_id)?;
+                    crate::pipeline::source_codec::put_join_source(doc, &node_obj, source.as_ref())?;
                     Ok(())
                 })
             }

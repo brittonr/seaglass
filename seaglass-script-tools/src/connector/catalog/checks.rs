@@ -11,7 +11,11 @@ type JsonObject = serde_json::Map<String, JsonValue>;
 
 const REQUIRED_EVIDENCE_FAMILY_COUNT: usize = REQUIRED_EVIDENCE_FAMILIES.len();
 const LOCAL_DUCKDB_CONNECTOR_ID: &str = "seaglass-local-duckdb";
+const LOCAL_SQLITE_CONNECTOR_ID: &str = "sqlite-local";
+const MYSQL_CONNECTOR_ID: &str = "mysql-database";
 const S3_CONNECTOR_ID: &str = "s3-object-store";
+const GCS_CONNECTOR_ID: &str = "gcs-object-store";
+const AZURE_BLOB_CONNECTOR_ID: &str = "azure-blob-object-store";
 const S3_SUPPORT_TRANSITION_CHANGE: &str = "promote-s3-object-store-to-production";
 const HTTP_WEBHOOK_CONNECTOR_ID: &str = "http-webhook";
 const HTTP_WEBHOOK_SUPPORT_TRANSITION_CHANGE: &str = "promote-http-webhook-to-production";
@@ -20,7 +24,11 @@ const POSTGRES_SUPPORT_TRANSITION_CHANGE: &str = "promote-postgres-database-to-p
 
 const REQUIRED_CONNECTOR_IDS: &[&str] = &[
     LOCAL_DUCKDB_CONNECTOR_ID,
+    LOCAL_SQLITE_CONNECTOR_ID,
+    MYSQL_CONNECTOR_ID,
     S3_CONNECTOR_ID,
+    GCS_CONNECTOR_ID,
+    AZURE_BLOB_CONNECTOR_ID,
     HTTP_WEBHOOK_CONNECTOR_ID,
     POSTGRES_CONNECTOR_ID,
 ];

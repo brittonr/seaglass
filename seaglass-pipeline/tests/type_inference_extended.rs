@@ -13,7 +13,6 @@ const COLUMN_FLAG: &str = "flag";
 const COLUMN_PRICE: &str = "price";
 const COLUMN_TIMESTAMP: &str = "ts";
 const COLUMN_GENERIC: &str = "col";
-const COLUMN_NONEXISTENT: &str = "nonexistent";
 const VALUE_A: &str = "a";
 const VALUE_B: &str = "b";
 const TRANSFORMATION_LOWERCASE: &str = "LowerCase";
@@ -282,7 +281,10 @@ fn analyze_float_column() {
     if !analyze_or_return(&mut engine, &data_frame, ANALYZE_CONTEXT_FLOAT) {
         return;
     }
-    assert!(!engine.needs_conversion(COLUMN_PRICE, &InferredType::Float));
+    assert!(matches!(
+        engine.try_needs_conversion(COLUMN_PRICE, &InferredType::Float),
+        Ok(false)
+    ));
 }
 
 #[test]
@@ -297,7 +299,10 @@ fn analyze_bool_column() {
     if !analyze_or_return(&mut engine, &data_frame, ANALYZE_CONTEXT_BOOL) {
         return;
     }
-    assert!(!engine.needs_conversion(COLUMN_FLAG, &InferredType::Boolean));
+    assert!(matches!(
+        engine.try_needs_conversion(COLUMN_FLAG, &InferredType::Boolean),
+        Ok(false)
+    ));
 }
 
 #[test]
@@ -317,12 +322,6 @@ fn analyze_multiple_columns() {
     }
     assert!(engine.get_required_conversions(COLUMN_NAME).is_empty());
     assert!(engine.get_required_conversions(COLUMN_VALUE).is_empty());
-}
-
-#[test]
-fn needs_conversion_unknown_column() {
-    let engine = TypeInferenceEngine::new();
-    assert!(!engine.needs_conversion(COLUMN_NONEXISTENT, &InferredType::String));
 }
 
 #[test]

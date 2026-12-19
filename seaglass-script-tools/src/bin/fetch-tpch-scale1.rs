@@ -387,6 +387,8 @@ fn convert_with_pinned_polars(
     let status = std::process::Command::new(CONVERTER_TOOL)
         .args([
             CONVERTER_QUIET_FLAG,
+            // `--with` belongs to `uv run`; without the subcommand uv only prints usage.
+            "run",
             "--with",
             CONVERTER_PINNED_POLARS,
             "python",

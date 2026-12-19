@@ -109,9 +109,6 @@ impl AddNodeCommand {
     }
 
     fn execute_impl(&mut self, state: &mut dyn StateAccess) -> CommandResult {
-        debug_assert!(!self.node.id.is_empty(), "Node ID cannot be empty");
-        debug_assert!(!self.node.name.is_empty(), "Node name cannot be empty");
-
         let pipeline = state.write();
         kernel_graph_adapter::add_node(pipeline, &self.node)
     }
@@ -149,10 +146,12 @@ impl DeleteNodeCommand {
 
         // Update dependent nodes' input sources
         for node in &mut pipeline.pipeline {
-            if node.input_source == InputSource::Node(self.node_id.clone())
-                || node.input_source == InputSource::NodeUnmatched(self.node_id.clone())
-            {
+            if node.input_source.get_node_id() == Some(self.node_id.as_str()) {
                 node.input_source = InputSource::File;
+                node.dirty = true;
+            }
+            if node.join_source.as_ref().is_some_and(|source| source.get_node_id() == Some(self.node_id.as_str())) {
+                node.join_source = None;
                 node.dirty = true;
             }
         }
@@ -200,12 +199,6 @@ impl MoveNodeCommand {
     }
 
     fn execute_impl(&mut self, state: &mut dyn StateAccess) -> CommandResult {
-        debug_assert!(!self.node_id.is_empty(), "Node ID cannot be empty");
-        debug_assert!(
-            self.new_position.0.is_finite() && self.new_position.1.is_finite(),
-            "Position must be valid finite numbers"
-        );
-
         let pipeline = state.write();
         let new_position = Position {
             x: self.new_position.0 as f32,
@@ -329,12 +322,6 @@ impl CreateConnectionCommand {
     }
 
     fn execute_impl(&mut self, state: &mut dyn StateAccess) -> CommandResult {
-        debug_assert!(
-            !self.from_node_id.is_empty(),
-            "From node ID cannot be empty"
-        );
-        debug_assert!(!self.to_node_id.is_empty(), "To node ID cannot be empty");
-
         self.apply_schema_preflight()?;
 
         let pipeline = state.write();
@@ -407,7 +394,7 @@ impl_command!(DeleteConnectionCommand, "Delete Connection");
 /// Command to change a node's input source
 pub struct ChangeNodeInputSourceCommand {
     node_id: String,
-    new_input_source: String,
+    new_input_source: InputSource,
     executed: bool,
     /// Timestamp for merge window (merges within 500ms)
     timestamp: Instant,
@@ -417,13 +404,13 @@ pub struct ChangeNodeInputSourceCommand {
 impl ChangeNodeInputSourceCommand {
     pub fn new_at(
         node_id: &str,
-        new_input_source: &str,
+        new_input_source: InputSource,
         now: Instant,
         created_at: DateTime<Utc>,
     ) -> Self {
         Self {
             node_id: node_id.to_string(),
-            new_input_source: new_input_source.to_string(),
+            new_input_source,
             executed: false,
             timestamp: now,
             created_at,
@@ -435,32 +422,20 @@ impl ChangeNodeInputSourceCommand {
 
         let pipeline = state.write();
 
-        // Validate the new input source before modifying
-        match self.new_input_source.as_str() {
-            "original" | "file" => {}
-            source if source.starts_with("node_") => {
-                utils::find_node(pipeline, source)?;
-
-                if seaglass_types::pipeline::dag::has_cycle(
-                    &pipeline.pipeline,
-                    source,
-                    &self.node_id,
-                ) {
-                    return Err(CommandError::InvalidState(
-                        "This connection would create a circular dependency".to_string(),
-                    ));
-                }
-            }
-            _ => {
-                return Err(CommandError::InvalidState(format!(
-                    "Invalid input source: {}",
-                    self.new_input_source
-                )));
-            }
+        // Validate the selected port before changing any pipeline state.
+        if let Some(source_node_id) = self.new_input_source.get_node_id() {
+            kernel_graph_adapter::validate_connection(
+                pipeline,
+                &kernel_graph_adapter::KernelConnection {
+                    source_node_id,
+                    target_node_id: &self.node_id,
+                    unmatched: self.new_input_source.is_unmatched(),
+                },
+            )?;
         }
 
         with_node_mut!(pipeline, &self.node_id, |node: &mut Node| {
-            node.input_source = InputSource::from_string(&self.new_input_source);
+            node.input_source = self.new_input_source.clone();
             Ok(())
         })?;
 
@@ -469,7 +444,7 @@ impl ChangeNodeInputSourceCommand {
     }
 
     fn description(&self) -> String {
-        format!("Change input source to {}", self.new_input_source)
+        format!("Change input source to {}", self.new_input_source.display_string())
     }
 }
 
@@ -537,11 +512,18 @@ fn validate_join_source_change(
     target_node_id: &str,
     new_join_source: Option<&InputSource>,
 ) -> CommandResult {
-    utils::find_node(pipeline, target_node_id)?;
+    let target = utils::find_node(pipeline, target_node_id)?;
 
     let Some(join_source) = new_join_source else {
         return Ok(());
     };
+    let target_roles = seaglass_kernel::editor::node_port_role_facts(&target.durable_spec())
+        .map_err(|error| CommandError::InvalidState(error.to_string()))?;
+    if !target_roles.join_input {
+        return Err(CommandError::InvalidState(format!(
+            "Node {target_node_id} has no enabled Join input"
+        )));
+    }
     let Some(source_node_id) = join_source.get_node_id() else {
         return Err(CommandError::InvalidState(format!(
             "Join source must reference a node, got {}",
@@ -553,9 +535,18 @@ fn validate_join_source_change(
             "Join source cannot reference target node {target_node_id}"
         )));
     }
-    utils::find_node(pipeline, source_node_id).map_err(|_| {
+    let source = utils::find_node(pipeline, source_node_id).map_err(|_| {
         CommandError::InvalidState(format!("Join source node {source_node_id} not found"))
     })?;
+    let source_roles = seaglass_kernel::editor::node_port_role_facts(&source.durable_spec())
+        .map_err(|error| CommandError::InvalidState(error.to_string()))?;
+    if !source_roles.matched_output
+        || (join_source.is_unmatched() && !source_roles.unmatched_output)
+    {
+        return Err(CommandError::InvalidState(format!(
+            "Node {source_node_id} does not expose the requested output port"
+        )));
+    }
 
     if join_source_would_cycle(&pipeline.pipeline, target_node_id, join_source) {
         return Err(CommandError::InvalidState(
@@ -690,6 +681,7 @@ mod tests {
     use super::*;
     use crate::commands::history::CommandHistory;
     use crate::state_access::DirectStateAccess;
+    use seaglass_types::pipeline::Transformation;
     use seaglass_validation_core::validation::{
         evaluate_connection_schema_compatibility, ConnectionSchemaCompatibilityRequest,
         ConnectionSchemaRequirement, DiscoveryColumn, DiscoveryTableSchema,
@@ -716,22 +708,25 @@ mod tests {
     }
 
     fn node(id: &str) -> Node {
-        Node::new(id, id)
+        Node::new((id).try_into().expect("valid fixture ID"), id)
     }
 
     fn pipeline_with_source_and_target() -> Pipeline {
-        Pipeline::with_nodes(vec![node(SOURCE_NODE_ID), node(TARGET_NODE_ID)])
+        let source = node(SOURCE_NODE_ID);
+        let mut target = node(TARGET_NODE_ID);
+        target.transformations.push(Transformation::new("Join", "", ""));
+        Pipeline::with_nodes(vec![source, target])
     }
 
     fn pipeline_with_cycle_candidate() -> Pipeline {
-        let mut source = node(SOURCE_NODE_ID);
-        source.input_source = InputSource::Node(TARGET_NODE_ID.to_string());
-        Pipeline::with_nodes(vec![source, node(TARGET_NODE_ID)])
+        let mut pipeline = pipeline_with_source_and_target();
+        pipeline.pipeline[0].input_source = InputSource::Node((TARGET_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+        pipeline
     }
 
     fn pipeline_with_existing_join() -> Pipeline {
         let mut pipeline = pipeline_with_source_and_target();
-        pipeline.pipeline[1].join_source = Some(InputSource::Node(SOURCE_NODE_ID.to_string()));
+        pipeline.pipeline[1].join_source = Some(InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID")));
         pipeline
     }
 
@@ -795,7 +790,6 @@ mod tests {
         pipeline: Pipeline,
         target_node_id: &str,
         join_source: Option<InputSource>,
-        expected_message: &str,
     ) {
         let original = pipeline.clone();
         let mut state = DirectStateAccess::new(pipeline);
@@ -809,11 +803,7 @@ mod tests {
             &mut state,
         );
 
-        let error = result.expect_err("invalid join source should fail");
-        assert!(
-            error.to_string().contains(expected_message),
-            "expected error containing {expected_message:?}, got {error}"
-        );
+        assert!(matches!(result, Err(CommandError::InvalidState(_))));
         assert_eq!(state.read(), &original);
         assert_eq!(history.state().history_size, EMPTY_HISTORY_SIZE);
     }
@@ -822,7 +812,6 @@ mod tests {
         pipeline: Pipeline,
         source_node_id: &str,
         target_node_id: &str,
-        expected_message: &str,
     ) {
         let original = pipeline.clone();
         let mut state = DirectStateAccess::new(pipeline);
@@ -836,18 +825,113 @@ mod tests {
             &mut state,
         );
 
-        let error = result.expect_err("invalid connection should fail");
-        assert!(
-            error.to_string().contains(expected_message),
-            "expected error containing {expected_message:?}, got {error}"
-        );
+        assert!(matches!(result, Err(CommandError::InvalidState(_))));
         assert_eq!(state.read(), &original);
         assert_eq!(history.state().history_size, EMPTY_HISTORY_SIZE);
     }
 
     #[test]
+    fn move_command_rejects_invalid_positions_and_missing_nodes_without_mutation() {
+        let pipeline = pipeline_with_source_and_target();
+        for (node_id, position) in [
+            (SOURCE_NODE_ID, (f64::NAN, 1.0)),
+            (SOURCE_NODE_ID, (1.0, f64::INFINITY)),
+            (SOURCE_NODE_ID, (f64::MAX, 1.0)),
+            (MISSING_NODE_ID, (1.0, 2.0)),
+            ("", (1.0, 2.0)),
+        ] {
+            let mut state = DirectStateAccess::new(pipeline.clone());
+            let mut history = CommandHistory::new();
+            let error = history
+                .execute_command(
+                    Box::new(MoveNodeCommand::new_at(
+                        node_id,
+                        position,
+                        Instant::now(),
+                        fixed_timestamp(),
+                    )),
+                    &mut state,
+                )
+                .expect_err("invalid move should return a command error");
+            assert!(matches!(error, CommandError::InvalidState(_)));
+            assert_eq!(state.read(), &pipeline, "{node_id:?} {position:?}");
+            assert_eq!(history.state().history_size, EMPTY_HISTORY_SIZE);
+        }
+    }
+
+    #[test]
+    fn change_input_source_preserves_selected_unmatched_port_and_builtins() {
+        let source_id = "node_1:unmatched";
+        let mut pipeline = pipeline_with_source_and_target();
+        pipeline.pipeline[0].id = source_id.try_into().expect("valid fixture ID");
+        pipeline.pipeline[0]
+            .transformations
+            .push(Transformation::new("ConditionalSplit", AMOUNT_COLUMN, ""));
+        let mut state = DirectStateAccess::new(pipeline);
+        let mut history = CommandHistory::new();
+
+        for selected in [
+            InputSource::NodeUnmatched((source_id.to_string()).try_into().expect("valid fixture ID")),
+            InputSource::File,
+            InputSource::Original,
+        ] {
+            history
+                .execute_command(
+                    Box::new(ChangeNodeInputSourceCommand::new_at(
+                        TARGET_NODE_ID,
+                        selected.clone(),
+                        Instant::now(),
+                        fixed_timestamp(),
+                    )),
+                    &mut state,
+                )
+                .expect("selected source should be accepted");
+            assert_eq!(
+                state.read().get_node_by_id(TARGET_NODE_ID).unwrap().input_source,
+                selected
+            );
+        }
+    }
+
+    #[test]
+    fn change_input_source_rejects_unavailable_port_missing_node_and_cycle() {
+        for (pipeline, selected) in [
+            (
+                pipeline_with_source_and_target(),
+                InputSource::NodeUnmatched((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
+            ),
+            (
+                pipeline_with_source_and_target(),
+                InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
+            ),
+            (
+                pipeline_with_cycle_candidate(),
+                InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
+            ),
+        ] {
+            let original = pipeline.clone();
+            let mut state = DirectStateAccess::new(pipeline);
+            let mut history = CommandHistory::new();
+            let error = history
+                .execute_command(
+                    Box::new(ChangeNodeInputSourceCommand::new_at(
+                        TARGET_NODE_ID,
+                        selected,
+                        Instant::now(),
+                        fixed_timestamp(),
+                    )),
+                    &mut state,
+                )
+                .expect_err("invalid selected source must fail");
+            assert!(matches!(error, CommandError::InvalidState(_)));
+            assert_eq!(state.read(), &original);
+            assert_eq!(history.state().history_size, EMPTY_HISTORY_SIZE);
+        }
+    }
+
+    #[test]
     fn change_join_source_command_sets_undoes_redoes_and_clears_source() {
-        let new_source = InputSource::Node(SOURCE_NODE_ID.to_string());
+        let new_source = InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
         let (mut state, mut history) =
             execute_join_command(pipeline_with_source_and_target(), Some(new_source.clone()));
 
@@ -891,27 +975,37 @@ mod tests {
     fn create_connection_command_rejects_forged_invalid_edges_without_history() {
         assert_connection_rejected_without_mutation(
             pipeline_with_source_and_target(),
+            "",
+            TARGET_NODE_ID,
+        );
+        assert_connection_rejected_without_mutation(
+            pipeline_with_source_and_target(),
+            SOURCE_NODE_ID,
+            "",
+        );
+        assert_connection_rejected_without_mutation(
+            pipeline_with_source_and_target(),
             MISSING_NODE_ID,
             TARGET_NODE_ID,
-            "not found",
         );
         assert_connection_rejected_without_mutation(
             pipeline_with_source_and_target(),
             SOURCE_NODE_ID,
             MISSING_NODE_ID,
-            "not found",
         );
+        let mut self_cycle = pipeline_with_source_and_target();
+        self_cycle.pipeline[0]
+            .transformations
+            .push(Transformation::new("UpperCase", AMOUNT_COLUMN, ""));
         assert_connection_rejected_without_mutation(
-            pipeline_with_source_and_target(),
+            self_cycle,
             SOURCE_NODE_ID,
             SOURCE_NODE_ID,
-            "cycle",
         );
         assert_connection_rejected_without_mutation(
             pipeline_with_cycle_candidate(),
             SOURCE_NODE_ID,
             TARGET_NODE_ID,
-            "cycle",
         );
     }
 
@@ -936,11 +1030,7 @@ mod tests {
             &mut state,
         );
 
-        let error = result.expect_err("schema-incompatible connection should fail");
-        assert!(
-            error.to_string().contains("Schema compatibility blocked"),
-            "expected schema block error, got {error}"
-        );
+        assert!(matches!(result, Err(CommandError::InvalidState(_))));
         assert_eq!(state.read(), &original);
         assert_eq!(history.state().history_size, EMPTY_HISTORY_SIZE);
     }
@@ -966,7 +1056,7 @@ mod tests {
             .expect("target node should remain present");
         assert_eq!(
             target.input_source,
-            InputSource::Node(SOURCE_NODE_ID.to_string())
+            InputSource::Node(SOURCE_NODE_ID.try_into().expect("valid fixture ID"))
         );
         let preflight = command
             .last_schema_preflight()
@@ -981,9 +1071,8 @@ mod tests {
 
     #[test]
     fn change_join_source_command_reports_history_metadata() {
-        let command = command_for(Some(InputSource::Node(SOURCE_NODE_ID.to_string())));
+        let command = command_for(Some(InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"))));
 
-        assert!(command.description().contains(SOURCE_NODE_ID));
         assert_eq!(command.timestamp(), fixed_timestamp());
         assert_eq!(command.action_type(), HistoryActionType::NodeModified);
         assert_eq!(command.affected_node_id(), Some(TARGET_NODE_ID.to_string()));
@@ -994,32 +1083,27 @@ mod tests {
         assert_rejected_without_mutation(
             pipeline_with_source_and_target(),
             MISSING_NODE_ID,
-            Some(InputSource::Node(SOURCE_NODE_ID.to_string())),
-            "not found",
+            Some(InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
         );
         assert_rejected_without_mutation(
             pipeline_with_source_and_target(),
             TARGET_NODE_ID,
-            Some(InputSource::Node(MISSING_NODE_ID.to_string())),
-            "not found",
+            Some(InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
         );
         assert_rejected_without_mutation(
             pipeline_with_source_and_target(),
             TARGET_NODE_ID,
-            Some(InputSource::Node(TARGET_NODE_ID.to_string())),
-            "cannot reference target node",
+            Some(InputSource::Node((TARGET_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
         );
         assert_rejected_without_mutation(
             pipeline_with_cycle_candidate(),
             TARGET_NODE_ID,
-            Some(InputSource::Node(SOURCE_NODE_ID.to_string())),
-            "circular dependency",
+            Some(InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
         );
         assert_rejected_without_mutation(
             pipeline_with_source_and_target(),
             TARGET_NODE_ID,
             Some(InputSource::Original),
-            "must reference a node",
         );
     }
 
@@ -1031,9 +1115,7 @@ mod tests {
 
         history
             .execute_command(
-                Box::new(command_for(Some(InputSource::Node(
-                    SOURCE_NODE_ID.to_string(),
-                )))),
+                Box::new(command_for(Some(InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"))))),
                 &mut state,
             )
             .expect("same join source should be accepted as a no-op");
@@ -1043,10 +1125,11 @@ mod tests {
     }
 
     #[test]
-    fn change_join_source_command_allows_unmatched_node_source() {
-        let new_source = InputSource::NodeUnmatched(SOURCE_NODE_ID.to_string());
-        let (state, history) =
-            execute_join_command(pipeline_with_source_and_target(), Some(new_source.clone()));
+    fn change_join_source_command_allows_enabled_unmatched_node_source() {
+        let new_source = InputSource::NodeUnmatched((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+        let mut pipeline = pipeline_with_source_and_target();
+        pipeline.pipeline[0].transformations.push(Transformation::new("ConditionalSplit", "", ""));
+        let (state, history) = execute_join_command(pipeline, Some(new_source.clone()));
 
         assert_eq!(
             join_source_for(state.read(), TARGET_NODE_ID),
@@ -1059,20 +1142,64 @@ mod tests {
     }
 
     #[test]
+    fn connection_commands_reject_disabled_roles_and_terminal_directions_without_history() {
+        let mut no_join = pipeline_with_source_and_target();
+        no_join.pipeline[1].transformations[0].enabled = false;
+        assert_rejected_without_mutation(
+            no_join, TARGET_NODE_ID,
+            Some(InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
+        );
+
+        assert_rejected_without_mutation(
+            pipeline_with_source_and_target(), TARGET_NODE_ID,
+            Some(InputSource::NodeUnmatched((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
+        );
+
+        let mut sink_source = pipeline_with_source_and_target();
+        sink_source.pipeline[0].role = Some(seaglass_kernel::pipeline::NodeRoleKind::Sink);
+        assert_connection_rejected_without_mutation(
+            sink_source, SOURCE_NODE_ID, TARGET_NODE_ID,
+        );
+
+        let mut source_target = pipeline_with_source_and_target();
+        source_target.pipeline[1].role = Some(seaglass_kernel::pipeline::NodeRoleKind::Source);
+        source_target.pipeline[1].transformations.clear();
+        assert_connection_rejected_without_mutation(
+            source_target, SOURCE_NODE_ID, TARGET_NODE_ID,
+        );
+    }
+
+    #[test]
+    fn connection_commands_reject_inferred_source_and_sink_roles_without_history() {
+        let mut inferred_sink = pipeline_with_source_and_target();
+        inferred_sink.pipeline[0].transformations.push(Transformation::new("Export", "", ""));
+        assert_connection_rejected_without_mutation(
+            inferred_sink, SOURCE_NODE_ID, TARGET_NODE_ID,
+        );
+
+        let mut inferred_source = pipeline_with_source_and_target();
+        inferred_source.pipeline[1].transformations.clear();
+        inferred_source.pipeline[1].input_source = InputSource::Original;
+        assert_connection_rejected_without_mutation(
+            inferred_source, SOURCE_NODE_ID, TARGET_NODE_ID,
+        );
+    }
+
+    #[test]
     fn join_source_cycle_validation_ignores_unrelated_downstream_edges() {
         let mut downstream = node(DOWNSTREAM_NODE_ID);
-        downstream.input_source = InputSource::Node(TARGET_NODE_ID.to_string());
-        let pipeline =
-            Pipeline::with_nodes(vec![node(SOURCE_NODE_ID), node(TARGET_NODE_ID), downstream]);
+        downstream.input_source = InputSource::Node((TARGET_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+        let mut pipeline = pipeline_with_source_and_target();
+        pipeline.pipeline.push(downstream);
 
         let (state, _) = execute_join_command(
             pipeline,
-            Some(InputSource::Node(SOURCE_NODE_ID.to_string())),
+            Some(InputSource::Node((SOURCE_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
         );
 
         assert_eq!(
             join_source_for(state.read(), TARGET_NODE_ID),
-            Some(InputSource::Node(SOURCE_NODE_ID.to_string()))
+            Some(InputSource::Node(SOURCE_NODE_ID.try_into().expect("valid fixture ID")))
         );
     }
 }

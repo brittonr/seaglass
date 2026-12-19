@@ -1,9 +1,6 @@
 # Typed template data for connector production-promotion Cairn scaffolds.
 # The template is intentionally non-promoting. Production support labels require
 # a separate reviewed support-label change after connector-specific evidence passes.
-# Active proposal packages are operator-supplied inputs, not shipped historical
-# scaffolds. The checker requires a real package under its explicit root and
-# fails closed when proposal, design, tasks, spec, blocker or review inputs lack.
 
 let StringList = Array String in
 

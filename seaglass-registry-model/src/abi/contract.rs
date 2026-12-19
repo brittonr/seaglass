@@ -1,25 +1,3 @@
-/// Top-level manifest returned by a plugin/provider package.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct PluginManifest {
-    pub abi_version: String,
-    pub provider: ProviderMetadata,
-    pub operations: Vec<OperationMetadata>,
-    pub source_endpoints: Vec<EndpointMetadata>,
-    pub sink_endpoints: Vec<EndpointMetadata>,
-}
-
-impl PluginManifest {
-    pub fn new(provider: ProviderMetadata) -> Self {
-        Self {
-            abi_version: PLUGIN_ABI_VERSION.to_string(),
-            provider,
-            operations: Vec::new(),
-            source_endpoints: Vec::new(),
-            sink_endpoints: Vec::new(),
-        }
-    }
-}
-
 /// Deterministically migrate decoded manifest metadata to a host-accepted ABI version.
 pub fn migrate_manifest_abi_version(
     manifest: &PluginManifest,
@@ -51,114 +29,183 @@ fn first_abi_diagnostic(decision: AbiVersionDecision) -> AbiVersionDiagnostic {
     }
 }
 
-/// Provider-package metadata independent of a concrete loader.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ProviderMetadata {
-    pub name: ProviderName,
-    pub version: String,
-    pub display_name: String,
-    pub description: String,
-    pub adapter: ProviderAdapterKind,
-    pub capabilities: Vec<ProviderCapability>,
+/// Registry view needed by source/sink/transform I/O provider boundaries.
+pub trait ProviderEndpointRegistry {
+    /// Resolve a source endpoint to the owning provider manifest and endpoint metadata.
+    fn resolve_source_endpoint(
+        &self,
+        provider: &str,
+        endpoint: &str,
+    ) -> Option<(PluginManifest, EndpointMetadata)>;
+
+    /// Resolve a sink endpoint to the owning provider manifest and endpoint metadata.
+    fn resolve_sink_endpoint(
+        &self,
+        provider: &str,
+        endpoint: &str,
+    ) -> Option<(PluginManifest, EndpointMetadata)>;
+
+    /// Resolve a mid-pipeline transform endpoint to the owning provider manifest and metadata.
+    fn resolve_transform_endpoint(
+        &self,
+        provider: &str,
+        endpoint: &str,
+    ) -> Option<(PluginManifest, EndpointMetadata)>;
 }
 
-/// Loader/adapter family that can supply a provider.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ProviderAdapterKind {
-    StaticNative,
-    ExtismWasm,
-    TrustedNative,
+/// Runtime dispatch seam for invoking provider source/sink/transform endpoints.
+pub trait ProviderEndpointDispatcher {
+    /// Invoke a source endpoint after the pipeline boundary has resolved it.
+    fn source(&self, request: SourceRequest) -> Result<SourceResponse, ProviderDispatchError>;
+
+    /// Invoke a sink endpoint after the pipeline boundary has resolved it.
+    fn sink(&self, request: SinkRequest) -> Result<SinkResponse, ProviderDispatchError>;
+
+    /// Invoke a mid-pipeline transform endpoint after the pipeline boundary has resolved it.
+    fn transform(
+        &self,
+        request: TransformRequest,
+    ) -> Result<TransformResponse, ProviderDispatchError>;
 }
 
-/// Explicit authority classes a provider may request.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ProviderCapability {
-    PureTransformPlan,
-    MaterializedRun,
-    SourceRead,
-    SinkWrite,
-    ScalarUdf,
-    BatchUdf,
-    TrustedNativeExecutor,
-    FilesystemRead,
-    FilesystemWrite,
-    Network,
-    CredentialRef,
-    Clock,
-    CacheRead,
-    CacheWrite,
-    TransactionalWrite,
+/// Structured provider dispatch failure surfaced at the pipeline boundary.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProviderDispatchError {
+    /// The provider dispatcher rejected or failed the endpoint call.
+    #[error("provider endpoint dispatch failed: {0}")]
+    Provider(String),
 }
 
-/// Transformation operation metadata exposed by any provider.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct OperationMetadata {
-    pub name: OperationName,
-    pub display_name: String,
-    pub description: String,
-    pub parameter_schema: ParameterSchema,
-    pub input_schema: TableSchemaRef,
-    pub output_schema: TableSchemaRef,
-    pub capabilities: Vec<ProviderCapability>,
-    pub deterministic: bool,
+impl ProviderDispatchError {
+    /// Wrap a provider-specific failure without exposing backend handles.
+    pub fn provider(error: impl ToString) -> Self {
+        Self::Provider(error.to_string())
+    }
 }
 
-/// Source or sink endpoint metadata.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct EndpointMetadata {
-    pub name: OperationName,
-    pub mode: EndpointMode,
-    pub display_name: String,
-    pub description: String,
-    pub parameter_schema: ParameterSchema,
-    pub table_schema: TableSchemaRef,
-    pub capabilities: Vec<ProviderCapability>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sink_declaration: Option<PluginSinkDeclaration>,
+/// Host-owned policy for a source/sink provider endpoint call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderEndpointPolicy {
+    /// ABI limits applied to the provider request.
+    pub limits: AbiLimits,
+    /// Capabilities explicitly allowed for this invocation.
+    pub allowed_capabilities: Vec<ProviderCapability>,
 }
 
-/// Direction of an authority-bearing I/O endpoint.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EndpointMode {
-    Source,
-    Sink,
+impl ProviderEndpointPolicy {
+    /// Construct an endpoint policy from explicit host-owned limits and capabilities.
+    pub fn new(limits: AbiLimits, allowed_capabilities: Vec<ProviderCapability>) -> Self {
+        Self {
+            limits,
+            allowed_capabilities,
+        }
+    }
 }
 
-/// Object-like parameter schema for provider requests.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ParameterSchema {
-    pub fields: Vec<ParameterField>,
-    pub allow_extra: bool,
+/// Backend-neutral rejection from host-owned endpoint admission.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProviderHostError {
+    /// The requested invocation does not meet host configuration requirements.
+    #[error("{0}")]
+    Configuration(String),
+    /// The requested invocation violates an authority or resource boundary.
+    #[error("{0}")]
+    BoundaryViolation(String),
 }
 
-/// One parameter accepted by an operation or endpoint.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ParameterField {
-    pub name: String,
-    pub value_type: ParameterValueType,
-    pub required: bool,
-    pub description: String,
-    pub default_value: Option<AbiValue>,
+/// An independently authorized provider host; never reconstructed from a pipeline.
+///
+/// This contract contains no execution backend. Implementations own dispatch effects
+/// and must derive authority, admission facts, and limits from host configuration.
+pub trait ProviderEndpointHost:
+    ProviderEndpointRegistry + ProviderEndpointDispatcher + std::fmt::Debug + Send + Sync
+{
+    fn endpoint_policy(&self) -> ProviderEndpointPolicy;
+
+    /// Return the policy scoped to one provider when a composite host authorizes multiple ports.
+    fn endpoint_policy_for_provider(&self, provider: &str) -> ProviderEndpointPolicy;
+
+    /// Validate a resolved source invocation without dispatch or filesystem effects.
+    /// Every host must enforce its own path/format restrictions before dispatch.
+    fn validate_source_invocation(
+        &self,
+        endpoint: &seaglass_kernel::pipeline::ProviderEndpointSpec,
+        params: &std::collections::BTreeMap<String, AbiValue>,
+    ) -> Result<(), ProviderHostError>;
+
+    /// Supply real host authority and bounded, redacted sink admission facts.
+    fn sink_facts(
+        &self,
+        endpoint: &seaglass_kernel::pipeline::ProviderEndpointSpec,
+        max_rows: u64,
+        max_bytes: u64,
+    ) -> Result<SharedSinkPolicyFacts, ProviderHostError>;
+
+    /// Validate a resolved transform invocation without dispatch or filesystem effects.
+    fn validate_transform_invocation(
+        &self,
+        endpoint: &seaglass_kernel::pipeline::ProviderEndpointSpec,
+        params: &std::collections::BTreeMap<String, AbiValue>,
+    ) -> Result<(), ProviderHostError>;
+
+    /// Preferred data-plane wire format for one provider (defaults to `Parquet` for v1 compat).
+    fn preferred_data_plane_format(&self, provider: &str) -> DataPlaneFormat;
+
+    /// Optional streaming and source projection extension when supported by this host.
+    fn stream_host(&self) -> Option<&dyn ProviderEndpointStreamHost>;
 }
 
-/// Backend-neutral parameter type vocabulary.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "type", content = "items", rename_all = "snake_case")]
-pub enum ParameterValueType {
-    String,
-    Integer,
-    Float,
-    Boolean,
-    Column,
-    Regex,
-    Enum(Vec<String>),
-    Array(Box<ParameterValueType>),
-    Object(Vec<ParameterField>),
+/// Streaming and projection-pushdown extension implemented by hosts that support
+/// chunked streaming RPCs or source column projection pushdown.
+pub trait ProviderEndpointStreamHost: std::fmt::Debug + Send + Sync {
+    /// Returns whether `provider` is configured and authorized for chunked streaming RPCs.
+    fn supports_chunked_streaming(&self, provider: &str) -> bool;
+
+    /// Invoke a source endpoint with optional projection pushdown and chunked streaming.
+    fn source_stream(
+        &self,
+        request: SourceStreamRequest,
+        on_batch: &mut dyn FnMut(SourceBatch) -> Result<(), ProviderDispatchError>,
+    ) -> Result<SourceStreamSummary, ProviderDispatchError>;
+
+    /// Invoke a chunked sink endpoint, pulling bounded batches one at a time via `next_batch`.
+    ///
+    /// `next_batch(batch_index)` returns `Ok(Some((payload, is_final)))` for each batch
+    /// or `Ok(None)` when no more batches remain.
+    fn sink_stream(
+        &self,
+        request: SinkStreamRequest,
+        next_batch: &mut dyn FnMut(
+            u64,
+        ) -> Result<
+            Option<(DataPlanePayload, bool)>,
+            ProviderDispatchError,
+        >,
+    ) -> Result<SinkStreamSummary, ProviderDispatchError>;
+
+    /// Invoke a chunked mid-pipeline transform endpoint, pulling bounded input batches
+    /// via `next_batch` and emitting verified output batches to `on_batch`.
+    fn transform_stream(
+        &self,
+        request: TransformStreamRequest,
+        next_batch: &mut dyn FnMut(
+            u64,
+        ) -> Result<
+            Option<(DataPlanePayload, bool)>,
+            ProviderDispatchError,
+        >,
+        on_batch: &mut dyn FnMut(TransformBatch) -> Result<(), ProviderDispatchError>,
+    ) -> Result<TransformStreamSummary, ProviderDispatchError>;
 }
+
+/// A caller-owned capability. Pointer equality preserves request identity; it
+/// does not grant authority to a second host reconstructed from durable data.
+#[derive(Debug, Clone)]
+pub struct ProviderHostCapability(pub std::sync::Arc<dyn ProviderEndpointHost>);
+
+impl PartialEq for ProviderHostCapability {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for ProviderHostCapability {}

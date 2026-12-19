@@ -1,14 +1,14 @@
 //! Hydrate: EditorGraph → Automerge document sub-tree.
 //!
-//! Functional core: pure conversion. Skips derived fields
-//! (`port_owner`, `next_port_id`, `compat_fn`).
+//! Functional core: pure conversion. Stores durable compatibility policy,
+//! skips derived fields (`port_owner`, `next_port_id`), and rejects callbacks.
 
 use crate::common::schema_helpers::*;
 
 /// Hydrate an EditorGraph into a parent object at key `editor_graph`.
 ///
-/// Creates the `editor_graph` map with `nodes` (map keyed by node_id)
-/// and `edges` (list of {source, target} maps).
+/// Creates the `editor_graph` map with compatibility policy, `nodes`
+/// (map keyed by node_id), and `edges` (list of {source, target} maps).
 pub fn hydrate_graph(
     doc: &mut automerge::AutoCommit,
     parent: &automerge::ObjId,
@@ -25,6 +25,7 @@ pub fn try_hydrate_graph(
     parent: &automerge::ObjId,
     graph: &seaglass_types::pipeline::editor_graph::EditorGraph,
 ) -> Result<(), crate::common::error::DocumentError> {
+    ensure_durable_graph(graph)?;
     super::graph_core::validate_graph_for_storage(graph)?;
 
     let graph_obj = put_map(doc, parent, crate::project::graph_schema::EDITOR_GRAPH)?;
@@ -37,6 +38,14 @@ pub fn hydrate_graph_into(
     graph_obj: &automerge::ObjId,
     graph: &seaglass_types::pipeline::editor_graph::EditorGraph,
 ) -> Result<(), crate::common::error::DocumentError> {
+    ensure_durable_graph(graph)?;
+    use seaglass_types::pipeline::editor_graph::CompatibilityPolicy;
+    let policy = match graph.compatibility_policy() {
+        CompatibilityPolicy::Strict => crate::project::graph_schema::POLICY_STRICT,
+        CompatibilityPolicy::Seaglass => crate::project::graph_schema::POLICY_SEAGLASS,
+    };
+    put_string(doc, graph_obj, crate::project::graph_schema::COMPATIBILITY_POLICY, Some(policy))?;
+
     // Nodes: stored as a map keyed by node_id for O(1) lookup
     let nodes_obj = put_map(doc, graph_obj, crate::project::graph_schema::NODES)?;
     for node in graph.nodes() {
@@ -51,6 +60,17 @@ pub fn hydrate_graph_into(
         hydrate_edge(doc, &edge_obj, edge)?;
     }
 
+    Ok(())
+}
+
+fn ensure_durable_graph(
+    graph: &seaglass_types::pipeline::editor_graph::EditorGraph,
+) -> Result<(), crate::common::error::DocumentError> {
+    if graph.has_runtime_compatibility() {
+        return Err(crate::common::error::DocumentError::ValidationError(
+            "runtime compatibility callback cannot be stored; use a durable compatibility policy".to_string(),
+        ));
+    }
     Ok(())
 }
 

@@ -72,11 +72,109 @@ seaglass-cli schema-discovery --catalog catalog.prb --validation-target-type tab
 seaglass-cli schema-discovery --catalog catalog.json --pipeline-artifact-fingerprint blake3:pipeline
 ```
 
-Exactly one selector is required. `--input-schema` and `--output-schema` read a bounded, validated `DiscoveryTableSchema` JSON file; the other selectors match string fields already present in the catalog. JSON remains the compatibility default for catalog paths without a Preserves extension, and report output remains JSON for every input encoding.
+Exactly one selector is required. `--input-schema` and `--output-schema` read a bounded, validated `DiscoveryTableSchema` JSON file; the other selectors match string fields already present in the catalog. JSON remains the compatibility default for catalog paths without a Preserves extension, and report output remains JSON for every input encoding. One leading UTF-8 BOM is ignored for JSON catalogs, table-schema files, and Preserves text catalogs; packed Preserves bytes are unchanged.
 
 The checked-in contract is `schemas/preserves/schema-discovery-catalog.prs`. `seaglass-types::pipeline::schema_type_discovery` owns pure bounded text/packed adapters; encoding returns in-memory text and canonical packed bytes and performs no implicit writes. `seaglass-preserves` supplies the shared explicit parser budgets and canonical packed codec. The official schema compiler is not available in this environment, so conformance is checked deterministically against the selected Rust-owned DTO tokens with both positive and stale-schema fixtures; this is not claimed as source-to-metaschema compilation.
 
 The command does not execute transformations, load produced artifacts, query connectors, inspect credentials, decide freshness, or schedule remote work. Artifact freshness is displayed only through the catalog-provided `provenance_status` value. Free-form Preserves Path queries are not supported; selectors remain the five documented deterministic query forms.
+
+## Catalog and report example
+
+A catalog file is one JSON object with `schema_version` and the four record
+families. Every table schema is a `columns` list of
+`{ "name", "data_type", "nullable" }` records (the logical type names are lower
+case, as in `utf8`), and `input` is either `{ "RequiresColumns": <schema> }` or
+`"AnyTable"`:
+
+```json
+{
+  "schema_version": 1,
+  "transformations": [
+    {
+      "transformation_id": "normalize-email",
+      "display_name": "Normalize email",
+      "input": {
+        "RequiresColumns": {
+          "schema_fingerprint": null,
+          "columns": [{ "name": "email", "data_type": "utf8", "nullable": false }]
+        }
+      },
+      "output_schema": {
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email_normalized", "data_type": "utf8", "nullable": false }]
+      },
+      "transformation_fingerprint": "blake3:transform"
+    }
+  ],
+  "produced_tables": [
+    {
+      "artifact_id": "artifact.customers-normalized",
+      "pipeline_fingerprint": "blake3:pipeline",
+      "node_fingerprint": "blake3:node",
+      "output_schema": {
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email_normalized", "data_type": "utf8", "nullable": false }]
+      },
+      "validation_report_type": "quality-report",
+      "provenance_status": "fresh"
+    }
+  ],
+  "validation_rules": [
+    {
+      "validation_rule_id": "validation.required-email",
+      "target_type": "table",
+      "required_schema": {
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email", "data_type": "utf8", "nullable": false }]
+      },
+      "validation_fingerprint": "blake3:validation"
+    }
+  ],
+  "transcript_examples": [
+    {
+      "transcript_id": "transcript.customer-cleanup",
+      "pipeline_artifact_fingerprint": "blake3:pipeline",
+      "input_schema": {
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email", "data_type": "utf8", "nullable": false }]
+      },
+      "output_schema": {
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email_normalized", "data_type": "utf8", "nullable": false }]
+      }
+    }
+  ]
+}
+```
+
+`seaglass-cli schema-discovery --catalog catalog.json --validation-report-type
+quality-report` prints one JSON report (`match_count` and `records` trimmed here):
+
+```json
+{
+  "schema_version": 1,
+  "query_kind": "validation_report_type",
+  "match_count": 1,
+  "matches": {
+    "record_kind": "ProducedArtifacts",
+    "records": [
+      {
+        "artifact_id": "artifact.customers-normalized",
+        "pipeline_fingerprint": "blake3:pipeline",
+        "node_fingerprint": "blake3:node",
+        "validation_report_type": "quality-report",
+        "provenance_status": "fresh"
+      }
+    ]
+  }
+}
+```
+
+The other selectors report `query_kind` `input_schema` / `output_schema`
+(`record_kind: "Transformations"` / `"ProducedArtifacts"`), `validation_target_type`
+(`"ValidationRules"`), and `pipeline_artifact_fingerprint` (`"TranscriptExamples"`).
+A selector that matches nothing still exits 0 with `"match_count": 0` and an
+empty `records` list.
 
 ## Connector operator guidance boundary
 

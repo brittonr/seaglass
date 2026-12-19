@@ -28,10 +28,6 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-#[allow(dead_code, reason = "shared runtime fixture assertions are exercised by pipeline tests")]
-#[path = "../../seaglass-pipeline/tests/support/runtime_fixture.rs"]
-mod runtime_fixture;
-
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(20);
 const NOTIFICATION_SETTLE_TIMEOUT: Duration = Duration::from_millis(200);
@@ -172,11 +168,14 @@ impl McpBridgeHarness {
 fn mcp_bridge_lists_tools_and_observes_via_real_daemon_iroh() {
     let daemon_bin = env!("CARGO_BIN_EXE_seaglass-daemon");
     let bridge_bin = env!("CARGO_BIN_EXE_seaglass-mcp-bridge");
-    let fixture = runtime_fixture::UppercaseFixture::new("ncl");
+    let pipeline_fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../seaglass-pipeline/tests/fixtures/runtime/basic_uppercase_pipeline.ncl"
+    );
     let mut daemon = ChildGuard::new(
         Command::new(daemon_bin)
             .arg("--pipeline")
-            .arg(&fixture.pipeline_path)
+            .arg(pipeline_fixture)
             .arg("--no-relay")
             .env("RUST_LOG", "seaglass_daemon=info")
             .stdout(Stdio::piped())

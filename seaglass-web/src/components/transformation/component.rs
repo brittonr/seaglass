@@ -171,13 +171,12 @@ struct LoadRequest<'a> {
 fn read_data(request: LoadRequest<'_>) -> Option<Loaded> {
     let state = request.radio.read();
     debug_assert!(state.pipeline.len() <= state.pipeline.capacity());
-    debug_assert!(state.pipeline.iter().all(|node| !node.id.is_empty()));
     let node = state.pipeline.get(request.n)?;
     let transformation = node.transformations.get(request.t)?.clone();
     Some(Loaded {
         transformation_data: Data {
             transformation,
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
         },
         available_columns: get_columns_from_dataframe(
             crate::services::node_data_service::get_input_dataframe(request.n, &state).as_ref(),

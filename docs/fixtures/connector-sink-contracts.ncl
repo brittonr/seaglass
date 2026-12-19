@@ -59,7 +59,7 @@ let SinkContract = {
     {
       connector_id = "local-file",
       display_name = "Local file",
-      docs = ["docs/plugin-system-status.md", "docs/coupling-audit-2026-06-18.md"],
+      docs = ["docs/plugin-system-status.md"],
       readiness_matrix_label = "Local file",
       support_bundle_required = false,
       production_supported = false,
@@ -91,7 +91,7 @@ let SinkContract = {
     {
       connector_id = "local-duckdb",
       display_name = "Local DuckDB",
-      docs = ["docs/local-duckdb-io-provider.md", "docs/duckdb-runtime-split.md", "docs/connector-readiness-matrix.md"],
+      docs = ["docs/local-duckdb-io-provider.md", "docs/connector-readiness-matrix.md"],
       readiness_matrix_label = "Local DuckDB",
       support_bundle_required = false,
       production_supported = false,
@@ -123,7 +123,7 @@ let SinkContract = {
     {
       connector_id = "s3-object-store",
       display_name = "S3-compatible object store",
-      docs = ["docs/s3-object-store-connector.md", "docs/connector-readiness-matrix.md", "docs/connector-support-artifacts.md"],
+      docs = ["docs/s3-object-store-connector.md", "docs/connector-readiness-matrix.md"],
       readiness_matrix_label = "S3-compatible object store",
       support_bundle_required = true,
       production_supported = true,
@@ -156,7 +156,7 @@ let SinkContract = {
     {
       connector_id = "http-webhook",
       display_name = "HTTP/webhook",
-      docs = ["docs/http-webhook-connector.md", "docs/connector-readiness-matrix.md", "docs/connector-support-artifacts.md"],
+      docs = ["docs/http-webhook-connector.md", "docs/connector-readiness-matrix.md"],
       readiness_matrix_label = "HTTP/webhook",
       support_bundle_required = true,
       production_supported = true,
@@ -189,7 +189,7 @@ let SinkContract = {
     {
       connector_id = "postgres-database",
       display_name = "Postgres database",
-      docs = ["docs/postgres-connector.md", "docs/connector-readiness-matrix.md", "docs/connector-support-artifacts.md"],
+      docs = ["docs/postgres-connector.md", "docs/connector-readiness-matrix.md"],
       readiness_matrix_label = "Postgres database",
       support_bundle_required = true,
       production_supported = true,

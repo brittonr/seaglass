@@ -18,9 +18,13 @@ let FixtureFamily = {
 {
   families | Array FixtureFamily = [
     {
-      name = "pipeline contracts",
-      contract_family = "Pipeline",
-      positive_cases = ["seaglass-nickel/tests/evaluator.rs pipeline evaluation contracts"],
+      name = "pipeline examples",
+      contract_family = "PipelineStrict",
+      positive_cases = [
+        "examples/*.ncl",
+        "examples/pipelines/*.ncl",
+        "examples/true-e2e-demo/*.ncl",
+      ],
       negative_cases = [
         {
           path = "seaglass-nickel/tests/fixtures/negative/pipeline/missing-pipeline-array.ncl",
@@ -35,9 +39,12 @@ let FixtureFamily = {
       ],
     },
     {
-      name = "mapping contracts",
-      contract_family = "MappingDocument",
-      positive_cases = ["seaglass-nickel/tests/contract_ownership.rs authored mapping evaluator contract"],
+      name = "mapping examples",
+      contract_family = "MappingStrict",
+      positive_cases = [
+        "examples/mappings/customer_mapping.ncl",
+        "examples/mappings/customer_mapping_v2.ncl",
+      ],
       negative_cases = [
         {
           path = "seaglass-nickel/tests/fixtures/negative/mapping/missing-metadata.ncl",
@@ -53,7 +60,7 @@ let FixtureFamily = {
     },
     {
       name = "pipeline presets",
-      contract_family = "Pipeline",
+      contract_family = "PipelineStrict",
       positive_cases = [
         "presets/data_cleaning.ncl with columns",
         "presets/csv_to_parquet.ncl with src/dst",
@@ -69,8 +76,8 @@ let FixtureFamily = {
     },
     {
       name = "stdlib transform helpers",
-      contract_family = "Pipeline",
-      positive_cases = ["transforms.ncl helpers used by product presets"],
+      contract_family = "PipelineStrict",
+      positive_cases = ["transforms.ncl helpers used by example pipelines and presets"],
       negative_cases = [
         {
           path = "seaglass-nickel/tests/fixtures/negative/stdlib/indexed-non-array.ncl",
@@ -103,6 +110,28 @@ let FixtureFamily = {
           path = "docs/fixtures/docs-contracts/negative/invalid-evidence-path.ncl",
           evaluator = "nickel",
           expected_substrings = ["repository-relative evidence path"],
+        },
+      ],
+    },
+    {
+      name = "generated registry contracts",
+      contract_family = "RegistryGeneratedContracts",
+      positive_cases = ["seaglass-config-nickel registry contract tests"],
+      negative_cases = [
+        {
+          path = "seaglass-config-nickel/tests/registrycontracts/first.rs",
+          evaluator = "source",
+          expected_substrings = [
+            "registry_contract_rejects_missing_required_param",
+            "registry_contract_owner_rejects_type_mismatches",
+          ],
+        },
+        {
+          path = "seaglass-config-nickel/tests/registrycontracts/second.rs",
+          evaluator = "source",
+          expected_substrings = [
+            "abi_operation_contract_rejects_array_and_object_parameter_classes",
+          ],
         },
       ],
     },

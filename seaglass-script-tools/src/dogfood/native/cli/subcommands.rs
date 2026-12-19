@@ -1,5 +1,6 @@
 static TEMP_WORKSPACE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+const INPUT_FIXTURE: &str = "examples/audit-receipts/input.csv";
 const SUCCESS_MESSAGE: &str = "dogfood native CLI subcommands passed: new validate list/list-alias/ls-alias contracts convert-stdio";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,9 +18,10 @@ pub enum Error {
         path: std::path::PathBuf,
         source: std::io::Error,
     },
-    #[error("failed to write {path}: {source}")]
-    WriteFile {
-        path: std::path::PathBuf,
+    #[error("failed to copy {from} to {to}: {source}")]
+    CopyFixture {
+        from: std::path::PathBuf,
+        to: std::path::PathBuf,
         source: std::io::Error,
     },
     #[error("failed to read {path}: {source}")]
@@ -66,9 +68,7 @@ struct Output {
 
 pub fn run(repo_root: &std::path::Path, _args: &[String]) -> Result<Report> {
     let workspace = files::TempWorkspace::create()?;
-    let input_path = workspace.path.join("input.csv");
-    std::fs::write(&input_path, crate::dogfood::CLI_INPUT)
-        .map_err(|source| Error::WriteFile { path: input_path, source })?;
+    files::copy_fixture(repo_root, INPUT_FIXTURE, &workspace.path.join("input.csv"))?;
 
     cases::run(repo_root, &workspace.path)?;
 

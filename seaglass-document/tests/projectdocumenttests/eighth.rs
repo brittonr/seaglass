@@ -131,13 +131,13 @@ fn fork_at_undoes_graph_mutation() {
 #[test]
 fn apply_changes_adds_node() {
     let mut doc = make_project();
-    let mut node = seaglass_types::pipeline::node::Node::new("synced", "Synced Node");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("synced").expect("valid fixture ID"), "Synced Node");
     node.input_source = seaglass_types::pipeline::input_source::InputSource::Original;
 
     must_ok(
         doc.apply_changes(
             &[seaglass_document::common::diff::PipelineChange::NodeAdded(
-                node,
+                Box::new(node),
             )],
         ),
         "apply node add change",
@@ -148,43 +148,17 @@ fn apply_changes_adds_node() {
     assert_eq!(snap.pipeline.pipeline[0].id, "synced");
 }
 
-#[test]
-fn apply_changes_rejects_empty_added_node_id_without_mutating() {
-    let mut doc = make_project();
-    let mut node = seaglass_types::pipeline::node::Node::new("temporary-id", "Missing Id");
-    node.id.clear();
-
-    let err = must_err(
-        doc.apply_changes(
-            &[seaglass_document::common::diff::PipelineChange::NodeAdded(
-                node,
-            )],
-        ),
-        "apply node add with empty id should fail",
-    );
-
-    assert!(
-        err.to_string()
-            .contains("pipeline node id must not be empty"),
-        "unexpected error: {err}"
-    );
-    let snap = must_ok(
-        doc.materialize_fresh(),
-        "materialize fresh after rejected empty pipeline node id",
-    );
-    assert!(snap.pipeline.pipeline.is_empty());
-}
 
 #[test]
 fn apply_changes_rejects_empty_added_node_name_without_mutating() {
     let mut doc = make_project();
-    let mut node = seaglass_types::pipeline::node::Node::new("missing-name", "Temporary Name");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("missing-name").expect("valid fixture ID"), "Temporary Name");
     node.name.clear();
 
     let err = must_err(
         doc.apply_changes(
             &[seaglass_document::common::diff::PipelineChange::NodeAdded(
-                node,
+                Box::new(node),
             )],
         ),
         "apply node add with empty name should fail",
@@ -208,7 +182,7 @@ fn apply_changes_rejects_duplicate_added_node_without_mutating() {
     must_ok(
         doc.apply_changes(
             &[seaglass_document::common::diff::PipelineChange::NodeAdded(
-                seaglass_types::pipeline::node::Node::new("n1", "First"),
+                Box::new(seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "First")),
             )],
         ),
         "apply first node add",
@@ -217,7 +191,7 @@ fn apply_changes_rejects_duplicate_added_node_without_mutating() {
     let err = must_err(
         doc.apply_changes(
             &[seaglass_document::common::diff::PipelineChange::NodeAdded(
-                seaglass_types::pipeline::node::Node::new("n1", "Duplicate"),
+                Box::new(seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "Duplicate")),
             )],
         ),
         "apply duplicate node add should fail",

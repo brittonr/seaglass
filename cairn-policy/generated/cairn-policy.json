@@ -5704,6 +5704,22 @@
               "rs",
               "ncl"
             ],
+            "root": "seaglass-connector-sqlite",
+            "source_kind": "rust_source"
+          },
+          {
+            "extensions": [
+              "rs",
+              "ncl"
+            ],
+            "root": "seaglass-connector-mysql",
+            "source_kind": "rust_source"
+          },
+          {
+            "extensions": [
+              "rs",
+              "ncl"
+            ],
             "root": "seaglass-connector-s3",
             "source_kind": "rust_source"
           },
@@ -5881,6 +5897,14 @@
               "ncl"
             ],
             "root": "seaglass-validation-viewmodel",
+            "source_kind": "rust_source"
+          },
+          {
+            "extensions": [
+              "rs",
+              "ncl"
+            ],
+            "root": "seaglass-datalog-analysis",
             "source_kind": "rust_source"
           },
           {

@@ -97,6 +97,6 @@ fn context_target(
 
     nodes
         .get(node_index.index())
-        .map(|node| seaglass_ui_model::flow::state::ContextMenuTarget::Node(node.id.clone()))
+        .map(|node| seaglass_ui_model::flow::state::ContextMenuTarget::Node(node.id.to_string()))
         .unwrap_or(seaglass_ui_model::flow::state::ContextMenuTarget::Canvas)
 }

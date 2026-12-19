@@ -306,7 +306,8 @@ fn classify_query(
             )
             .into());
         };
-        if actual != declared {
+        // An all-NULL column of Polars' Null type carries no type to compare.
+        if actual != declared && *actual != SltColumnType::Any {
             return Err(format!(
                 "{key}: type-code mismatch at column {index}: declared '{}' but engine returned '{}'",
                 declared.to_char(),
@@ -358,18 +359,42 @@ enum StatementResult {
     EngineError(String),
 }
 
+thread_local! {
+    /// Tables the rail declared, so INSERTs can append rows and re-register them.
+    static RAIL_TABLES: std::cell::RefCell<std::collections::HashMap<String, ParsedValuesTable>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn register_rail_table(engine: &mut seaglass_sql::engine::WasmEngine, table: ParsedValuesTable) -> StatementResult {
+    match build_values_table(&table) {
+        Ok(dataframe) => match engine.register_table(&table.name, &dataframe) {
+            Ok(()) => {
+                RAIL_TABLES.with(|tables| tables.borrow_mut().insert(table.name.to_lowercase(), table));
+                StatementResult::Registered
+            }
+            Err(error) => StatementResult::EngineError(error.to_string()),
+        },
+        Err(error) => StatementResult::EngineError(error),
+    }
+}
+
 fn run_statement(engine: &mut seaglass_sql::engine::WasmEngine, sql: &str) -> StatementResult {
     if let Some(parsed) = parse_create_table_as_values(sql) {
         return match parsed {
-            Ok(table) => match build_values_table(&table) {
-                Ok(dataframe) => match engine.register_table(&table.name, &dataframe) {
-                    Ok(()) => StatementResult::Registered,
-                    Err(error) => StatementResult::EngineError(error.to_string()),
-                },
-                Err(error) => StatementResult::EngineError(error),
-            },
+            Ok(table) => register_rail_table(engine, table),
             Err(reason) => StatementResult::UnsupportedSetup(reason),
         };
+    }
+    if let Some(parsed) = parse_insert_values(sql) {
+        let (name, rows) = match parsed {
+            Ok(insert) => insert,
+            Err(reason) => return StatementResult::UnsupportedSetup(reason),
+        };
+        let Some(mut table) = RAIL_TABLES.with(|tables| tables.borrow_mut().remove(&name.to_lowercase())) else {
+            return StatementResult::UnsupportedSetup(format!("insert into undeclared table {name}"));
+        };
+        table.rows.extend(rows);
+        return register_rail_table(engine, table);
     }
     if is_unsupported_setup(sql) {
         let construct = sql.split_whitespace().next().unwrap_or("setup").to_string();

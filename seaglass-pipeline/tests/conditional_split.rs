@@ -7,7 +7,10 @@
 
 use polars::prelude::*;
 use seaglass_dataframe_model::shared_df::IntoSharedDataFrame;
-use seaglass_pipeline::executor::{execute_pipeline_with_options, ExecutionOptions};
+use seaglass_pipeline::executor::{
+    dag_traversal::get_node_input_dataframe, execute_pipeline_with_options, ExecutionOptions,
+    ExecutorError,
+};
 use seaglass_types::pipeline::input_source::InputSource;
 use seaglass_types::pipeline::node::Node;
 use seaglass_types::pipeline::pipeline::Pipeline;
@@ -102,6 +105,7 @@ fn test_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -127,7 +131,7 @@ fn pipeline_with_original() -> Option<Pipeline> {
 }
 
 fn source_node(spec: SourceNodeSpec<'_>) -> Node {
-    let mut node = Node::new(spec.node_id, spec.node_name);
+    let mut node = Node::new((spec.node_id).try_into().expect("valid fixture ID"), spec.node_name);
     node.input_source = InputSource::Original;
     node
 }
@@ -175,15 +179,15 @@ fn split_pipeline_nodes() -> Vec<Node> {
     });
     node_a.transformations = vec![split_transform(SPLIT_CONDITION_ADULTS)];
 
-    let mut node_b = Node::new(NODE_B_ID, NODE_MATCHED_NAME);
-    node_b.input_source = InputSource::Node(NODE_A_ID.to_string());
+    let mut node_b = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), NODE_MATCHED_NAME);
+    node_b.input_source = InputSource::Node((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
     node_b.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
     })];
 
-    let mut node_c = Node::new(NODE_C_ID, NODE_UNMATCHED_NAME);
-    node_c.input_source = InputSource::NodeUnmatched(NODE_A_ID.to_string());
+    let mut node_c = Node::new((NODE_C_ID).try_into().expect("valid fixture ID"), NODE_UNMATCHED_NAME);
+    node_c.input_source = InputSource::NodeUnmatched((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
     node_c.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
@@ -266,6 +270,62 @@ fn split_pipeline_three_nodes() {
 }
 
 #[test]
+fn disabling_split_clears_previous_unmatched_output() {
+    let Some(mut pipeline) = pipeline_with_original() else {
+        return;
+    };
+    pipeline.pipeline = split_pipeline_nodes();
+    pipeline.pipeline.pop();
+
+    execute_pipeline_or_return(&mut pipeline, "enabled split should execute");
+    let splitter = &pipeline.pipeline[0];
+    assert_eq!(
+        splitter.output_df.as_ref().map(|df| df.height()),
+        Some(MATCHED_ROW_COUNT)
+    );
+    assert_eq!(
+        splitter.split_unmatched_df.as_ref().map(|df| df.height()),
+        Some(UNMATCHED_ROW_COUNT)
+    );
+
+    pipeline.pipeline[0].transformations[0].enabled = false;
+    pipeline.pipeline[0].mark_dirty();
+    execute_pipeline_or_return(&mut pipeline, "disabled split should execute");
+
+    let splitter = &pipeline.pipeline[0];
+    assert_eq!(
+        splitter.output_df.as_ref().map(|df| df.height()),
+        Some(ROW_COUNT_FOUR),
+        "primary output should contain every row after disabling the split"
+    );
+
+    // Attach a consumer only after the successful rerun: production validation need not
+    // accept a missing branch for the public resolver to reject it.
+    let mut consumer = Node::new(
+        (NODE_C_ID).try_into().expect("valid fixture ID"),
+        NODE_UNMATCHED_NAME,
+    );
+    consumer.input_source = InputSource::NodeUnmatched(
+        (NODE_A_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
+    let consumer_idx = pipeline.pipeline.len();
+    pipeline.pipeline.push(consumer);
+    assert!(
+        matches!(
+            get_node_input_dataframe(&pipeline, consumer_idx),
+            Err(ExecutorError::NodeDependency(_))
+        ),
+        "a consumer must not read the previous run's unmatched rows"
+    );
+    assert!(
+        pipeline.pipeline[0].split_unmatched_df.is_none(),
+        "disabled split must not expose the previous run's unmatched rows"
+    );
+}
+
+#[test]
 fn fanout_without_split() {
     let Some(mut pipeline) = pipeline_with_original() else {
         return;
@@ -280,15 +340,15 @@ fn fanout_without_split() {
         column: COLUMN_NAME,
     })];
 
-    let mut node_b = Node::new(NODE_B_ID, NODE_BRANCH_ONE_NAME);
-    node_b.input_source = InputSource::Node(NODE_A_ID.to_string());
+    let mut node_b = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), NODE_BRANCH_ONE_NAME);
+    node_b.input_source = InputSource::Node((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
     node_b.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
     })];
 
-    let mut node_c = Node::new(NODE_C_ID, NODE_BRANCH_TWO_NAME);
-    node_c.input_source = InputSource::Node(NODE_A_ID.to_string());
+    let mut node_c = Node::new((NODE_C_ID).try_into().expect("valid fixture ID"), NODE_BRANCH_TWO_NAME);
+    node_c.input_source = InputSource::Node((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
     node_c.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
@@ -348,8 +408,8 @@ fn unmatched_ref_to_non_split_node_errors() {
         column: COLUMN_NAME,
     })];
 
-    let mut node_b = Node::new(NODE_B_ID, NODE_BAD_REF_NAME);
-    node_b.input_source = InputSource::NodeUnmatched(NODE_A_ID.to_string());
+    let mut node_b = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), NODE_BAD_REF_NAME);
+    node_b.input_source = InputSource::NodeUnmatched((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
 
     pipeline.pipeline = vec![node_a, node_b];
 

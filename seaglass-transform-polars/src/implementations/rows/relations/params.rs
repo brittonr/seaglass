@@ -1,15 +1,11 @@
 fn validate_columns_exist(
-    df: &DataFrame,
+    schema: &Schema,
     columns: &[String],
     side: &str,
 ) -> Result<(), seaglass_types::errors::SchemaError> {
     debug_assert!(!side.trim().is_empty());
     debug_assert!(columns.iter().all(|column| !column.trim().is_empty()));
-    let schema_names: Vec<&str> = df
-        .get_column_names()
-        .into_iter()
-        .map(|s| s.as_str())
-        .collect();
+    let schema_names: Vec<&str> = schema.iter_names().map(|s| s.as_str()).collect();
     for col_name in columns {
         if !schema_names.contains(&col_name.as_str()) {
             return Err(seaglass_types::errors::SchemaError::InvalidParameterValue {

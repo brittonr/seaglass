@@ -88,9 +88,15 @@ where
     let transformation = resolve(type_name)
         .map_err(|error| SchemaError::InvalidTransformationType(error.to_string()))?;
     let Some(transformation) = transformation else {
-        let details = format_missing_transformation_details(list_names);
+        let listed = list_names();
+        let hint = listed
+            .as_ref()
+            .ok()
+            .map(|names| did_you_mean(type_name, names))
+            .unwrap_or_default();
+        let details = format_listed_names(listed);
         return Err(SchemaError::InvalidTransformationType(format!(
-            "Unknown transformation type '{type_name}'{details}"
+            "Unknown transformation type '{type_name}'{hint}{details}"
         )));
     };
 
@@ -104,10 +110,23 @@ pub fn format_missing_transformation_details<E>(
 where
     E: Display,
 {
-    match list_names() {
+    format_listed_names(list_names())
+}
+
+fn format_listed_names<E: Display>(listed: AvailableNamesResult<E>) -> String {
+    match listed {
         Ok(names) => format_available_names(&names),
         Err(error) => format!("\nCould not retrieve available transformations: {error}"),
     }
+}
+
+/// `; did you mean 'X'?` for the closest registered name, or nothing.
+pub fn did_you_mean(type_name: &str, names: &[String]) -> String {
+    let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    seaglass_registry_model::suggest::closest_name(type_name, sorted)
+        .map(|known| format!("; did you mean '{known}'?"))
+        .unwrap_or_default()
 }
 
 fn format_available_names(names: &[String]) -> String {
@@ -117,7 +136,7 @@ fn format_available_names(names: &[String]) -> String {
     }
 
     format!(
-        "\nAvailable transformations: {}\nUse 'cli list-transformations' to see all available transformations with descriptions.",
+        "\nAvailable transformations: {}\nUse 'seaglass-cli list-transformations' to see all available transformations with descriptions.",
         names.join(", ")
     )
 }

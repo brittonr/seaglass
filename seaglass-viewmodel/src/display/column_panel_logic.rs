@@ -130,8 +130,8 @@ fn validate_type_conversion(
         let mut result = ValidationResult::new();
         result.add_error_with_context(
             "Type conversion requires exactly one column".to_string(),
-            Vec::new(), // Tiger Style: empty by design — no specific columns to highlight
-            Vec::new(), // Tiger Style: empty by design — no context data for this error
+            Vec::new(), // Empty by design — no specific columns to highlight
+            Vec::new(), // Empty by design — no context data for this error
         );
         return result;
     }
@@ -142,8 +142,8 @@ fn validate_type_conversion(
             let mut result = ValidationResult::new();
             result.add_error_with_context(
                 "No column selected for type conversion".to_string(),
-                Vec::new(), // Tiger Style: empty by design — no specific columns to highlight
-                Vec::new(), // Tiger Style: empty by design — no context data for this error
+                Vec::new(), // Empty by design — no specific columns to highlight
+                Vec::new(), // Empty by design — no context data for this error
             );
             return result;
         }
@@ -163,7 +163,7 @@ fn validate_type_conversion(
             result.add_error_with_context(
                 "Column type not found".to_string(),
                 input.selected_columns.iter().cloned().collect(),
-                Vec::new(), // Tiger Style: empty by design — no context data for this error
+                Vec::new(), // Empty by design — no context data for this error
             );
             result
         }
@@ -177,7 +177,7 @@ pub fn pipeline_column_facts(pipeline: &Pipeline) -> PipelineColumnFacts {
             .pipeline
             .iter()
             .map(|node| NodeColumnFacts {
-                id: node.id.clone(),
+                id: node.id.to_string(),
                 name: node.name.clone(),
                 transformations: node
                     .transformations

@@ -54,11 +54,27 @@ runs under the same seed produce byte-identical files:
 - `generated_query_count`: number of plans executed.
 - `applied_rewrite_count`: total catalog applications across plans.
 - `families`: per-family applied counts from the closed rewrite catalog.
+- `eet_rules`: per-rule counts of the `expression-equivalence` family, by
+  rule number of Table 2 in Jiang and Su, "Detecting Logic Bugs in Database
+  Engines via Equivalent Expression Transformation" (OSDI 2024).
+- `skipped`: per-family counts of rewrites the translator refused as
+  unsupported (or EET could not type); a skip never counts as applied.
 
 The rail fails closed when the receipt is missing under REQUIRE mode,
 malformed JSON, missing one of the required fields, or carries a foreign
 schema string. A mutated or skipped catalog entry fails the reconciliation
-check (`applied == attempted`, every family exercised).
+check (`applied == attempted`, every family exercised), as does an EET rule
+that never fired on the fixed surface; the fixed surface must not skip.
+
+The `expression-equivalence` family rewrites the typed expressions of each
+single-table plan (projected columns and the parsed WHERE predicate) with
+EET rules 1-6, keeps the FROM relation and ORDER BY terms unchanged
+(rule 7), and compares result multisets. Random `p`, `p'`, and same-typed
+`e'` come from the plan's proptest-generated `eet_seed`; random expressions
+are at most 3 deep and each rewritten query transforms at most 6 nodes
+(`EetBounds`). A seeded mutation renders `IS NULL` as `IS NOT NULL` inside
+CASE WHEN conditions, as a mistranslating engine would, and the unit tests
+require the family to detect it.
 
 The `--run-ignored only` filter excludes the always-on smoke test, so the
 standard profile command does not write a receipt. A run that must write the
@@ -87,9 +103,24 @@ the deterministic receipt at `SEAGLASS_SELF_ORACLE_RECEIPT` when
 - `seed` and `case_count`: exact proptest envelope values.
 - `generated_query_count`: fixed/generated plans executed.
 - `tlp_partition_count`: truthy, falsey, and NULL partitions executed.
-- `norec_variant_count`: tautology, false-disjunct, and wrapper variants.
+- `norec_variant_count`: tautology, false-disjunct, and wrapper variants
+  (NoREC runs on WHERE plans only).
 - `bounds`: row, table, and predicate-depth caps.
+- `tlp_feature_counts`: passed TLP cases per feature: `where`, `min`,
+  `max`, `sum`, `count`, `avg`, `distinct`, `group-by`, and `having`.
+- `skipped_feature_counts`: per-feature counts of cases the translator
+  refused as unsupported; a skip never counts as passed.
 - `divergences`: empty on PASS, otherwise named diagnostics.
+
+Besides WHERE, TLP partitions the clauses of Rigger and Su (OOPSLA 2020):
+MIN/MAX take the extremum of the partition results, SUM/COUNT add them (an
+empty partition's NULL SUM adds nothing), AVG divides the partitioned SUM by
+the partitioned COUNT, DISTINCT takes the set union, GROUP BY recombines per
+group key, and HAVING partitions the subject predicate inside HAVING. Each
+recombination has a seeded mutation (dropped NULL or false class, average of
+averages, multiset union) the unit tests require it to detect. The property
+test generates the `facts` fixture itself (up to 8 rows with NULLs in every
+nullable column); the fixed surface must pass every feature at least once.
 
 Missing fields, malformed JSON, unsupported generated constructs, and bound
 violations fail closed with the missing field or violated dimension named.

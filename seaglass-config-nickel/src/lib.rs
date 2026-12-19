@@ -54,9 +54,6 @@ pub mod mapping_contract_invariants {
 pub mod nickel_artifact_customs {
     pub use crate::intake::*;
 }
-pub mod nickel_export_artifacts {
-    pub use crate::publication::*;
-}
 pub mod pipeline_contract_invariants {
     pub use crate::graphpolicy::*;
 }
@@ -82,17 +79,15 @@ pub use seaglass_registry_model;
 pub use seaglass_types;
 
 pub use evaluator::{
-    ContractFile, ContractFileWithPaths, ContractSource, MappingContractFile, MappingContractMode,
-    MappingContractSource, PipelineContractFile, PipelineContractMode, PipelineContractSource,
+    ContractFile, ContractFileWithPaths, ContractSource, ContractSourceAtPath, ContractSourceWithPaths,
     evaluate_file, evaluate_file_with_contract, evaluate_file_with_contract_and_paths,
-    evaluate_keybindings_file, evaluate_keybindings_str, evaluate_mapping_file,
-    evaluate_mapping_str, evaluate_mapping_strict_file, evaluate_mapping_strict_str,
-    evaluate_mapping_with_mode_file, evaluate_mapping_with_mode_str, evaluate_pipeline_file,
-    evaluate_pipeline_file_with_paths, evaluate_pipeline_str, evaluate_pipeline_strict_file,
-    evaluate_pipeline_strict_str, evaluate_pipeline_with_mode_file,
-    evaluate_pipeline_with_mode_str, evaluate_str, evaluate_theme_file, evaluate_theme_str,
-    evaluate_to_json, evaluate_to_json_str, evaluate_with_contract,
-    mapping_contract_mode_diagnostic, pipeline_contract_mode_diagnostic,
+    evaluate_keybindings_file, evaluate_keybindings_str, evaluate_mapping_strict_file,
+    evaluate_mapping_strict_str, evaluate_pipeline_strict_file,
+    evaluate_pipeline_strict_file_with_paths, evaluate_pipeline_strict_source_at_path,
+    evaluate_pipeline_strict_str, evaluate_source_with_contract_at_path,
+    evaluate_pipeline_strict_str_with_paths,
+    evaluate_str, evaluate_theme_file, evaluate_theme_str, evaluate_to_json,
+    evaluate_to_json_str, evaluate_with_contract, evaluate_with_contract_and_paths,
 };
 #[cfg(feature = "registry-contracts")]
 pub use evaluator::{set_provider_operation_metadata, set_transformation_metadata};
@@ -106,7 +101,7 @@ pub mod contract_owner {
     pub use crate::contracts::{
         APP_CONFIG, COLORS_CONFIG, COMMON, CONFIG_DEFAULTS_CONFIG, DATA_CONSTANTS_CONFIG,
         DIMENSIONS_CONFIG, ERROR_MESSAGES_CONFIG, IO_CONFIG, KEYBINDINGS, MAPPING, PALETTE_CONFIG,
-        PIPELINE, REGEX_PATTERNS_CONFIG, SPACING_CONFIG, THEME,
+        PIPELINE, REGEX_PATTERNS_CONFIG, SAMPLE_VALIDATIONS_CONFIG, SPACING_CONFIG, THEME,
         TRANSFORMATION, UI_CONSTANTS_CONFIG,
     };
     pub use crate::mapping_contract_invariants::{
@@ -127,18 +122,15 @@ pub mod contract_owner {
 /// Owner boundary for Seaglass-specific Nickel evaluation.
 pub mod evaluation_owner {
     pub use crate::evaluator::{
-        ContractFile, ContractFileWithPaths, ContractSource, MappingContractFile,
-        MappingContractMode, MappingContractSource, PipelineContractFile, PipelineContractMode,
-        PipelineContractSource, evaluate_file, evaluate_file_with_contract,
-        evaluate_file_with_contract_and_paths, evaluate_keybindings_file, evaluate_keybindings_str,
-        evaluate_mapping_file, evaluate_mapping_str, evaluate_mapping_strict_file,
-        evaluate_mapping_strict_str, evaluate_mapping_with_mode_file,
-        evaluate_mapping_with_mode_str, evaluate_pipeline_file, evaluate_pipeline_file_with_paths,
-        evaluate_pipeline_str, evaluate_pipeline_strict_file, evaluate_pipeline_strict_str,
-        evaluate_pipeline_with_mode_file, evaluate_pipeline_with_mode_str, evaluate_str,
-        evaluate_theme_file, evaluate_theme_str, evaluate_to_json, evaluate_to_json_str,
-        evaluate_with_contract, mapping_contract_mode_diagnostic,
-        pipeline_contract_mode_diagnostic,
+        ContractFile, ContractFileWithPaths, ContractSource, ContractSourceAtPath, ContractSourceWithPaths,
+        evaluate_file, evaluate_file_with_contract, evaluate_file_with_contract_and_paths,
+        evaluate_keybindings_file, evaluate_keybindings_str, evaluate_mapping_strict_file,
+        evaluate_mapping_strict_str, evaluate_pipeline_strict_file,
+        evaluate_pipeline_strict_file_with_paths, evaluate_pipeline_strict_source_at_path,
+        evaluate_pipeline_strict_str, evaluate_source_with_contract_at_path,
+        evaluate_pipeline_strict_str_with_paths,
+        evaluate_str, evaluate_theme_file, evaluate_theme_str, evaluate_to_json,
+        evaluate_to_json_str, evaluate_with_contract, evaluate_with_contract_and_paths,
     };
     pub use seaglass_nickel_eval::{
         NickelDiagnostic, NickelDiagnosticContext, NickelError, NickelErrorCategory, SourceLocation,
@@ -157,6 +149,7 @@ pub mod stdlib_template_owner {
 pub mod serialization_owner {
     pub use crate::stdlib_serialize::{
         mapping_to_nickel_with_stdlib, pipeline_to_nickel_with_stdlib,
+        pipeline_value_to_nickel_with_stdlib,
     };
     pub use seaglass_nickel_eval::{NickelError, nickel_utils, serialize, to_nickel};
 }
@@ -195,25 +188,11 @@ pub mod contract_generation_owner {
 
 pub use admission::{DEFAULT_MAX_NICKEL_SOURCE_DEPTH, validate_nickel_source_depth};
 pub use seaglass_nickel_eval::{nickel_utils, serialize, to_nickel};
-pub use stdlib_serialize::{mapping_to_nickel_with_stdlib, pipeline_to_nickel_with_stdlib};
+pub use stdlib_serialize::{mapping_to_nickel_with_stdlib, pipeline_to_nickel_with_stdlib, pipeline_value_to_nickel_with_stdlib};
 
 #[cfg(test)]
 mod owner_surface_tests {
-    const EXPECTED_SUM: i64 = 2;
     const MALFORMED_SOURCE: &str = "{ invalid syntax !!!";
-    const VALID_GENERIC_SOURCE: &str = "{ value = 1 + 1 }";
-    const VALUE_FIELD: &str = "value";
-
-    #[test]
-    fn evaluation_owner_matches_root_compatibility_for_valid_source() {
-        let owner_value = crate::evaluation_owner::evaluate_to_json_str(VALID_GENERIC_SOURCE)
-            .expect("valid Nickel source should evaluate through evaluation owner");
-        let root_value = crate::evaluate_to_json_str(VALID_GENERIC_SOURCE)
-            .expect("valid Nickel source should evaluate through compatibility root");
-
-        assert_eq!(owner_value[VALUE_FIELD].as_i64(), Some(EXPECTED_SUM));
-        assert_eq!(root_value, owner_value);
-    }
 
     #[test]
     fn rejects_malformed_source_with_structured_error() {

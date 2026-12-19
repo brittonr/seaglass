@@ -5,6 +5,7 @@ members = [
     "seaglass-kernel",
     "seaglass-pipeline-runtime-state",
     "seaglass-ui-model",
+    "seaglass-process-port-wire",
     "seaglass-registry-model",
     "seaglass-content-identity",
     "seaglass-preserves",
@@ -13,6 +14,8 @@ members = [
     "seaglass-transform-registry",
     "seaglass-connector-local-file",
     "seaglass-connector-duckdb",
+    "seaglass-connector-sqlite",
+    "seaglass-connector-mysql",
     "seaglass-connector-s3",
     "seaglass-connector-postgres",
     "seaglass-connector-http-webhook",
@@ -36,6 +39,7 @@ members = [
     "seaglass-validation-document",
     "seaglass-validation-io",
     "seaglass-validation-viewmodel",
+    "seaglass-datalog-analysis",
     "seaglass-cli",
     "seaglass-web",
     "seaglass-ui",
@@ -62,6 +66,7 @@ members = [
     "seaglass-steel",
 ]
 resolver = "2"
+exclude = ["vendor/easyexcel-biff8/*"]
 
 [workspace.package]
 license = "AGPL-3.0-or-later"
@@ -134,6 +139,10 @@ items_after_statements = "allow"
 manual_is_multiple_of = "allow"
 range_plus_one = "allow"
 redundant_static_lifetimes = "allow"
+# `thiserror`'s `#[from] source: T` derives `Self { source }` from the field
+# declaration, so the derive expansion trips this style lint at our field span;
+# the pattern is idiomatic and not worth renaming `source`.
+redundant_field_names = "allow"
 single_char_pattern = "allow"
 wrong_self_convention = "allow"
 needless_continue = "allow"
@@ -175,6 +184,7 @@ approx_constant = "allow"
 docking-layout = { git = "https://seed.radicle.garden/z347fpCB9McpQfpThvw5fjndcYbjq.git", rev = "8b60a86589081bfa28de137e9223922fd2715c19" }
 serde = { version = "1.0.197", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
+serde_ignored = "0.1"
 serde_path_to_error = "0.1"
 # Pin below 2.0.18: that release's build probe enables
 # `error_generic_member_access` on stable Rust 1.95, then trips E0554.
@@ -190,6 +200,7 @@ web-time = { version = "1.1.0", features = ["serde"] }
 calamine = "0.26.1"
 
 regex = "1.11.1"
+unicode-width = "0.1.14"
 
 # Patch the Polars 0.55.2 family for wasm32-unknown-unknown.
 # polars-plan enables polars-io/async, while polars-core now owns the async
@@ -206,6 +217,10 @@ polars-utils = { path = "patches/polars-utils" }
 polars-expr = { path = "patches/polars-expr" }
 polars-lazy = { path = "patches/polars-lazy" }
 polars-mem-engine = { path = "patches/polars-mem-engine" }
+# Exact upstream 0.1.0-alpha.1 sources; their manifests align chrono 0.4.42,
+# serde_json 1.0.149, and thiserror 2.0.17 with existing workspace pins.
+easyexcel-core = { path = "vendor/easyexcel-biff8/easyexcel-core-0.1.0-alpha.1" }
+easyexcel-writer = { path = "vendor/easyexcel-biff8/easyexcel-writer-0.1.0-alpha.1" }
 
 [profile]
 
@@ -223,9 +238,10 @@ inherits = "dev"
 [profile.android-dev]
 inherits = "dev"
 
-# Native release profile; web builds use the separate wasm-release profile.
+# Native release profile (CLI, daemon, benches): optimize for speed.
+# Size-optimized web builds use `wasm-release` below.
 [profile.release]
-opt-level = 3
+opt-level = 3       # Speed; opt-level "z" disables vectorization Polars relies on
 lto = true          # Enable Link Time Optimization
 codegen-units = 1   # Single codegen unit for maximum optimization
 strip = true        # Strip all symbols

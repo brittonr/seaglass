@@ -133,7 +133,7 @@
     "public-production": {
       "status": "unsupported-fail-closed",
       "required_by_default": false,
-      "description": "Public production/SLA/customer-release readiness remains unsupported and requires external owner-provided evidence that is not shipped. It is never inferred from default dogfood readiness.",
+      "description": "Public production/SLA/customer-release readiness. It is never inferred from default dogfood readiness and remains blocked by the non-promoting production-readiness checklist.",
       "surfaces": [
         "public-production-sla"
       ],
@@ -188,7 +188,7 @@
     }
   },
   "support_claim_rules": {
-    "supported_requires_executable_gate": true,
+    "supported_requires_executable_gate_or_archived_evidence": true,
     "unsupported_profiles_must_fail_closed": true,
     "blocked_profiles_must_not_pass_as_promotion_evidence": true,
     "public_production_must_not_be_inferred_from_dogfood": true

@@ -168,7 +168,6 @@ impl ValidationReportService {
     }
 
     /// Convert report to markdown
-    /// Tiger Style: Use write! macro to avoid intermediate string allocations.
     #[cfg_attr(
         any(dylint, dylint_lib = "tigerstyle"),
         allow(
@@ -180,7 +179,6 @@ impl ValidationReportService {
         &self,
         report: &crate::validation::ValidationReport,
     ) -> Result<String, ValidationReportError> {
-        // Tiger Style: Estimate capacity to avoid reallocations.
         // Base report plus per-recommendation slack, measured in bytes.
         let recommendation_capacity_bytes = report
             .recommendations

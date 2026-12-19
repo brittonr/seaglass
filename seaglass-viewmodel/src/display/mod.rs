@@ -4,6 +4,7 @@
 //! No framework dependencies — consumed by any frontend.
 
 // Type re-export modules — components import domain types from here
+pub mod demo_mode_logic;
 pub mod domain_types;
 pub mod pipeline_config_types;
 pub mod transformation_registry_types;

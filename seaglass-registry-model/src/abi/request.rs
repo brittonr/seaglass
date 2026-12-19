@@ -123,3 +123,101 @@ pub struct SinkRequest {
 pub struct SinkResponse {
     pub receipt: ExecutionReceipt,
 }
+
+/// Transform-endpoint request (table-in -> table-out).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TransformRequest {
+    pub provider: ProviderName,
+    pub endpoint: OperationName,
+    pub params: AbiParameterMap,
+    pub input: DataPlanePayload,
+    pub limits: AbiLimits,
+    pub allowed_capabilities: Vec<ProviderCapability>,
+}
+
+/// Transform-endpoint response (table-in -> table-out).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TransformResponse {
+    pub output: DataPlanePayload,
+    pub output_schema: TableSchema,
+    pub receipt: ExecutionReceipt,
+}
+
+const fn default_none_request<T>() -> Option<T> {
+    None
+}
+
+/// Source-provider streaming and column-projection request.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SourceStreamRequest {
+    pub request: SourceRequest,
+    #[serde(
+        default = "default_none_request",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub projected_columns: Option<Vec<String>>,
+}
+
+/// One decoded batch emitted by a streaming source endpoint.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SourceBatch {
+    pub output: DataPlanePayload,
+    pub output_schema: TableSchema,
+    pub batch_index: u64,
+    pub is_final: bool,
+}
+
+/// Verified summary returned after all batches of a source stream complete.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SourceStreamSummary {
+    pub receipt: ExecutionReceipt,
+    pub expected_output_data_hash: String,
+    pub batch_count: u64,
+    pub chunked: bool,
+}
+
+/// Sink-provider chunked streaming request metadata (batch payloads supplied via callback).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SinkStreamRequest {
+    pub provider: ProviderName,
+    pub endpoint: OperationName,
+    pub params: AbiParameterMap,
+    pub limits: AbiLimits,
+    pub allowed_capabilities: Vec<ProviderCapability>,
+}
+
+/// Verified summary returned after all batches of a chunked sink stream complete.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SinkStreamSummary {
+    pub receipt: ExecutionReceipt,
+    pub expected_input_data_hash: String,
+    pub batch_count: u64,
+}
+
+/// Transform-provider chunked streaming request metadata (batch payloads supplied via callback).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TransformStreamRequest {
+    pub provider: ProviderName,
+    pub endpoint: OperationName,
+    pub params: AbiParameterMap,
+    pub limits: AbiLimits,
+    pub allowed_capabilities: Vec<ProviderCapability>,
+}
+
+/// One decoded batch emitted by a streaming transform endpoint.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TransformBatch {
+    pub output: DataPlanePayload,
+    pub output_schema: TableSchema,
+    pub batch_index: u64,
+    pub is_final: bool,
+}
+
+/// Verified summary returned after all batches of a chunked transform stream complete.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TransformStreamSummary {
+    pub receipt: ExecutionReceipt,
+    pub expected_input_data_hash: String,
+    pub expected_output_data_hash: String,
+    pub batch_count: u64,
+}

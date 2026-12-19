@@ -2,9 +2,12 @@
 //!
 //! r[impl validation.pipeline-report-effect-boundary]
 
-use std::io::Write;
+use std::{borrow::Cow, io::Write};
 
-const CSV_HEADER: [&str; 8] = [
+use seaglass_platform::download::escape_csv_formula_field;
+use seaglass_platform_core::download::payload::CsvFormulaPolicy;
+
+const CSV_HEADER: [&str; 9] = [
     "node_id",
     "node_name",
     "column",
@@ -13,17 +16,23 @@ const CSV_HEADER: [&str; 8] = [
     "value",
     "condition",
     "message",
+    "rule",
 ];
 
 /// A deterministic validation report payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportPayload {
     bytes: Vec<u8>,
+    csv_formula_policy: Option<CsvFormulaPolicy>,
 }
 
 impl ReportPayload {
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub fn csv_formula_policy(&self) -> Option<CsvFormulaPolicy> {
+        self.csv_formula_policy
     }
 }
 
@@ -34,6 +43,7 @@ pub fn format_kv_report(
 ) -> ReportPayload {
     ReportPayload {
         bytes: report.format_kv(timestamp).into_bytes(),
+        csv_formula_policy: None,
     }
 }
 
@@ -46,24 +56,67 @@ pub fn format_csv_report(
         .write_record(CSV_HEADER)
         .map_err(ReportFormatError::from_csv)?;
     for error in &report.errors {
+        let fields = csv_row(error);
         writer
-            .write_record(csv_row(error))
+            .write_record(fields.iter().map(|field| field.as_bytes()))
             .map_err(ReportFormatError::from_csv)?;
     }
     for warning in &report.warnings {
+        let fields = warning_row(warning);
         writer
-            .write_record(["", "", "", "", "", "", "", warning.as_str()])
+            .write_record(fields.iter().map(|field| field.as_bytes()))
             .map_err(ReportFormatError::from_csv)?;
     }
     let bytes = writer
         .into_inner()
         .map_err(|error| ReportFormatError::from_io(error.into_error()))?;
-    Ok(ReportPayload { bytes })
+    Ok(ReportPayload {
+        bytes,
+        csv_formula_policy: Some(CsvFormulaPolicy::Escape),
+    })
+}
+
+/// A `warn`-mode finding is recorded as text; split out the row and column it names so the
+/// CSV columns mean the same thing in every mode. Unrecognized text stays message-only.
+fn warning_row(warning: &str) -> [Cow<'_, str>; 9] {
+    match seaglass_types::pipeline::validation_report::parse_failed_row_warning(warning) {
+        Some(parsed) => {
+            let row = parsed.row.to_string();
+            [
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                escape_csv_formula_field(parsed.column),
+                Cow::Owned(row.clone()),
+                Cow::Owned(row),
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                escape_csv_formula_field(parsed.message),
+                escape_csv_formula_field(parsed.rule_name),
+            ]
+        }
+        None => {
+            let rule = seaglass_types::pipeline::validation_report::parse_warning_rule_name(
+                warning,
+            )
+            .map_or_else(|| Cow::Borrowed(""), escape_csv_formula_field);
+            [
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                Cow::Borrowed(""),
+                escape_csv_formula_field(warning),
+                rule,
+            ]
+        }
+    }
 }
 
 fn csv_row(
     error: &seaglass_types::pipeline::validation_error::ValidationErrorRecord,
-) -> [String; 8] {
+) -> [Cow<'_, str>; 9] {
     match error {
         seaglass_types::pipeline::validation_error::ValidationErrorRecord::RowLevel {
             node_id,
@@ -76,14 +129,17 @@ fn csv_row(
             message,
             ..
         } => [
-            node_id.clone(),
-            node_name.clone(),
-            column.clone(),
-            row.map_or_else(String::new, |value| value.to_string()),
-            original_row.map_or_else(String::new, |value| value.to_string()),
-            value.clone().unwrap_or_else(|| "N/A".to_string()),
-            condition.clone(),
-            message.clone(),
+            escape_csv_formula_field(node_id),
+            escape_csv_formula_field(node_name),
+            escape_csv_formula_field(column),
+            row.map_or_else(|| Cow::Borrowed(""), |value| Cow::Owned(value.to_string())),
+            original_row.map_or_else(|| Cow::Borrowed(""), |value| Cow::Owned(value.to_string())),
+            value
+                .as_deref()
+                .map_or(Cow::Borrowed("N/A"), escape_csv_formula_field),
+            escape_csv_formula_field(condition),
+            escape_csv_formula_field(message),
+            Cow::Borrowed(""),
         ],
         seaglass_types::pipeline::validation_error::ValidationErrorRecord::AggregateLevel {
             node_id,
@@ -92,14 +148,15 @@ fn csv_row(
             message,
             ..
         } => [
-            node_id.clone(),
-            node_name.clone(),
-            "aggregate".to_string(),
-            String::new(),
-            String::new(),
-            "aggregate".to_string(),
-            condition.clone(),
-            message.clone(),
+            escape_csv_formula_field(node_id),
+            escape_csv_formula_field(node_name),
+            Cow::Borrowed("aggregate"),
+            Cow::Borrowed(""),
+            Cow::Borrowed(""),
+            Cow::Borrowed("aggregate"),
+            escape_csv_formula_field(condition),
+            escape_csv_formula_field(message),
+            Cow::Borrowed(""),
         ],
     }
 }
@@ -235,3 +292,4 @@ pub fn publish_report(request: ReportPublicationRequest<'_>) -> Result<(), Repor
 
 #[cfg(test)]
 include!("adapter/tests.rs");
+

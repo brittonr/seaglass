@@ -57,8 +57,6 @@ impl ValidationService {
         }
     }
 
-    // AIDEV-NOTE: with_cache removed during extraction — was unused (param was `_cache_service`)
-
     /// Validate a pipeline using all configured rules with explicit shell-owned metadata.
     pub async fn validate_pipeline_at(
         &self,

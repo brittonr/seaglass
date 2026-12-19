@@ -112,16 +112,16 @@ fn Header(handlers: Handlers, is_timeline_empty: bool) -> Element {
             h2 { "Command History" }
             div {
                 class: "panel-header-controls",
-                seaglass_ui::components::button::Button {
-                    variant: seaglass_ui::components::button::ButtonVariant::Secondary,
-                    scale: seaglass_ui::components::button::ButtonSize::Small,
+                seaglass_ui::components::buttons::Button {
+                    variant: seaglass_ui::components::buttons::ButtonVariant::Secondary,
+                    scale: seaglass_ui::components::buttons::ButtonSize::Small,
                     onclick: move |_| handlers.open_save_dialog.call(()),
                     is_disabled: is_timeline_empty,
                     "📤 Export"
                 }
-                seaglass_ui::components::button::Button {
-                    variant: seaglass_ui::components::button::ButtonVariant::Secondary,
-                    scale: seaglass_ui::components::button::ButtonSize::Small,
+                seaglass_ui::components::buttons::Button {
+                    variant: seaglass_ui::components::buttons::ButtonVariant::Secondary,
+                    scale: seaglass_ui::components::buttons::ButtonSize::Small,
                     onclick: move |_| handlers.close_panel.call(()),
                     "✖"
                 }
@@ -231,17 +231,17 @@ fn Body(
                     span { "Can Redo: {history_state.can_redo}" }
                 }
                 div { class: "history-actions",
-                    seaglass_ui::components::button::Button {
-                        variant: seaglass_ui::components::button::ButtonVariant::Secondary,
-                        scale: seaglass_ui::components::button::ButtonSize::Small,
+                    seaglass_ui::components::buttons::Button {
+                        variant: seaglass_ui::components::buttons::ButtonVariant::Secondary,
+                        scale: seaglass_ui::components::buttons::ButtonSize::Small,
                         testid: "history-undo-all",
                         onclick: move |_| handlers.undo_all.call(()),
                         is_disabled: !history_state.can_undo,
                         "Undo All"
                     }
-                    seaglass_ui::components::button::Button {
-                        variant: seaglass_ui::components::button::ButtonVariant::Secondary,
-                        scale: seaglass_ui::components::button::ButtonSize::Small,
+                    seaglass_ui::components::buttons::Button {
+                        variant: seaglass_ui::components::buttons::ButtonVariant::Secondary,
+                        scale: seaglass_ui::components::buttons::ButtonSize::Small,
                         testid: "history-redo-all",
                         onclick: move |_| handlers.redo_all.call(()),
                         is_disabled: !history_state.can_redo,

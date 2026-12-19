@@ -107,6 +107,46 @@
         }));
     }
 
+    fn unknown_transform_message(typed: &str) -> String {
+        let value = serde_json::json!({
+            "pipeline": [{"id": NODE_A, "transformations": [{"type": typed}]}]
+        });
+        validate_pipeline_graph_value(&value)
+            .violations
+            .into_iter()
+            .find(|violation| violation.kind == PipelineGraphViolationKind::UnsupportedTransformName)
+            .map(|violation| violation.message)
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn unknown_transform_names_suggest_the_closest_known_name() {
+        for (typed, meant) in [
+            ("Uppercase", "UpperCase"),
+            ("lowercase", "LowerCase"),
+            (TYPO_TRANSFORM, "Trim"),
+            ("ToStrng", "ToString"),
+        ] {
+            let message = unknown_transform_message(typed);
+            assert!(
+                message.contains(&format!("(did you mean '{meant}'?)")),
+                "{typed}: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_transform_names_far_from_every_known_name_suggest_nothing() {
+        for typed in ["Frobnicate", "Foo", "Xyzzy123"] {
+            let message = unknown_transform_message(typed);
+            assert!(
+                message.contains("is not a known built-in or registry transform"),
+                "{typed}: {message}"
+            );
+            assert!(!message.contains("did you mean"), "{typed}: {message}");
+        }
+    }
+
     #[test]
     #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate test oracle checks the complete validation result"))]
     fn pure_graph_validation_rejects_invalid_declared_extension_markers() {

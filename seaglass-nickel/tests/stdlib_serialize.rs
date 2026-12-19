@@ -3,20 +3,11 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-//! Tests for stdlib_serialize — Pipeline/Mapping → idiomatic Nickel with stdlib helpers.
+//! Consumer-visible Pipeline/Mapping serialization round trips.
 
-use seaglass_config_nickel::{
-    mapping_to_nickel_with_stdlib as config_mapping_to_nickel_with_stdlib,
-    pipeline_to_nickel_with_stdlib as config_pipeline_to_nickel_with_stdlib,
-};
-use seaglass_nickel::mapping_to_nickel_with_stdlib;
-use seaglass_nickel::pipeline_to_nickel_with_stdlib;
-use serde_json::{json, Value};
+use seaglass_config_nickel::{mapping_to_nickel_with_stdlib, pipeline_to_nickel_with_stdlib};
+use serde_json::{Value, json};
 use std::fmt::Display;
-use std::path::Path;
-
-const LOCAL_SERIALIZER_SOURCE: &str = "stdlib_serialize.rs";
-const SRC_DIR: &str = "src";
 
 fn must_ok<T, E: Display>(result: Result<T, E>, context: &str) -> T {
     match result {
@@ -36,593 +27,641 @@ fn mapping_nickel(mapping: &Value, context: &str) -> String {
     must_ok(mapping_to_nickel_with_stdlib(mapping), context)
 }
 
-fn config_pipeline_nickel(pipeline: &Value, context: &str) -> String {
-    must_ok(config_pipeline_to_nickel_with_stdlib(pipeline), context)
-}
-
-fn config_mapping_nickel(mapping: &Value, context: &str) -> String {
-    must_ok(config_mapping_to_nickel_with_stdlib(mapping), context)
-}
-
-fn assert_facade_pipeline_matches_config(pipeline: &Value, context: &str) -> String {
-    let facade = pipeline_nickel(pipeline, context);
-    let config = config_pipeline_nickel(pipeline, context);
-    assert_eq!(
-        facade, config,
-        "{context}: facade should delegate to config owner"
-    );
-    facade
-}
-
-fn assert_facade_mapping_matches_config(mapping: &Value, context: &str) -> String {
-    let facade = mapping_nickel(mapping, context);
-    let config = config_mapping_nickel(mapping, context);
-    assert_eq!(
-        facade, config,
-        "{context}: facade should delegate to config owner"
-    );
-    facade
-}
-
 #[test]
-fn facade_serializer_matches_config_owner_for_supported_transform() {
+fn public_pipeline_serializer_preserves_authored_join_and_transform_values() {
     let pipeline = json!({
         "version": "0.1.0",
-        "metadata": { "description": "facade" },
-        "pipeline": [{
-            "id": "node_1",
-            "name": "Clean",
-            "transformations": [{
-                "type": "UpperCase",
-                "column": "name",
-                "index": 0,
-                "enabled": true,
-            }]
-        }]
-    });
-
-    let nickel = assert_facade_pipeline_matches_config(&pipeline, "serialize supported transform");
-    assert!(nickel.contains("T.upper \"name\""));
-}
-
-#[test]
-fn facade_serializer_matches_config_owner_for_invalid_args_fallback() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "invalid args" },
-        "pipeline": [{
-            "id": "node_1",
-            "name": "Split",
-            "transformations": [{
-                "type": "Split",
-                "column": "full_name",
-                "index": 0,
-                "enabled": true,
-                "params": { "delimiter": " ", "index": "not-an-int" },
-            }]
-        }]
-    });
-
-    let nickel =
-        assert_facade_pipeline_matches_config(&pipeline, "serialize invalid args fallback");
-    assert!(!nickel.contains("T.split"));
-    assert!(nickel.contains("not-an-int"));
-}
-
-#[test]
-fn facade_serializer_matches_config_owner_for_unknown_mapping_fallback() {
-    let mapping = json!({
-        "metadata": { "name": "facade" },
-        "mappings": [{
-            "source_field": "data",
-            "target_field": "result",
-            "transformation_type": "CustomPlugin",
-        }]
-    });
-
-    let nickel =
-        assert_facade_mapping_matches_config(&mapping, "serialize unknown mapping fallback");
-    assert!(!nickel.contains("let M ="));
-    assert!(nickel.contains("CustomPlugin"));
-}
-
-#[test]
-fn nickel_crate_does_not_carry_local_serializer_copy() {
-    let local_source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(SRC_DIR)
-        .join(LOCAL_SERIALIZER_SOURCE);
-
-    assert!(
-        !local_source.exists(),
-        "seaglass-nickel should re-export seaglass-config-nickel stdlib serialization instead of carrying a local copy at {}",
-        local_source.display()
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Pipeline serialization
-// ---------------------------------------------------------------------------
-
-#[test]
-fn empty_pipeline() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "empty" },
-        "pipeline": []
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize empty pipeline");
-    assert!(nickel.contains("P.pipeline"));
-    assert!(nickel.contains("\"empty\""));
-    assert!(nickel.contains("[]"));
-}
-
-#[test]
-fn uppercase_transform_uses_stdlib() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "node_1",
-            "name": "Clean",
-            "transformations": [{
-                "type": "UpperCase",
-                "column": "name",
-                "index": 0,
-                "enabled": true,
-            }]
-        }]
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize uppercase transform pipeline");
-    assert!(
-        nickel.contains("T.upper \"name\""),
-        "should use T.upper: {nickel}"
-    );
-    assert!(nickel.contains("let T = import \"transforms.ncl\""));
-}
-
-#[test]
-fn lowercase_transform_uses_stdlib() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "n1",
-            "name": "Lower",
-            "transformations": [{
-                "type": "LowerCase",
-                "column": "email",
-                "index": 0,
-                "enabled": true,
-            }]
-        }]
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize lowercase transform pipeline");
-    assert!(nickel.contains("T.lower \"email\""));
-}
-
-#[test]
-fn trim_transform_uses_stdlib() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "n1",
-            "name": "Trim",
-            "transformations": [{
-                "type": "Trim",
-                "column": "address",
-                "index": 0,
-                "enabled": true,
-            }]
-        }]
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize trim transform pipeline");
-    assert!(nickel.contains("T.trim \"address\""));
-}
-
-#[test]
-fn regex_replace_uses_stdlib() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "n1",
-            "name": "Replace",
-            "transformations": [{
-                "type": "RegexReplace",
-                "column": "phone",
-                "index": 0,
-                "enabled": true,
-                "params": { "pattern": "\\d{3}", "replacement": "XXX" },
-            }]
-        }]
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize regex replace pipeline");
-    assert!(nickel.contains("T.replace \"phone\""));
-}
-
-#[test]
-fn split_transform_uses_stdlib() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "n1",
-            "name": "Split",
-            "transformations": [{
-                "type": "Split",
-                "column": "full_name",
-                "index": 0,
-                "enabled": true,
-                "params": { "delimiter": " ", "index": "0" },
-            }]
-        }]
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize split transform pipeline");
-    assert!(nickel.contains("T.split \"full_name\" \" \" 0"));
-}
-
-#[test]
-fn disabled_transform_falls_back_to_flat() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "n1",
-            "name": "Disabled",
-            "transformations": [{
-                "type": "UpperCase",
-                "column": "name",
-                "index": 0,
-                "enabled": false,
-            }]
-        }]
-    });
-    debug_assert_eq!(
-        pipeline["pipeline"][0]["transformations"][0]["enabled"],
-        false
-    );
-    debug_assert_eq!(
-        pipeline["pipeline"][0]["transformations"][0]["type"],
-        "UpperCase"
-    );
-    let nickel = pipeline_nickel(&pipeline, "serialize disabled transform pipeline");
-    assert!(
-        !nickel.contains("T.upper"),
-        "disabled transforms should not use stdlib: {nickel}"
-    );
-}
-
-#[test]
-fn where_clause_prevents_stdlib() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "n1",
-            "name": "Filtered",
-            "transformations": [{
-                "type": "UpperCase",
-                "column": "name",
-                "index": 0,
-                "enabled": true,
-                "where_clause": "age > 18",
-            }]
-        }]
-    });
-    debug_assert!(pipeline["pipeline"][0]["transformations"][0]
-        .get("where_clause")
-        .is_some());
-    debug_assert_eq!(
-        pipeline["pipeline"][0]["transformations"][0]["enabled"],
-        true
-    );
-    let nickel = pipeline_nickel(&pipeline, "serialize where-clause pipeline");
-    assert!(
-        !nickel.contains("T.upper"),
-        "transforms with where_clause should not use stdlib"
-    );
-}
-
-#[test]
-fn node_with_input_source_uses_node_from() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
+        "metadata": { "description": "Joined customers", "name": "customer join" },
+        "io": {
+            "input_files": ["customers.csv"],
+            "output_file": "joined.csv",
+            "input_format": "csv",
+            "output_format": "csv",
+            "delimiter": ";",
+            "has_header": true
+        },
         "pipeline": [
             {
-                "id": "n1",
-                "name": "First",
-                "transformations": [],
+                "id": "left",
+                "name": "Left",
+                "input_source": "original",
+                "transformations": [
+                    {
+                        "type": "UpperCase",
+                        "column": "name",
+                        "description": "Keep this description",
+                        "enabled": false,
+                        "index": 10
+                    },
+                    {
+                        "type": "Trim",
+                        "column": "name",
+                        "description": "Trim whitespace from name",
+                        "enabled": true,
+                        "index": 20
+                    }
+                ]
             },
+            { "id": "right", "name": "Right", "transformations": [] },
             {
-                "id": "n2",
-                "name": "Second",
-                "input_source": "n1",
-                "transformations": [],
+                "id": "joined",
+                "name": "Joined",
+                "input_source": "left",
+                "join_source": "right",
+                "transformations": [{
+                    "type": "Join",
+                    "column": "*",
+                    "description": "Join on customer name",
+                    "enabled": true,
+                    "index": 0,
+                    "params": {
+                        "join_type": "inner",
+                        "left_on": "[\"name\"]",
+                        "right_on": "[\"name\"]"
+                    }
+                }]
             }
         ]
     });
-    debug_assert_eq!(
-        pipeline["pipeline"].as_array().map(|nodes| nodes.len()),
-        Some(2)
+
+    let nickel = pipeline_nickel(&pipeline, "serialize customer join");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "evaluate public Nickel pipeline serialization",
     );
-    debug_assert_eq!(pipeline["pipeline"][1]["input_source"], "n1");
-    let nickel = pipeline_nickel(&pipeline, "serialize chained-node pipeline");
-    assert!(
-        nickel.contains("P.node_from"),
-        "chained node should use P.node_from: {nickel}"
+    assert_eq!(
+        restored, pipeline,
+        "serialized pipeline changed authored values:\n{nickel}"
+    );
+    let _strict: Value = must_ok(
+        seaglass_config_nickel::evaluate_pipeline_strict_str(&nickel),
+        "validate authored join graph after serialization",
     );
 }
 
 #[test]
-fn csv_io_uses_stdlib() {
+fn public_pipeline_serializer_preserves_literal_interpolation_in_styled_and_raw_documents() {
     let pipeline = json!({
         "version": "0.1.0",
-        "metadata": { "description": "test" },
+        "metadata": {"description": "Show %{1 + 1} literally"},
+        "pipeline": [],
+    });
+    let nickel = pipeline_nickel(&pipeline, "serialize literal pipeline description");
+    let strict: Value = must_ok(
+        seaglass_config_nickel::evaluate_pipeline_strict_str(&nickel),
+        "evaluate serialized styled pipeline with literal interpolation",
+    );
+    assert_eq!(strict, pipeline, "styled pipeline changed literal description:\n{nickel}");
+
+    let mut raw = pipeline;
+    raw["metadata"]["opaque%{1 + 1}"] = Value::Null;
+    raw["metadata"]["quoted\"\\key%{1 + 1}"] =
+        json!("line 1\nline 2\t\r\u{0001}\\\"%{1 + 1}");
+    let nickel = pipeline_nickel(&raw, "serialize nullable raw pipeline");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "evaluate serialized nullable pipeline with literal key",
+    );
+    assert_eq!(restored, raw, "raw pipeline changed literal strings or null:\n{nickel}");
+}
+
+#[test]
+fn public_pipeline_serializer_matches_complete_helper_descriptions_with_escaped_content() {
+    let column = "na\"me\\é%{1 + 1} to uppercase";
+    let pattern = "p\"at\\é%{1 + 1} in ";
+    let target = "out\"\\%{1 + 1}";
+    let cases = [
+        (
+            "UpperCase",
+            "T.upper",
+            Value::Null,
+            format!("Convert {column} to uppercase"),
+        ),
+        (
+            "LowerCase",
+            "T.lower",
+            Value::Null,
+            format!("Convert {column} to lowercase"),
+        ),
+        (
+            "Trim",
+            "T.trim",
+            Value::Null,
+            format!("Trim whitespace from {column}"),
+        ),
+        (
+            "RegexReplace",
+            "T.regex_replace",
+            json!({"pattern": pattern, "replacement": "x"}),
+            format!("Replace {pattern} in {column}"),
+        ),
+        (
+            "RenameColumn",
+            "T.rename_col",
+            json!({"new_name": target}),
+            format!("Rename {column} to {target}"),
+        ),
+    ];
+    for (typ, helper, params, default_description) in cases {
+        for (description, should_use_helper) in [
+            (default_description.clone(), true),
+            (format!("{default_description}!"), false),
+        ] {
+            let mut transform = json!({
+                "type": typ,
+                "column": column,
+                "description": description,
+                "enabled": true,
+                "index": 0,
+            });
+            if !params.is_null() {
+                transform["params"] = params.clone();
+            }
+            let pipeline = json!({
+                "version": "0.1.0",
+                "metadata": {"description": "Exact descriptions"},
+                "pipeline": [{"id": "description", "name": "Description", "transformations": [transform]}],
+            });
+            let nickel = pipeline_nickel(&pipeline, "serialize adversarial description");
+            assert_eq!(
+                nickel.contains(helper),
+                should_use_helper,
+                "wrong helper classification for {typ}: {nickel}"
+            );
+            let restored: Value = must_ok(
+                seaglass_config_nickel::evaluate_str(&nickel),
+                "evaluate adversarial pipeline description",
+            );
+            assert_eq!(restored, pipeline, "{typ} description changed:\n{nickel}");
+        }
+    }
+}
+
+#[test]
+fn strict_pipeline_rejects_nonstring_transform_params_and_preserves_typed_values() {
+    let source = |params: &str| format!(
+        r#"{{
+          version = "0.1.0",
+          pipeline = [{{
+            id = "date",
+            name = "Date",
+            transformations = [{{
+              "type" = "AddDays",
+              column = "date",
+              description = "Shift",
+              index = 0,
+              params = {{ days = {params} }},
+            }}],
+          }}],
+        }}"#
+    );
+    for param in ["9007199254740991", "9007199254 * 1000000 + 740993", "1e100"] {
+        let strict = seaglass_config_nickel::evaluate_pipeline_strict_str::<Value>(&source(param));
+        assert!(
+            strict.is_err(),
+            "strict pipeline accepted numeric param {param} unusable by the string-valued runtime"
+        );
+    }
+
+    let valid = json!({
+        "version": "0.1.0",
+        "pipeline": [{
+            "id": "date",
+            "name": "Date",
+            "position": {"x": 1e20, "y": -0.125},
+            "transformations": [{
+                "type": "AddDays",
+                "column": "date",
+                "description": "Shift",
+                "index": 0,
+                "params": {"days": "9007199254740993", "label": "1e100"},
+            }],
+        }],
+    });
+    let nickel = pipeline_nickel(&valid, "serialize typed string params");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_pipeline_strict_str(&nickel),
+        "accept typed transformation params and f32 editor positions",
+    );
+    assert_eq!(restored, valid);
+
+    #[cfg(feature = "registry-contracts")]
+    {
+        let typed: seaglass_types::pipeline::Pipeline = must_ok(
+            seaglass_config_nickel::evaluate_pipeline_strict_str(&nickel),
+            "load the same string parameters into the actual runtime Pipeline type",
+        );
+        assert_eq!(
+            typed.pipeline[0].transformations[0].params.as_ref().unwrap()["days"],
+            "9007199254740993"
+        );
+    }
+}
+
+#[test]
+fn public_mapping_serializer_preserves_literal_interpolation_in_qualified_records() {
+    let mapping = json!({
+        "metadata": {"name": "Map %{1 + 1} literally", "version": "1.0"},
+        "source": {"format": "csv"},
+        "target": {"format": "csv"},
+        "mappings": [{
+            "source_field": "Name%{1 + 1}",
+            "target_field": "name",
+            "transformation_type": "LowerCase",
+        }],
+    });
+    let nickel = mapping_nickel(&mapping, "serialize mapping with literal interpolation");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_mapping_strict_str(&nickel),
+        "evaluate serialized mapping with literal interpolation",
+    );
+    assert_eq!(restored, mapping, "mapping changed literal strings:\n{nickel}");
+}
+#[test]
+fn public_pipeline_serializer_preserves_each_wrapper_boundary() {
+    let canonical = json!({
+        "version": "0.1.0",
+        "metadata": { "description": "Exact helper values" },
         "io": {
-            "input_files": ["data.csv"],
-            "output_file": "out.csv",
+            "input_files": ["input.csv"],
+            "output_file": "output.csv",
             "input_format": "csv",
             "output_format": "csv",
-            "has_header": true,
+            "delimiter": ",",
+            "has_header": true
         },
-        "pipeline": []
+        "pipeline": [
+            {
+                "id": "first",
+                "name": "First",
+                "transformations": [{
+                    "type": "UpperCase",
+                    "column": "name",
+                    "description": "Convert name to uppercase",
+                    "enabled": true,
+                    "index": 0
+                }]
+            },
+            {
+                "id": "second",
+                "name": "Second",
+                "input_source": "original",
+                "transformations": [{
+                    "type": "Split",
+                    "column": "name",
+                    "description": "Split name",
+                    "enabled": true,
+                    "index": 0,
+                    "params": { "delimiter": " ", "index": "0" }
+                }]
+            }
+        ]
     });
-    let nickel = pipeline_nickel(&pipeline, "serialize csv io pipeline");
-    assert!(nickel.contains("P.csv_io"), "should use P.csv_io: {nickel}");
-    assert!(nickel.contains("\"data.csv\""));
-    assert!(nickel.contains("\"out.csv\""));
-}
-
-#[test]
-fn non_csv_io_skips_csv_io_helper() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "io": {
-            "input_files": ["data.json"],
-            "output_file": "out.json",
-            "input_format": "json",
-            "output_format": "json",
-            "has_header": false,
-        },
-        "pipeline": []
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize non-csv io pipeline");
-    assert!(!nickel.contains("P.csv_io"));
-}
-
-#[test]
-fn no_metadata_falls_back_to_flat_record() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "pipeline": [{
-            "id": "n1",
-            "name": "Node",
-            "transformations": [],
-        }]
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize pipeline without metadata");
-    assert!(!nickel.contains("P.pipeline"));
-}
-
-#[test]
-fn complex_metadata_falls_back_to_flat() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": {
-            "description": "test",
-            "author": "user",
-            "tags": ["prod"],
-        },
-        "pipeline": []
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize complex metadata pipeline");
-    assert!(!nickel.contains("P.pipeline"));
-}
-
-#[test]
-fn no_transforms_import_when_not_needed() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "empty" },
-        "pipeline": []
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize transform-free pipeline");
-    assert!(!nickel.contains("let T ="));
-}
-
-#[test]
-fn string_escaping_in_output() {
-    let pipeline = json!({
-        "version": "0.1.0",
-        "metadata": { "description": "test" },
-        "pipeline": [{
-            "id": "n1",
-            "name": "Escape",
-            "transformations": [{
-                "type": "RegexReplace",
-                "column": "data",
-                "index": 0,
+    let variants = [
+        canonical.clone(),
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["transformations"][0] = json!({
+                "type": "Round",
+                "column": "price",
+                "description": "Round price to 0 places",
                 "enabled": true,
-                "params": { "pattern": "a\"b", "replacement": "c\\d" },
-            }]
-        }]
-    });
-    let nickel = pipeline_nickel(&pipeline, "serialize escaped-string pipeline");
-    assert!(nickel.contains("a\\\"b"));
-    assert!(nickel.contains("c\\\\d"));
-}
-
-// ---------------------------------------------------------------------------
-// Mapping serialization
-// ---------------------------------------------------------------------------
-
-#[test]
-fn rename_mapping_uses_stdlib() {
-    let mapping = json!({
-        "metadata": { "name": "test" },
-        "mappings": [{
-            "source_field": "old_name",
-            "target_field": "new_name",
-            "transformation_type": "RenameColumn",
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize rename mapping");
-    assert!(nickel.contains("M.rename \"old_name\" \"new_name\""));
-    assert!(nickel.contains("let M = import \"mappings.ncl\""));
-}
-
-#[test]
-fn lower_mapping_uses_stdlib() {
-    let mapping = json!({
-        "metadata": { "name": "test" },
-        "mappings": [{
-            "source_field": "EMAIL",
-            "target_field": "email",
-            "transformation_type": "LowerCase",
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize lower mapping");
-    assert!(nickel.contains("M.lower \"EMAIL\" \"email\""));
-}
-
-#[test]
-fn mapping_string_escaping_in_output() {
-    let mapping = json!({
-        "metadata": { "name": "escape" },
-        "mappings": [{
-            "source_field": "old\"name",
-            "target_field": "new\\name",
-            "transformation_type": "LowerCase",
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize escaped mapping fields");
-    assert!(nickel.contains("M.lower \"old\\\"name\" \"new\\\\name\""));
-}
-
-#[test]
-fn mapping_with_where_clause_falls_back() {
-    let mapping = json!({
-        "metadata": { "name": "test" },
-        "mappings": [{
-            "source_field": "name",
-            "target_field": "name_upper",
-            "transformation_type": "UpperCase",
-            "where_clause": "active = true",
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize where-clause mapping");
-    assert!(
-        !nickel.contains("M.upper"),
-        "where_clause should prevent stdlib usage"
-    );
-    assert!(!nickel.contains("let M ="));
-}
-
-#[test]
-fn unknown_mapping_type_falls_back() {
-    let mapping = json!({
-        "metadata": { "name": "test" },
-        "mappings": [{
-            "source_field": "data",
-            "target_field": "result",
-            "transformation_type": "CustomPlugin",
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize unknown mapping type");
-    assert!(!nickel.contains("let M ="));
-}
-
-#[test]
-fn invalid_mapping_argument_type_falls_back() {
-    let mapping = json!({
-        "metadata": { "name": "invalid args" },
-        "mappings": [{
-            "source_field": "full_name",
-            "target_field": "first_name",
-            "transformation_type": "Split",
-            "params": { "delimiter": " ", "index": "not-an-int" },
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize invalid mapping args");
-    assert!(!nickel.contains("M.split"));
-    assert!(!nickel.contains("let M ="));
-    assert!(nickel.contains("not-an-int"));
+                "index": 0,
+                "params": { "decimals": "0" }
+            });
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["transformations"][0] = json!({
+                "type": "Add",
+                "column": "price",
+                "description": "Add 10 to price",
+                "enabled": true,
+                "index": 0,
+                "params": { "value": "10" }
+            });
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["metadata"]["author"] = json!("authored");
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["io"]["delimiter"] = json!(";");
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["io"]["encoding"] = json!("utf-8");
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][1]["join_source"] = json!("first");
+            variant["pipeline"][1]["transformations"][0] = json!({
+                "type": "Join",
+                "column": "*",
+                "description": "Join on name",
+                "enabled": true,
+                "index": 0,
+                "params": {
+                    "join_type": "inner",
+                    "left_on": "[\"name\"]",
+                    "right_on": "[\"name\"]"
+                }
+            });
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["note"] = json!("retain node metadata");
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["transformations"][0]["description"] =
+                json!("Keep authored description");
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["transformations"][0]["params"] = json!({"unexpected": "keep"});
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["transformations"][0]["index"] = json!(40);
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["transformations"][0]["enabled"] = json!(false);
+            variant
+        },
+        {
+            let mut variant = canonical.clone();
+            variant["pipeline"][0]["optional_note"] = Value::Null;
+            variant
+        },
+    ];
+    for variant in variants {
+        let nickel = pipeline_nickel(&variant, "serialize wrapper boundary");
+        let restored: Value = must_ok(
+            seaglass_config_nickel::evaluate_str(&nickel),
+            "evaluate serialized wrapper boundary",
+        );
+        assert_eq!(
+            restored, variant,
+            "serializer discarded authored values:\n{nickel}"
+        );
+    }
 }
 
 #[test]
-fn missing_mapping_source_field_falls_back() {
+fn public_mapping_serializer_keeps_noncanonical_records() {
     let mapping = json!({
-        "metadata": { "name": "missing source" },
-        "mappings": [{
-            "target_field": "result",
-            "transformation_type": "LowerCase",
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize missing source mapping");
-    assert!(!nickel.contains("M.lower"));
-    assert!(!nickel.contains("let M ="));
-    assert!(nickel.contains("target_field"));
-}
-
-#[test]
-fn unsupported_mapping_stdlib_call_falls_back() {
-    let mapping = json!({
-        "metadata": { "name": "unsupported" },
-        "mappings": [{
-            "source_field": "amount",
-            "target_field": "amount_bucket",
-            "transformation_type": "ConditionalSplit",
-            "params": { "where_clause": "amount > 10" },
-        }]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize unsupported mapping stdlib call");
-    assert!(!nickel.contains("let M ="));
-    assert!(nickel.contains("ConditionalSplit"));
-}
-
-#[test]
-fn malformed_mapping_item_falls_back_to_raw_value() {
-    let mapping = json!({
-        "metadata": { "name": "malformed item" },
-        "mappings": ["not-a-record"]
-    });
-    let nickel = mapping_nickel(&mapping, "serialize malformed mapping item");
-    assert!(!nickel.contains("let M ="));
-    assert!(nickel.contains("not-a-record"));
-}
-
-#[test]
-fn empty_mappings_array() {
-    let mapping = json!({
-        "metadata": { "name": "test" },
-        "mappings": []
-    });
-    let nickel = mapping_nickel(&mapping, "serialize empty mappings");
-    assert!(nickel.contains("mappings = ["));
-    assert!(!nickel.contains("let M ="));
-}
-
-#[test]
-fn mixed_stdlib_and_fallback_mappings() {
-    let mapping = json!({
-        "metadata": { "name": "test" },
+        "metadata": { "name": "Round-trip" },
+        "source": { "name": "input" },
+        "target": { "name": "output" },
         "mappings": [
             {
                 "source_field": "name",
                 "target_field": "NAME",
                 "transformation_type": "UpperCase",
+                "description": "retain"
             },
             {
-                "source_field": "data",
-                "target_field": "result",
-                "transformation_type": "CustomPlugin",
+                "source_field": "id",
+                "target_field": "new_id",
+                "transformation_type": "RenameColumn",
+                "params": { "new_name": "authored_id" }
+            },
+            {
+                "source_field": "legacy",
+                "target_field": "renamed",
+                "transformation_type": "Rename",
+                "params": {"opaque": {"literal": "%{1 + 1}", "empty": null}}
             }
         ]
     });
-    let nickel = mapping_nickel(&mapping, "serialize mixed mapping set");
-    assert!(nickel.contains("M.upper \"name\" \"NAME\""));
-    assert!(nickel.contains("let M ="));
+    let nickel = mapping_nickel(&mapping, "serialize mapping with authored fields");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "evaluate serialized mapping",
+    );
+    assert_eq!(
+        restored, mapping,
+        "serializer discarded mapping fields:\n{nickel}"
+    );
+
+    let mut with_extra = mapping;
+    with_extra["owner"] = json!("customer-team");
+    let nickel = mapping_nickel(&with_extra, "serialize mapping with extra root field");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "evaluate serialized mapping root",
+    );
+    assert_eq!(
+        restored, with_extra,
+        "serializer discarded mapping root fields:\n{nickel}"
+    );
+
+    let mut with_null = with_extra;
+    with_null["validation"] = Value::Null;
+    let nickel = mapping_nickel(&with_null, "serialize mapping with nullable field");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "evaluate serialized nullable mapping",
+    );
+    assert_eq!(
+        restored, with_null,
+        "serializer discarded nullable mapping field:\n{nickel}"
+    );
+}
+
+#[test]
+fn unsupported_pipeline_value_map_serializes_without_a_broken_helper() {
+    let pipeline = json!({
+        "version": "0.1.0",
+        "metadata": {"description": "preserve non-executable transform"},
+        "pipeline": [{
+            "id": "n1",
+            "name": "Value map",
+            "transformations": [{
+                "type": "ValueMap",
+                "column": "status",
+                "index": 0,
+                "enabled": true,
+                "params": {"mappings": r#"{"active":"enabled"}"#, "default": "unknown"},
+            }],
+        }],
+    });
+    let nickel = pipeline_nickel(&pipeline, "serialize unsupported pipeline ValueMap");
+    let restored: Value = seaglass_config_nickel::evaluate_str(&nickel)
+        .expect("serialized pipeline record should still evaluate");
+    assert_eq!(
+        restored, pipeline,
+        "unsupported transform changed:\n{nickel}"
+    );
+}
+
+#[test]
+fn fill_null_serializers_preserve_registered_value_parameter() {
+    let pipeline = json!({
+        "version": "1.0.0",
+        "metadata": {"name": "Fill values", "description": "Pipeline FillNull"},
+        "pipeline": [{
+            "id": "fill",
+            "name": "Fill",
+            "input_source": "original",
+            "transformations": [{
+                "type": "FillNull",
+                "column": "age",
+                "description": "Fill missing age",
+                "index": 0,
+                "enabled": true,
+                "params": {"value": "0"},
+            }],
+        }],
+    });
+    let emitted = pipeline_nickel(&pipeline, "serialize pipeline FillNull");
+    let restored: Value = seaglass_config_nickel::evaluate_pipeline_strict_str(&emitted)
+        .expect("pipeline FillNull must satisfy strict graph contracts");
+    assert_eq!(
+        restored["pipeline"][0]["transformations"][0]["params"],
+        pipeline["pipeline"][0]["transformations"][0]["params"],
+    );
+
+    let mapping = json!({
+        "metadata": {"name": "Fill", "version": "1.0"},
+        "source": {"format": "csv"},
+        "target": {"format": "csv"},
+        "mappings": [{
+            "source_field": "age",
+            "target_field": "age",
+            "transformation_type": "FillNull",
+            "params": {"value": "unknown"},
+        }],
+    });
+    let emitted = mapping_nickel(&mapping, "serialize mapping FillNull");
+    let restored: Value = seaglass_config_nickel::evaluate_mapping_strict_str(&emitted)
+        .expect("mapping FillNull must satisfy strict mapping contracts");
+    assert_eq!(restored, mapping, "serializer changed FillNull value:\n{emitted}");
+
+    let mut invalid = mapping;
+    invalid["mappings"][0]["params"] = json!({"default": "unknown"});
+    let emitted = mapping_nickel(&invalid, "serialize invalid FillNull parameter");
+    let raw: Value = seaglass_config_nickel::evaluate_str(&emitted)
+        .expect("serializer must not invent the registered value parameter");
+    assert_eq!(raw, invalid, "serializer changed invalid input:\n{emitted}");
+    assert!(
+        seaglass_config_nickel::evaluate_mapping_strict_str::<Value>(&emitted).is_err(),
+        "strict mapping must reject stale FillNull parameter",
+    );
+}
+
+#[test]
+fn numeric_serializers_preserve_pipeline_and_mapping_semantics() {
+    let pipeline = json!({
+        "version": "0.1.0",
+        "metadata": {"description": "Numeric values"},
+        "pipeline": [{
+            "id": "numbers",
+            "name": "Numbers",
+            "transformations": [
+                {
+                    "type": "Round",
+                    "column": "price",
+                    "description": "Round price to 0 places",
+                    "enabled": true,
+                    "index": 0,
+                    "params": {"decimals": "0"}
+                },
+                {
+                    "type": "Add",
+                    "column": "price",
+                    "description": "Add 10 to price",
+                    "enabled": true,
+                    "index": 1,
+                    "params": {"value": "10"}
+                }
+            ]
+        }]
+    });
+    let nickel = pipeline_nickel(&pipeline, "serialize numeric pipeline");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "evaluate numeric pipeline",
+    );
+    assert_eq!(restored, pipeline, "numeric pipeline changed:\n{nickel}");
+
+    let mut outside_round_domain = pipeline;
+    outside_round_domain["pipeline"][0]["transformations"][0]["description"] =
+        json!("Round price to 11 places");
+    outside_round_domain["pipeline"][0]["transformations"][0]["params"]["decimals"] = json!("11");
+    let nickel = pipeline_nickel(&outside_round_domain, "serialize invalid round record");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "preserve invalid round record without calling helper",
+    );
+    assert_eq!(restored, outside_round_domain);
+
+    let mapping = json!({
+        "metadata": {"name": "Numeric"},
+        "source": {"name": "input"},
+        "target": {"name": "output"},
+        "mappings": [{
+            "source_field": "price",
+            "target_field": "rounded",
+            "transformation_type": "Round",
+            "params": {"decimals": "2"}
+        }]
+    });
+    let nickel = mapping_nickel(&mapping, "serialize mapping round");
+    let restored: Value = must_ok(
+        seaglass_config_nickel::evaluate_str(&nickel),
+        "evaluate mapping round",
+    );
+    assert_eq!(restored, mapping);
+}
+
+#[test]
+fn public_mapping_serializer_keeps_round_and_split_parameter_types() {
+    for (transform, numeric_params, string_params) in [
+        ("Round", json!({"decimals": 2}), json!({"decimals": "2"})),
+        (
+            "Split",
+            json!({"delimiter": " ", "index": 0}),
+            json!({"delimiter": " ", "index": "0"}),
+        ),
+    ] {
+        let mut mapping = json!({
+            "metadata": {"name": "Numeric helper", "version": "1.0"},
+            "source": {"format": "csv"},
+            "target": {"format": "csv"},
+            "mappings": [{
+                "source_field": "Name",
+                "target_field": "result",
+                "transformation_type": transform,
+                "params": numeric_params,
+            }],
+        });
+        let emitted = mapping_nickel(&mapping, "serialize typed mapping integer");
+        let restored: Value = must_ok(
+            seaglass_config_nickel::evaluate_mapping_strict_str(&emitted),
+            "evaluate typed mapping helper under strict contract",
+        );
+        assert_eq!(restored, mapping, "{transform} changed numeric params:\n{emitted}");
+
+        mapping["mappings"][0]["params"] = string_params;
+        let emitted = mapping_nickel(&mapping, "preserve string-valued mapping parameter");
+        let restored: Value = must_ok(
+            seaglass_config_nickel::evaluate_str(&emitted),
+            "evaluate raw mapping with string-valued numeric parameter",
+        );
+        assert_eq!(restored, mapping, "{transform} changed string params:\n{emitted}");
+    }
 }

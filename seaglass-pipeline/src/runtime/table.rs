@@ -3,7 +3,13 @@
 //! This module is the functional core for the embedded runtime boundary. It
 //! owns simple columnar table types so host callers do not need a compute
 //! backend crate to pass data into or read data out of Seaglass.
+//!
+//! Tables produced by the default backend adapter keep the backend frame and
+//! convert it to runtime values only when a caller reads column values, so
+//! counts, names, previews, and backend round-trips stay cheap and lossless.
 
+use polars::prelude::DataFrame;
+use std::sync::{Arc, OnceLock};
 use thiserror::Error;
 
 /// Largest row or column count exposed by the stable runtime table API.
@@ -112,10 +118,25 @@ pub struct RuntimeColumn {
 }
 
 /// Backend-neutral runtime table.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct RuntimeTable {
-    columns: Vec<RuntimeColumn>,
+    storage: RuntimeTableStorage,
     row_count: usize,
+}
+
+/// Owned runtime columns, or a backend frame converted on first value read.
+#[derive(Clone)]
+enum RuntimeTableStorage {
+    Columns(Vec<RuntimeColumn>),
+    Frame(Arc<FrameStorage>),
+}
+
+/// Backend frame plus its lazily materialized runtime columns.
+///
+/// Shared behind `Arc` so clones of one table reuse a single conversion.
+struct FrameStorage {
+    frame: DataFrame,
+    columns: OnceLock<Vec<RuntimeColumn>>,
 }
 
 /// Arrow-shaped interchange payload for boundary adapters.
@@ -297,6 +318,36 @@ impl RuntimeColumn {
     fn value_count(&self) -> usize {
         self.values.len()
     }
+
+    /// Build a column from values converted by a backend adapter whose frame
+    /// shape was already validated.
+    pub(crate) fn from_converted_values(name: String, values: Vec<RuntimeValue>) -> Self {
+        debug_assert!(!name.trim().is_empty(), "frame column names are validated");
+        debug_assert!(values.len() <= MAX_RUNTIME_PUBLIC_COUNT);
+        let data_type = infer_data_type(&values);
+        Self {
+            name,
+            data_type,
+            values,
+        }
+    }
+
+    fn head(&self, row_count: usize) -> Self {
+        debug_assert!(row_count <= self.value_count());
+        let values = self.values[..row_count].to_vec();
+        Self {
+            name: self.name.clone(),
+            data_type: infer_data_type(&values),
+            values,
+        }
+    }
+
+    fn display_values(&self) -> Vec<String> {
+        self.values
+            .iter()
+            .map(RuntimeValue::as_display_text)
+            .collect()
+    }
 }
 
 impl RuntimeTable {
@@ -304,14 +355,44 @@ impl RuntimeTable {
     pub fn new(columns: Vec<RuntimeColumn>) -> Result<Self, RuntimeTableError> {
         let row_count = validate_table_shape(&columns)?;
 
-        Ok(Self { columns, row_count })
+        Ok(Self {
+            storage: RuntimeTableStorage::Columns(columns),
+            row_count,
+        })
     }
 
     /// Build an empty runtime table.
     pub fn empty() -> Self {
         Self {
-            columns: Vec::new(),
+            storage: RuntimeTableStorage::Columns(Vec::new()),
             row_count: 0,
+        }
+    }
+
+    /// Wrap a backend frame without converting its values.
+    ///
+    /// Runtime columns are materialized on the first value read.
+    pub(crate) fn from_frame(frame: DataFrame) -> Result<Self, RuntimeTableError> {
+        let row_count = validate_frame_shape(&frame)?;
+        Ok(Self::from_validated_frame(frame, row_count))
+    }
+
+    fn from_validated_frame(frame: DataFrame, row_count: usize) -> Self {
+        debug_assert!(row_count <= frame.height());
+        Self {
+            storage: RuntimeTableStorage::Frame(Arc::new(FrameStorage {
+                frame,
+                columns: OnceLock::new(),
+            })),
+            row_count,
+        }
+    }
+
+    /// Backend frame backing this table, when it was built by a backend adapter.
+    pub(crate) fn backing_frame(&self) -> Option<&DataFrame> {
+        match &self.storage {
+            RuntimeTableStorage::Columns(_) => None,
+            RuntimeTableStorage::Frame(storage) => Some(&storage.frame),
         }
     }
 
@@ -330,7 +411,10 @@ impl RuntimeTable {
     }
 
     pub(crate) fn column_count_usize(&self) -> usize {
-        self.columns.len()
+        match &self.storage {
+            RuntimeTableStorage::Columns(columns) => columns.len(),
+            RuntimeTableStorage::Frame(storage) => storage.frame.width(),
+        }
     }
 
     /// Whether the table has no rows.
@@ -339,36 +423,91 @@ impl RuntimeTable {
     }
 
     /// Table columns.
+    ///
+    /// Frame-backed tables convert every value on the first call; prefer
+    /// [`RuntimeTable::head`] when only a preview is needed.
     pub fn columns(&self) -> &[RuntimeColumn] {
-        &self.columns
+        match &self.storage {
+            RuntimeTableStorage::Columns(columns) => columns,
+            RuntimeTableStorage::Frame(storage) => storage.columns(),
+        }
     }
 
     /// Table column names.
     pub fn column_names(&self) -> Vec<String> {
-        self.columns
-            .iter()
-            .map(|column| column.name().to_string())
-            .collect()
+        match &self.storage {
+            RuntimeTableStorage::Columns(columns) => columns
+                .iter()
+                .map(|column| column.name().to_string())
+                .collect(),
+            RuntimeTableStorage::Frame(storage) => storage
+                .frame
+                .get_column_names()
+                .into_iter()
+                .map(|name| name.to_string())
+                .collect(),
+        }
+    }
+
+    /// Column names paired with the logical type `columns()` would report.
+    ///
+    /// Frame-backed tables answer common scalar types from frame metadata
+    /// without converting values.
+    pub fn column_data_types(&self) -> Vec<(String, RuntimeDataType)> {
+        match &self.storage {
+            RuntimeTableStorage::Columns(columns) => column_data_types(columns),
+            RuntimeTableStorage::Frame(storage) => storage.column_data_types(),
+        }
     }
 
     /// Find one column by name.
     pub fn column(&self, name: &str) -> Result<&RuntimeColumn, RuntimeTableError> {
-        self.columns
+        if let RuntimeTableStorage::Frame(storage) = &self.storage {
+            if storage.frame.get_column_index(name).is_none() {
+                return Err(missing_column(name));
+            }
+        }
+        self.columns()
             .iter()
             .find(|column| column.name() == name)
-            .ok_or_else(|| RuntimeTableError::MissingColumn {
-                column: name.to_string(),
-            })
+            .ok_or_else(|| missing_column(name))
     }
 
     /// Return display text for one column.
     pub fn column_display_values(&self, name: &str) -> Result<Vec<String>, RuntimeTableError> {
-        Ok(self
-            .column(name)?
-            .values()
-            .iter()
-            .map(RuntimeValue::as_display_text)
-            .collect())
+        if let RuntimeTableStorage::Frame(storage) = &self.storage {
+            if storage.columns.get().is_none() {
+                let column = storage
+                    .frame
+                    .column(name)
+                    .map_err(|_| missing_column(name))?;
+                let converted = crate::backend::polars::runtime_column_from_frame_column(column);
+                return Ok(converted.display_values());
+            }
+        }
+        Ok(self.column(name)?.display_values())
+    }
+
+    /// Return a table with at most `row_limit` leading rows.
+    ///
+    /// Frame-backed tables slice the backend frame without converting values,
+    /// so previews only pay for the rows they read.
+    pub fn head(&self, row_limit: usize) -> Self {
+        let row_count = self.row_count.min(row_limit);
+        match &self.storage {
+            RuntimeTableStorage::Columns(columns) => Self {
+                storage: RuntimeTableStorage::Columns(
+                    columns
+                        .iter()
+                        .map(|column| column.head(row_count))
+                        .collect(),
+                ),
+                row_count,
+            },
+            RuntimeTableStorage::Frame(storage) => {
+                Self::from_validated_frame(storage.frame.head(Some(row_limit)), row_count)
+            }
+        }
     }
 
     /// Convert table to Arrow-shaped interchange payload.
@@ -381,6 +520,70 @@ impl RuntimeTable {
     /// Convert Arrow-shaped interchange payload back to a runtime table.
     pub fn from_arrow_interchange(table: RuntimeArrowTable) -> Self {
         table.into_table()
+    }
+}
+
+impl core::fmt::Debug for RuntimeTable {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // Same shape as the former derived output, whatever the storage.
+        let columns = match &self.storage {
+            RuntimeTableStorage::Columns(columns) => columns.as_slice(),
+            RuntimeTableStorage::Frame(storage) => storage.columns(),
+        };
+        formatter
+            .debug_struct("RuntimeTable")
+            .field("columns", &columns)
+            .field("row_count", &self.row_count)
+            .finish()
+    }
+}
+
+impl PartialEq for RuntimeTable {
+    fn eq(&self, other: &Self) -> bool {
+        if let (RuntimeTableStorage::Frame(left), RuntimeTableStorage::Frame(right)) =
+            (&self.storage, &other.storage)
+        {
+            if Arc::ptr_eq(left, right) {
+                return true;
+            }
+        }
+        self.row_count == other.row_count && self.columns() == other.columns()
+    }
+}
+
+impl FrameStorage {
+    fn columns(&self) -> &[RuntimeColumn] {
+        self.columns
+            .get_or_init(|| crate::backend::polars::runtime_columns_from_frame(&self.frame))
+    }
+
+    fn column_data_types(&self) -> Vec<(String, RuntimeDataType)> {
+        if let Some(columns) = self.columns.get() {
+            return column_data_types(columns);
+        }
+        self.frame
+            .columns()
+            .iter()
+            .map(|column| {
+                (
+                    column.name().to_string(),
+                    crate::backend::polars::runtime_data_type_from_frame_column(column),
+                )
+            })
+            .collect()
+    }
+}
+
+fn column_data_types(columns: &[RuntimeColumn]) -> Vec<(String, RuntimeDataType)> {
+    columns
+        .iter()
+        .map(|column| (column.name().to_string(), column.data_type()))
+        .collect()
+}
+
+fn missing_column(name: &str) -> RuntimeTableError {
+    RuntimeTableError::MissingColumn {
+        column: name.to_string(),
     }
 }
 
@@ -422,6 +625,28 @@ fn validate_table_shape(columns: &[RuntimeColumn]) -> Result<usize, RuntimeTable
         }
     }
 
+    Ok(row_count)
+}
+
+/// Apply the checks eager column conversion enforced, without reading values.
+///
+/// Polars already guarantees unique names and equal column lengths. A frame
+/// without columns reports zero rows, matching an empty column list.
+fn validate_frame_shape(frame: &DataFrame) -> Result<usize, RuntimeTableError> {
+    validate_public_count(RuntimeTableCountAxis::Columns, frame.width())?;
+    if frame
+        .columns()
+        .iter()
+        .any(|column| column.name().trim().is_empty())
+    {
+        return Err(RuntimeTableError::EmptyColumnName);
+    }
+    let row_count = if frame.width() == 0 {
+        0
+    } else {
+        frame.height()
+    };
+    validate_public_count(RuntimeTableCountAxis::Rows, row_count)?;
     Ok(row_count)
 }
 

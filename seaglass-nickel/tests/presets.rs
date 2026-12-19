@@ -5,7 +5,7 @@
 )]
 //! Tests for pipeline presets (presets/*.ncl).
 
-use seaglass_nickel::evaluator::{evaluate_pipeline_strict_str, evaluate_str};
+use seaglass_config_nickel::evaluator::{evaluate_pipeline_strict_str, evaluate_str};
 use serde_json::Value;
 use std::fmt::Display;
 

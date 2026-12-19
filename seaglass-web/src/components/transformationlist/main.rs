@@ -1,6 +1,7 @@
 //! TransformationList orchestrating component.
 
 use dioxus::prelude::*;
+use seaglass_viewmodel::display::domain_types::FrameHandle;
 
 type PipelineRadio =
     dioxus_radio::prelude::Radio<seaglass_types::pipeline::Pipeline, crate::models::DataChannel>;
@@ -105,7 +106,7 @@ pub fn TransformationList() -> Element {
                 match active_tab() {
                     TabMode::Transformations => rsx! {
                         super::content::TransformationsTab {
-                            node_id: node.id.clone(),
+                            node_id: node.id.to_string(),
                             node_index: node_index_u32,
                             node_name: node.name.clone(),
                             transformations: node.transformations.clone(),
@@ -117,8 +118,8 @@ pub fn TransformationList() -> Element {
                     },
                     TabMode::ColumnManagement => rsx! {
                         super::columns::ColumnManagementTab {
-                            data_frame: node.output_df.clone(),
-                            node_id: node.id.clone(),
+                            data_frame: node.output_df.as_ref().map(FrameHandle::from),
+                            node_id: node.id.to_string(),
                             node_radio,
                             command_history_radio: cmd_radio,
                         }

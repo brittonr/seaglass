@@ -14,7 +14,7 @@ use dioxus::prelude::*;
         reason = "the web composition imports Seaglass UI adapters instead of crossing the boundary into Rats"
     )
 )]
-use seaglass_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonSize, ButtonVariant};
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     allow(
@@ -42,9 +42,9 @@ pub fn ConfigPanel(initial_override: String) -> Element {
         } else {
             Some(user.as_str())
         };
-        match seaglass_nickel::app_config::load_app_config(user_ref) {
+        match seaglass_config_nickel::app_config::load_app_config(user_ref) {
             Ok(config) => {
-                seaglass_nickel::to_nickel(&config).unwrap_or_else(|e| format!("# Error: {e}"))
+                seaglass_nickel_eval::to_nickel(&config).unwrap_or_else(|e| format!("# Error: {e}"))
             }
             Err(e) => format!("# Config error: {e}"),
         }
@@ -120,7 +120,7 @@ fn ConfigOverrideEditor(
                         onclick: move |_| {
                             let source = edit_source();
                             let user_ref = if source.trim().is_empty() { None } else { Some(source.as_str()) };
-                            match seaglass_nickel::app_config::load_app_config(user_ref) {
+                            match seaglass_config_nickel::app_config::load_app_config(user_ref) {
                                 Ok(_) => {
                                     crate::services::app_config_service::save(&source);
                                     is_editing.set(false);

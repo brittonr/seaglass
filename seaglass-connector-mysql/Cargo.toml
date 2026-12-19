@@ -1,0 +1,25 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-mysql"
+version = "0.1.0"
+edition = "2021"
+description = "MySQL/MariaDB connector policy and network adapter for Seaglass"
+
+[lints]
+workspace = true
+
+[features]
+default = ["mysql-rust-adapter"]
+mysql-rust-adapter = ["dep:mysql"]
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+blake3 = "1"
+serde_json = { workspace = true }
+polars = { workspace = true, features = ["dtype-date", "dtype-datetime"] }
+polars-io = { workspace = true, features = ["parquet"] }
+# Synchronous client with the same native-tls stack as the Postgres adapter.
+# `minimal-rust` keeps the pure-Rust flate2 backend and drops the default
+# connection-pool extras and time crates the provider does not use.
+mysql = { version = "=28.0.4", default-features = false, features = ["minimal-rust", "native-tls"], optional = true }

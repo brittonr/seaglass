@@ -44,6 +44,9 @@ pub enum DocumentError {
     #[error("Validation failed: {0}")]
     ValidationError(String),
 
+    #[error("Pipeline graph projection failed: {0}")]
+    GraphProjection(#[from] seaglass_types::pipeline::editor_graph::GraphError),
+
     #[error("Not found: {0}")]
     NotFound(String),
 

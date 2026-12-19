@@ -7,16 +7,20 @@ pub struct ProcessingConfig {
     #[serde(rename = "delimiter")]
     pub separator_byte: u8,
     pub has_header: bool,
+    /// Quote character (`None` disables quote handling).
     pub quote_char: Option<u8>,
     pub skip_rows: usize,
     pub max_rows: Option<usize>,
     pub encoding: String,
     pub delimiter_mode: DelimiterMode,
+    /// Required in custom mode: exactly one ASCII byte; tabs and spaces are valid.
     pub custom_delimiter: Option<String>,
     pub override_header_detection: Option<bool>,
+    /// `Some(false)` keeps all columns as strings; otherwise use `infer_schema_rows`.
     pub override_type_inference: Option<bool>,
     pub null_values: Vec<String>,
     pub comment_char: Option<u8>,
+    /// Schema inference sample size (`None` scans all rows) when inference is enabled.
     pub infer_schema_rows: Option<usize>,
 }
 

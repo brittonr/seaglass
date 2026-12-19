@@ -11,7 +11,8 @@ impl TransformationDefinition for FillNullTransformation {
                 param_type: ParameterType::String,
                 required: true,
                 default_value: None,
-                description: "Value to fill nulls with".to_string(),
+                description: "Value to fill nulls with (a string; numeric columns are widened to text to hold it)"
+                    .to_string(),
                 validation: None,
                 ui_hint: UiHint::TextField,
             }],
@@ -58,14 +59,12 @@ impl TransformationDefinition for FillNullTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_row_params(params, &["value"])?;
         if !params.contains_key("value") {
             return Err(ParamValidationError::MissingParameter("value".to_string()));
         }
         Ok(())
     }
 }
-
-// Tiger Style: AggregateTransformation is now imported from data_registry (see imports at top)
-// to eliminate duplicate code. The data_registry version validates all required fields.
 
 // Sum transformation - calculates the sum of numeric values

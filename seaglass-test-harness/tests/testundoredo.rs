@@ -45,10 +45,9 @@ fn interaction_undo_reverts_add_transformation() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
 
                         ctx.step("add transformation");
@@ -106,10 +105,9 @@ fn interaction_undo_then_redo() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
 
                         ctx.step("add transformation");
@@ -191,7 +189,6 @@ fn interaction_column_type_conversion_undo_redo_round_trip() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for customer table");
                         ctx.harness
                             .wait_for_text("customer_id", std::time::Duration::from_secs(5))

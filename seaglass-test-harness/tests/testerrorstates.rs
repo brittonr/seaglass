@@ -41,10 +41,9 @@ fn interaction_empty_pipeline_apply() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
 
                         ctx.step("click Apply with no transforms");
@@ -52,7 +51,7 @@ fn interaction_empty_pipeline_apply() {
 
                         ctx.step("verify data intact");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
                         ctx.harness
                             .wait_for_no_panic(std::time::Duration::from_secs(3))
@@ -79,10 +78,9 @@ fn interaction_double_apply_idempotent() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
 
                         ctx.step("first apply");
@@ -99,7 +97,7 @@ fn interaction_double_apply_idempotent() {
 
                         ctx.step("verify data intact");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
                         Ok(())
                     })

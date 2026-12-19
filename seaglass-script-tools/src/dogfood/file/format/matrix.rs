@@ -1,5 +1,7 @@
 static TEMP_WORKSPACE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+const INPUT_FIXTURE: &str = "examples/audit-receipts/input.csv";
+const PIPELINE_FIXTURE: &str = "examples/audit-receipts/pipeline.ncl";
 const SUCCESS_MESSAGE: &str =
     "dogfood file-format matrix passed: json parquet xml xlsx compat-json compat-sg";
 const REPLAYABLE_AUDIT_RECEIPT_TIMESTAMP: &str = "2026-05-21T00:00:00Z";
@@ -44,6 +46,12 @@ pub enum Error {
     #[error("failed to create temporary directory {path}: {source}")]
     CreateTempDir {
         path: std::path::PathBuf,
+        source: std::io::Error,
+    },
+    #[error("failed to copy {from} to {to}: {source}")]
+    CopyFixture {
+        from: std::path::PathBuf,
+        to: std::path::PathBuf,
         source: std::io::Error,
     },
     #[error("failed to read {path}: {source}")]
@@ -92,15 +100,15 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub fn run(repo_root: &std::path::Path, _args: &[String]) -> Result<Report> {
     debug_assert!(!repo_root.as_os_str().is_empty());
+    debug_assert!(!INPUT_FIXTURE.is_empty());
 
     let workspace = files::TempWorkspace::create()?;
-    for (name, content) in [
-        ("input.csv", crate::dogfood::CLI_INPUT),
-        ("pipeline.ncl", crate::dogfood::CLI_PIPELINE),
-    ] {
-        let path = workspace.path.join(name);
-        std::fs::write(&path, content).map_err(|source| Error::WriteFile { path, source })?;
-    }
+    files::copy_fixture(repo_root, INPUT_FIXTURE, &workspace.path.join("input.csv"))?;
+    files::copy_fixture(
+        repo_root,
+        PIPELINE_FIXTURE,
+        &workspace.path.join("pipeline.ncl"),
+    )?;
 
     for format in [Kind::Json, Kind::Parquet, Kind::Xml, Kind::Xlsx] {
         cases::output_case(repo_root, &workspace.path, format)?;

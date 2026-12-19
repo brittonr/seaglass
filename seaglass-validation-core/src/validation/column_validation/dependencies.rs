@@ -95,9 +95,10 @@ impl super::ColumnValidationService {
 
                 // Check WHERE clause
                 if let Some(where_clause) = &transform.where_clause {
-                    let where_columns =
-                        seaglass_kernel::validation::extract_where_clause_columns(where_clause);
-                    if where_columns.contains(column) {
+                    if expression_references_column(ColumnExpression {
+                        expression: where_clause,
+                        column,
+                    }) {
                         dependencies.push(super::ColumnDependency {
                             node_id: node.id.clone(),
                             node_name: node.name.clone(),
@@ -113,8 +114,15 @@ impl super::ColumnValidationService {
 
                 // Check parameters for column references
                 if let Some(params) = &transform.params {
-                    let param_columns = Self::extract_columns_from_params(params);
-                    if param_columns.contains(column) {
+                    if Self::params_reference_column(
+                        params,
+                        column,
+                        transform.type_name == "Filter"
+                            && transform
+                                .where_clause
+                                .as_ref()
+                                .is_some_and(|clause| !clause.trim().is_empty()),
+                    ) {
                         dependencies.push(super::ColumnDependency {
                             node_id: node.id.clone(),
                             node_name: node.name.clone(),
@@ -151,9 +159,7 @@ impl super::ColumnValidationService {
 
                 // Check expression for column references
                 if let Some(expression) = &validation.expression {
-                    let expr_columns =
-                        seaglass_kernel::validation::extract_where_clause_columns(expression);
-                    if expr_columns.contains(column) {
+                    if expression_references_column(ColumnExpression { expression, column }) {
                         dependencies.push(super::ColumnDependency {
                             node_id: node.id.clone(),
                             node_name: node.name.clone(),
@@ -169,9 +175,10 @@ impl super::ColumnValidationService {
 
                 // Check WHERE clause in validations
                 if let Some(where_clause) = &validation.where_clause {
-                    let where_columns =
-                        seaglass_kernel::validation::extract_where_clause_columns(where_clause);
-                    if where_columns.contains(column) {
+                    if expression_references_column(ColumnExpression {
+                        expression: where_clause,
+                        column,
+                    }) {
                         dependencies.push(super::ColumnDependency {
                             node_id: node.id.clone(),
                             node_name: node.name.clone(),
@@ -195,57 +202,51 @@ impl super::ColumnValidationService {
         dependencies
     }
 
-    /// Extract column names from transformation parameters
-    fn extract_columns_from_params(
+    /// Check known column-bearing parameters without treating literal strings as columns.
+    fn params_reference_column(
         params: &std::collections::HashMap<String, String>,
-    ) -> std::collections::HashSet<String> {
-        debug_assert!(params.len() <= 100, "Too many parameters: {}", params.len());
-
-        let mut columns = std::collections::HashSet::new();
-
-        // Check common column reference parameters
-        if let Some(other_col) = params.get("other_column") {
-            columns.insert(other_col.clone());
-        }
-
-        // Sort columns (by parameter)
-        if let Some(by_str) = params.get("by") {
-            if let Ok(by_cols) = serde_json::from_str::<Vec<String>>(by_str) {
-                columns.extend(by_cols);
+        column: &str,
+        filter_has_top_level_where: bool,
+    ) -> bool {
+        for key in ["other_column", "source_column"] {
+            if params.get(key).is_some_and(|value| value == column) {
+                return true;
             }
         }
-
-        // Deduplicate subset
-        if let Some(subset_str) = params.get("subset") {
-            if let Ok(subset) = serde_json::from_str::<Vec<String>>(subset_str) {
-                columns.extend(subset);
+        for key in ["by", "subset", "columns"] {
+            if let Some(value) = params.get(key) {
+                match serde_json::from_str::<Vec<String>>(value) {
+                    Ok(names) if names.iter().any(|name| name == column) => return true,
+                    Err(_) => return true, // The list may reference any column.
+                    Ok(_) => {}
+                }
             }
         }
-
-        // Multi-column transforms (Concatenate, etc.)
-        if let Some(columns_str) = params.get("columns") {
-            if let Ok(cols) = serde_json::from_str::<Vec<String>>(columns_str) {
-                columns.extend(cols);
+        // A nonblank top-level Filter predicate wins in the executor.
+        // Without it, executor paths differ in params precedence, so keep both.
+        for key in ["condition", "where_clause", "expression", "filter"] {
+            if filter_has_top_level_where && matches!(key, "condition" | "where_clause") {
+                continue;
+            }
+            if params.get(key).is_some_and(|value| {
+                expression_references_column(ColumnExpression {
+                    expression: value,
+                    column,
+                })
+            }) {
+                return true;
             }
         }
-
-        // Source column for copy operations
-        if let Some(source_col) = params.get("source_column") {
-            columns.insert(source_col.clone());
-        }
-
-        // Condition parameter (may contain column references)
-        if let Some(condition) = params.get("condition") {
-            columns.extend(seaglass_kernel::validation::extract_where_clause_columns(
-                condition,
-            ));
-        }
-
-        debug_assert!(
-            columns.len() <= 1000,
-            "Too many columns extracted: {}",
-            columns.len()
-        );
-        columns
+        false
     }
+}
+
+struct ColumnExpression<'a> {
+    expression: &'a str,
+    column: &'a str,
+}
+
+fn expression_references_column(request: ColumnExpression<'_>) -> bool {
+    seaglass_kernel::validation::checked_where_clause_columns(request.expression)
+        .is_none_or(|columns| columns.contains(request.column))
 }

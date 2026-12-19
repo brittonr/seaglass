@@ -67,7 +67,12 @@ impl DocumentStateAccess {
 
     /// Create with a deterministic empty project document.
     pub fn empty() -> Result<Self, crate::failure::DocumentStateAccessError> {
-        Self::new(seaglass_document::project::ProjectDocument::new())
+        let document = seaglass_document::project::ProjectDocument::new().map_err(|error| {
+            crate::failure::DocumentStateAccessError::Rehydrate {
+                reason: error.to_string(),
+            }
+        })?;
+        Self::new(document)
     }
 
     /// Build a document from an existing pipeline.

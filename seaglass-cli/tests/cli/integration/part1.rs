@@ -170,7 +170,7 @@ fn create_pipeline(
   pipeline = [
     {{
       id = "node_1",
-      input_source = "Original",
+      input_source = "original",
       name = "Test Node",
       transformations = [
         {{

@@ -6,14 +6,11 @@ pub const BTN_PRIMARY: &str = "px-4 py-2 bg-blue-500 text-white rounded hover:bg
 pub const BTN_SECONDARY: &str = "px-3 py-2 bg-gray-100 hover:bg-gray-200 rounded transition-colors";
 pub const BTN_DANGER: &str = "px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600";
 pub const BTN_SUCCESS: &str = "px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600";
-pub const BTN_ICON: &str =
-    "p-1 rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed";
+pub const BTN_ICON: &str = "p-1 rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed";
 
 // Modal and overlay classes
-pub const MODAL_OVERLAY: &str =
-    "fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50";
-pub const MODAL_CONTENT: &str =
-    "bg-white rounded-lg shadow-xl p-6 max-w-2xl max-h-[90vh] overflow-auto";
+pub const MODAL_OVERLAY: &str = "fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50";
+pub const MODAL_CONTENT: &str = "bg-white rounded-lg shadow-xl p-6 max-w-2xl max-h-[90vh] overflow-auto";
 
 // Card and panel classes
 pub const CARD_BASE: &str = "p-4 bg-white rounded-lg shadow";

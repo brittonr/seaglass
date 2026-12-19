@@ -77,6 +77,31 @@ async fn wait_for_menu_switch_state(
     ctx.harness.wait_for_no_panic(std::time::Duration::from_secs(1)).await
 }
 
+#[test]
+fn menu_switch_state_script_requires_open_dropdown_and_sentinel() {
+    let script = menu_switch_state_script(MenuSwitchState {
+        dropdown_test_id: "file-menu-dropdown",
+        sentinel_test_id: "save-pipeline-button",
+        previous_dropdown_test_id: None,
+    });
+
+    assert!(script.contains("present(\"file-menu-dropdown\")"));
+    assert!(script.contains("present(\"save-pipeline-button\")"));
+    assert!(script.contains("previous === null"));
+}
+
+#[test]
+fn menu_switch_state_script_rejects_still_open_previous_dropdown() {
+    let script = menu_switch_state_script(MenuSwitchState {
+        dropdown_test_id: "edit-menu-dropdown",
+        sentinel_test_id: "edit-menu-undo",
+        previous_dropdown_test_id: Some("file-menu-dropdown"),
+    });
+
+    assert!(script.contains("const previous = \"file-menu-dropdown\""));
+    assert!(script.contains("absent(previous)"));
+}
+
 async fn open_menu(
     ctx: &seaglass_test_harness::browser_test::BrowserTestContext<seaglass_test_harness::drivers::omp::OmpDriver>,
     target: MenuOpenTarget<'_>,

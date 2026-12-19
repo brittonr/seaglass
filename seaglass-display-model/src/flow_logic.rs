@@ -179,7 +179,7 @@ pub fn cycle_node_selection(
         None => 0,
     };
 
-    nodes.get(next_idx).map(|n| n.id.clone())
+    nodes.get(next_idx).map(|n| n.id.to_string())
 }
 
 /// Determine the next candidate target when cycling in connect mode.
@@ -191,7 +191,7 @@ pub fn cycle_connect_candidate(
     current_candidate: Option<&str>,
     reverse: bool,
 ) -> Option<String> {
-    let source = InputSource::Node(source_id.to_string());
+    let source = InputSource::Node(nodes.iter().find(|node| node.id == source_id)?.id.clone());
     let candidates: Vec<&str> = nodes
         .iter()
         .filter(|target| {
@@ -414,7 +414,7 @@ mod tests {
     // =========================================================================
 
     fn make_node(id: &str) -> Node {
-        Node::new(id, id)
+        Node::new(id.try_into().expect("valid fixture ID"), id)
     }
 
     #[test]
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn cycle_candidate_skips_targets_that_would_create_cycle() {
         let mut upstream = make_node("a");
-        upstream.input_source = InputSource::Node("b".to_string());
+        upstream.input_source = InputSource::Node("b".try_into().expect("valid fixture ID"));
         let nodes = vec![upstream, make_node("b"), make_node("c")];
 
         assert_eq!(
@@ -639,7 +639,7 @@ mod fanout_tests {
     use seaglass_types::pipeline::{InputSource, Node};
 
     fn node(id: &str, input: InputSource) -> Node {
-        let mut n = Node::new(id, id);
+        let mut n = Node::new(id.try_into().expect("valid fixture ID"), id);
         n.input_source = input;
         n
     }
@@ -648,8 +648,8 @@ mod fanout_tests {
     fn linear_chain() {
         let nodes = vec![
             node("a", InputSource::Original),
-            node("b", InputSource::Node("a".into())),
-            node("c", InputSource::Node("b".into())),
+            node("b", InputSource::Node("a".try_into().expect("valid fixture ID"))),
+            node("c", InputSource::Node("b".try_into().expect("valid fixture ID"))),
         ];
         assert_eq!(compute_fanout_count("a", &nodes), 1);
         assert_eq!(compute_fanout_count("b", &nodes), 1);
@@ -660,8 +660,8 @@ mod fanout_tests {
     fn fanout_two() {
         let nodes = vec![
             node("a", InputSource::Original),
-            node("b", InputSource::Node("a".into())),
-            node("c", InputSource::Node("a".into())),
+            node("b", InputSource::Node("a".try_into().expect("valid fixture ID"))),
+            node("c", InputSource::Node("a".try_into().expect("valid fixture ID"))),
         ];
         assert_eq!(compute_fanout_count("a", &nodes), 2);
     }
@@ -670,8 +670,8 @@ mod fanout_tests {
     fn split_matched_and_unmatched() {
         let nodes = vec![
             node("a", InputSource::Original),
-            node("b", InputSource::Node("a".into())),
-            node("c", InputSource::NodeUnmatched("a".into())),
+            node("b", InputSource::Node("a".try_into().expect("valid fixture ID"))),
+            node("c", InputSource::NodeUnmatched("a".try_into().expect("valid fixture ID"))),
         ];
         assert_eq!(compute_fanout_count("a", &nodes), 2);
     }

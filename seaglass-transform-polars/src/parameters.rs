@@ -40,12 +40,19 @@ pub fn validate_required_numeric_param(
     let value_str = params
         .get(param_name)
         .ok_or_else(|| ParamValidationError::MissingParameter(param_name.to_string()))?;
-    value_str
+    let value = value_str
         .parse::<f64>()
         .map_err(|_| ParamValidationError::InvalidParameter {
             parameter: param_name.to_string(),
             message: "must be a valid number".to_string(),
-        })
+        })?;
+    if !value.is_finite() {
+        return Err(ParamValidationError::InvalidParameter {
+            parameter: param_name.to_string(),
+            message: "must be finite".to_string(),
+        });
+    }
+    Ok(value)
 }
 
 pub fn validate_required_positive_integer_param(
@@ -87,12 +94,19 @@ pub fn validate_optional_numeric_param(
     params
         .get(param_name)
         .map(|value| {
-            value
-                .parse::<f64>()
-                .map_err(|_| ParamValidationError::InvalidParameter {
+            let parsed = value.parse::<f64>().map_err(|_| {
+                ParamValidationError::InvalidParameter {
                     parameter: param_name.to_string(),
                     message: "must be a valid number".to_string(),
-                })
+                }
+            })?;
+            if !parsed.is_finite() {
+                return Err(ParamValidationError::InvalidParameter {
+                    parameter: param_name.to_string(),
+                    message: "must be finite".to_string(),
+                });
+            }
+            Ok(parsed)
         })
         .transpose()
 }
@@ -210,5 +224,12 @@ pub fn validate_regex_param(
             message: "regex pattern cannot be empty".to_string(),
         });
     }
+    let expanded = seaglass_types::regex_utils::expand_pattern(&pattern);
+    seaglass_types::regex_cache::compile_regex_pattern(&expanded).map_err(|error| {
+        ParamValidationError::InvalidParameter {
+            parameter: param_name.to_string(),
+            message: format!("invalid regex: {error}"),
+        }
+    })?;
     Ok(pattern)
 }

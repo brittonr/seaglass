@@ -82,7 +82,7 @@
         assert_eq!(result.pipeline[0].input_source, seaglass_types::pipeline::input_source::InputSource::Original);
         assert_eq!(
             result.pipeline[1].input_source,
-            seaglass_types::pipeline::input_source::InputSource::Node("node_1".to_string())
+            seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("node_1").expect("valid fixture ID"))
         );
     }
 

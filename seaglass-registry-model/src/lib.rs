@@ -39,6 +39,8 @@
 pub mod abi;
 pub mod limits;
 pub mod metadata;
+/// Name suggestions live in the kernel so every crate can share them without this crate.
+pub use seaglass_kernel::suggest;
 
 // Compatibility facade for existing broad imports. New production callers should
 // prefer explicit owners such as `abi`, `metadata::transform`,

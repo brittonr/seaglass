@@ -73,7 +73,11 @@ pub fn readiness_entries(
 pub fn is_readiness_target(connector: &serde_json::Value) -> bool {
     [
         "seaglass-local-duckdb",
+        SQLITE_CONNECTOR_ID,
+        MYSQL_CONNECTOR_ID,
         S3_CONNECTOR_ID,
+        "gcs-object-store",
+        "azure-blob-object-store",
         HTTP_WEBHOOK_CONNECTOR_ID,
         POSTGRES_CONNECTOR_ID,
     ]

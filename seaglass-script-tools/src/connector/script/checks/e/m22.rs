@@ -45,6 +45,57 @@ pub fn validate_s3_promotion_corpus_manifest(root: &std::path::Path) -> Result<(
 pub fn check_s3_promotion_evidence() -> Result<()> {
     crate::connector_promotion_evidence_checks::check_s3(&repo_root())
 }
+pub fn check_local_duckdb_io_example() -> Result<()> {
+    debug_assert!(!REQ.is_empty());
+    debug_assert!(!PUBLIC_PRODUCTION_UNSUPPORTED_STATUS.is_empty());
+
+    let root = repo_root();
+    let readme = lower_file(&root, "examples/local-duckdb-io/README.md")?;
+    let doc = lower_file(&root, "docs/local-duckdb-io-provider.md")?;
+    for m in [
+        "seaglass-local-duckdb",
+        "read_local_duckdb",
+        "write_local_duckdb",
+        "database_path",
+        "write_mode",
+        "parquet",
+        "local-only",
+        "not a production connector catalog",
+        "network access",
+        "motherduck",
+        "browser duckdb-wasm",
+    ] {
+        req(MarkerProbe {
+            text: &readme,
+            marker: m,
+            context: "README",
+        })?;
+        req(MarkerProbe {
+            text: &doc,
+            marker: m,
+            context: "doc",
+        })?;
+    }
+    run(
+        std::process::Command::new("cargo")
+            .arg("test")
+            .arg("-p")
+            .arg("seaglass-pipeline")
+            .arg("--test")
+            .arg("provider_boundary")
+            .arg("pipeline_boundary_dispatches_local_duckdb_source_and_sink_provider")
+            .env("RUSTC_WRAPPER", "")
+            .env("CARGO_BUILD_RUSTC_WRAPPER", "")
+            .env("RUSTC_BOOTSTRAP", "1")
+            .env(
+                "CARGO_TARGET_DIR",
+                std::env::var("CARGO_TARGET_DIR")
+                    .unwrap_or_else(|_| "/home/brittonr/.cargo-target-io-plugin".into()),
+            ),
+        "cargo test local duckdb",
+    )?;
+    Ok(())
+}
 
 pub fn check_production_catalog_fixture() -> Result<()> {
     let root = repo_root();
@@ -55,9 +106,6 @@ pub fn check_production_catalog_fixture() -> Result<()> {
 }
 pub fn check_promotion_boundary() -> Result<()> {
     let root = repo_root();
-    let doc = lower_file(&root, "docs/connector-promotion-evidence-boundary.md")?;
-    crate::connector_promotion_boundary_checks::validate_doc(&doc)?;
-
     let catalog = nickel_export(&root, "docs/fixtures/connector-catalog/planned-catalog.ncl")?;
     for connector in catalog_connectors(&catalog)? {
         validate_catalog_promotion_boundary(&connector)?;
@@ -100,6 +148,16 @@ pub fn validate_public_production_separation(root: &std::path::Path) -> Result<(
     crate::connector_promotion_boundary_checks::validate_public_separation(&parsed, &public_doc)
 }
 
+/// Display names of each connector in `docs/connector-readiness-matrix.md`.
+pub const CONNECTOR_MATRIX_MARKERS: &[&str] = &[
+    "Local DuckDB",
+    "Local SQLite",
+    "MySQL/MariaDB database",
+    "S3-compatible object store",
+    "Postgres database",
+    "HTTP/webhook",
+];
+
 pub fn check_connector_readiness_matrix() -> Result<()> {
     debug_assert!(!S3_SUPPORT_TRANSITION_CHANGE.is_empty());
     debug_assert!(!HTTP_WEBHOOK_SUPPORT_TRANSITION_CHANGE.is_empty());
@@ -111,11 +169,7 @@ pub fn check_connector_readiness_matrix() -> Result<()> {
     let summary = readiness_summary_json(&root)?;
     crate::connector_readiness_matrix_sections::validate(&t, &summary)?;
     let l = t.to_lowercase();
-    for m in [
-        "Local DuckDB",
-        "S3-compatible object store",
-        "Postgres database",
-        "HTTP/webhook",
+    for m in CONNECTOR_MATRIX_MARKERS.iter().copied().chain([
         "promotion_gate",
         "production_supported",
         "eligible_for_promotion",
@@ -131,7 +185,8 @@ pub fn check_connector_readiness_matrix() -> Result<()> {
         "SEAGLASS_POSTGRES_LIVE_SMOKE=1",
         "SEAGLASS_HTTP_WEBHOOK_LIVE_SMOKE=1",
         "SEAGLASS_POSTGRES_RUST_ADAPTER_LIVE_SMOKE=1",
-    ] {
+        "SEAGLASS_MYSQL_RUST_ADAPTER_LIVE_SMOKE=1",
+    ]) {
         if !t.contains(m) {
             return fail(format!("matrix missing marker: {m}"));
         }

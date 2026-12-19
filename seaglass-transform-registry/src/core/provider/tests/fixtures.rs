@@ -19,6 +19,7 @@ fn endpoint_metadata(name: &str, mode: crate::EndpointMode) -> crate::EndpointMe
     let capability = match mode {
         crate::EndpointMode::Source => crate::ProviderCapability::SourceRead,
         crate::EndpointMode::Sink => crate::ProviderCapability::SinkWrite,
+        crate::EndpointMode::Transform => crate::ProviderCapability::TransformExecute,
     };
     let metadata = crate::EndpointMetadata {
         name: name.to_string(),
@@ -32,7 +33,7 @@ fn endpoint_metadata(name: &str, mode: crate::EndpointMode) -> crate::EndpointMe
         table_schema: crate::TableSchemaRef::Any,
         capabilities: vec![capability],
         sink_declaration: match mode {
-            crate::EndpointMode::Source => None,
+            crate::EndpointMode::Source | crate::EndpointMode::Transform => None,
             crate::EndpointMode::Sink => Some(crate::dry_run_plugin_sink_declaration()),
         },
     };
@@ -77,6 +78,7 @@ fn static_manifest_with_operation(request: OperationManifestRequest<'_>) -> crat
         ))],
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     }
 }
 
@@ -98,5 +100,6 @@ fn static_manifest_with_endpoints(
         operations: Vec::new(),
         source_endpoints,
         sink_endpoints,
+        transform_endpoints: Vec::new(),
     }
 }

@@ -8,11 +8,12 @@ use super::pipeline_state::PipelineState;
 use super::pipeline_validation::PipelineValidator;
 use super::position::{Position, PositionCalculator};
 use super::validation_report::ValidationReport;
-use crate::parsed::{ParsedFileFormat, SemVer};
+use crate::parsed::{ParseError, SemVer};
 use crate::shared_df::SharedDataFrame;
 use polars::prelude::*;
 use seaglass_ui_model::PipelineUiState;
 use serde::{Deserialize, Serialize};
+use seaglass_kernel::pipeline::{NodeId, NodeIdError};
 
 /// Explicit serde default for Vec<Node>
 fn default_nodes() -> Vec<Node> {
@@ -83,7 +84,7 @@ pub struct Pipeline {
 impl Pipeline {
     /// Functional core: create a new pipeline with deterministic default metadata.
     ///
-    /// Tiger Style: core constructors do not reach for the ambient clock.
+    /// Core constructors do not reach for the ambient clock.
     /// Shell entry points that want wall-clock metadata should call
     /// `create_pipeline(...)` with an explicit timestamp.
     pub fn new() -> Self {
@@ -96,6 +97,8 @@ impl Pipeline {
         Self {
             version: SemVer::with_patch(0, 1, 0),
             metadata: Metadata {
+                name: String::new(),
+                version: String::new(),
                 created_at,
                 description: "Pipeline created with Seaglass".to_string(),
                 author: "Seaglass User".to_string(),
@@ -131,7 +134,7 @@ impl Pipeline {
         seaglass_kernel::pipeline::PipelineSpec {
             version: self.version.to_string(),
             metadata: metadata_to_kernel(&self.metadata),
-            io: io_to_kernel(&self.io),
+            io: self.io.clone(),
             execution: execution_to_kernel(&self.execution),
             validation: validation_to_kernel(&self.validation),
             pipeline: self.pipeline.iter().map(Node::durable_spec).collect(),
@@ -139,10 +142,12 @@ impl Pipeline {
     }
 
     /// Build a fresh runtime wrapper from a kernel durable pipeline spec.
-    pub fn from_durable_spec(spec: &seaglass_kernel::pipeline::PipelineSpec) -> Self {
+    pub fn from_durable_spec(
+        spec: &seaglass_kernel::pipeline::PipelineSpec,
+    ) -> Result<Self, ParseError> {
         let mut pipeline = Self::new();
-        pipeline.apply_durable_spec(spec);
-        pipeline
+        pipeline.apply_durable_spec(spec)?;
+        Ok(pipeline)
     }
 
     /// Project the legacy mixed model's UI selection field into explicit UI-owned state.
@@ -155,15 +160,64 @@ impl Pipeline {
         self.selected_node_id = state.selected_node_id().map(str::to_owned);
     }
 
+    /// Validate the fields which require parsing to enter the mutable wrapper.
+    pub fn validate_durable_spec(
+        spec: &seaglass_kernel::pipeline::PipelineSpec,
+    ) -> Result<(), ParseError> {
+        let _: SemVer = spec.version.parse()?;
+        // File formats and endpoint choices were checked at the wire boundary. The JSON and
+        // Preserves loaders skip the Nickel contract, so enforce the same positive values and
+        // log-level enum here; otherwise a JSON pipeline could carry settings Nickel refuses.
+        for (field, value) in [
+            ("execution.batch_size_rows", spec.execution.batch_size_rows),
+            ("execution.memory_limit_mb", spec.execution.memory_limit_mb),
+            ("execution.timeout_secs", spec.execution.timeout_secs),
+        ] {
+            if value == 0 {
+                return Err(ParseError::invalid_format(field, "0"));
+            }
+        }
+        let log_level = spec.execution.log_level.as_str();
+        if !matches!(log_level, "trace" | "debug" | "info" | "warn" | "error") {
+            return Err(ParseError::invalid_format("execution.log_level", log_level));
+        }
+        // Metadata from the JSON/Preserves compatibility loaders never met the Nickel
+        // contract. An absent field deserializes to the empty-string default, so empty stays
+        // allowed for backwards compatibility; a provided value must still be valid.
+        let metadata = &spec.metadata;
+        if !metadata.created_at.is_empty()
+            && chrono::DateTime::parse_from_rfc3339(&metadata.created_at).is_err()
+        {
+            return Err(ParseError::invalid_format(
+                "metadata.created_at",
+                &metadata.created_at,
+            ));
+        }
+        if !metadata.name.is_empty() && metadata.name.trim().is_empty() {
+            return Err(ParseError::invalid_format("metadata.name", &metadata.name));
+        }
+        if let Some(tag) = metadata.tags.iter().find(|tag| tag.trim().is_empty()) {
+            return Err(ParseError::invalid_format("metadata.tags", tag));
+        }
+        Ok(())
+    }
+
     /// Update durable wrapper fields from a kernel pipeline spec.
-    pub fn apply_durable_spec(&mut self, spec: &seaglass_kernel::pipeline::PipelineSpec) {
-        self.version = semver_from_kernel(&spec.version);
+    /// Parse all untrusted fields before mutating the live pipeline.
+    pub fn apply_durable_spec(
+        &mut self,
+        spec: &seaglass_kernel::pipeline::PipelineSpec,
+    ) -> Result<(), ParseError> {
+        let version = spec.version.parse()?;
+        let io = spec.io.clone();
+        self.version = version;
         self.metadata = metadata_from_kernel(&spec.metadata);
-        self.io = io_from_kernel(&spec.io);
+        self.io = io;
         self.execution = execution_from_kernel(&spec.execution);
         self.validation = validation_from_kernel(&spec.validation);
         self.pipeline = spec.pipeline.iter().map(Node::from_durable_spec).collect();
         self.force_rebuild_index();
+        Ok(())
     }
 
     /// Ensure the index is up to date
@@ -178,15 +232,18 @@ impl Pipeline {
         self.index.rebuild(&self.pipeline);
     }
 
-    /// Add a new node to the pipeline
-    pub fn add_node(&mut self, name: Option<String>, input_source: Option<String>) -> &Node {
+    /// Add a new node to the pipeline. Invalid legacy source selectors fail without mutation.
+    pub fn add_node(&mut self, name: Option<String>, input_source: Option<String>) -> Result<&Node, NodeIdError> {
+        let source = match input_source {
+            Some(source) => InputSource::from_owned_string(source)?,
+            None => InputSource::Original,
+        };
         let next_node_number = self.pipeline.len().saturating_add(1);
         let node_id = format!("node_{next_node_number}");
         let node_name = name.unwrap_or_else(|| format!("Node {next_node_number}"));
-        let source = input_source.unwrap_or_else(|| "original".to_string());
 
-        let mut node = Node::new(&node_id, &node_name);
-        node.input_source = InputSource::from_string(&source);
+        let mut node = Node::new(NodeId::try_from(node_id.clone())?, node_name);
+        node.input_source = source;
         node.position = Some(self.calculate_next_position());
 
         let pipeline_index = self.pipeline.len();
@@ -195,7 +252,7 @@ impl Pipeline {
         // Update index immediately for the new node
         self.index.add_node_storage_index(node_id, pipeline_index);
 
-        &self.pipeline[pipeline_index]
+        Ok(&self.pipeline[pipeline_index])
     }
 
     /// Remove a node by index
@@ -235,7 +292,6 @@ impl Pipeline {
     /// Get a node by id - O(1) lookup using HashMap index
     pub fn get_node_by_id(&self, id: &str) -> Option<&Node> {
         if let Some(node_index) = self.index.get_node_storage_index(id) {
-            // Tiger Style: Assert index cache correctness
             debug_assert!(
                 self.pipeline.get(node_index).map(|n| n.id.as_str()) == Some(id),
                 "index cache returned wrong node for id '{id}' at index {node_index}"
@@ -251,7 +307,6 @@ impl Pipeline {
     pub fn get_node_by_id_mut(&mut self, id: &str) -> Option<&mut Node> {
         self.ensure_index();
         let node_index = self.index.get_node_storage_index(id)?;
-        // Tiger Style: Assert index cache correctness
         debug_assert!(
             self.pipeline.get(node_index).map(|n| n.id.as_str()) == Some(id),
             "index cache returned wrong node for id '{id}' at index {node_index}"
@@ -271,7 +326,7 @@ impl Pipeline {
 
     /// Get all node IDs
     pub fn get_node_ids(&self) -> Vec<String> {
-        self.pipeline.iter().map(|n| n.id.clone()).collect()
+        self.pipeline.iter().map(|n| n.id.to_string()).collect()
     }
 
     /// Get node IDs as string references (more efficient when cloning isn't needed)
@@ -365,7 +420,6 @@ impl Pipeline {
             indices
                 .iter()
                 .filter_map(|&node_index| {
-                    // Tiger Style: Assert dependency index correctness
                     debug_assert!(
                         node_index < self.pipeline.len(),
                         "dependency index {} exceeds pipeline length {}",
@@ -400,153 +454,36 @@ impl Pipeline {
 }
 
 fn metadata_to_kernel(metadata: &Metadata) -> seaglass_kernel::pipeline::Metadata {
-    seaglass_kernel::pipeline::Metadata {
-        created_at: metadata.created_at.clone(),
-        description: metadata.description.clone(),
-        author: metadata.author.clone(),
-        tags: metadata.tags.clone(),
-    }
+    // One shared type: every load path applies the same metadata defaults.
+    metadata.clone()
 }
 
 fn metadata_from_kernel(metadata: &seaglass_kernel::pipeline::Metadata) -> Metadata {
-    Metadata {
-        created_at: metadata.created_at.clone(),
-        description: metadata.description.clone(),
-        author: metadata.author.clone(),
-        tags: metadata.tags.clone(),
-    }
-}
-
-fn io_to_kernel(io: &IoConfig) -> seaglass_kernel::pipeline::IoConfig {
-    seaglass_kernel::pipeline::IoConfig {
-        input_files: io.input_files.clone(),
-        output_file: io.output_file.clone(),
-        input_format: file_format_to_kernel(&io.input_format),
-        output_format: file_format_to_kernel(&io.output_format),
-        delimiter: io.delimiter.clone(),
-        excel_sheet_name: io.excel_sheet_name.clone(),
-        has_header: io.has_header,
-    }
-}
-
-fn io_from_kernel(io: &seaglass_kernel::pipeline::IoConfig) -> IoConfig {
-    IoConfig {
-        input_files: io.input_files.clone(),
-        output_file: io.output_file.clone(),
-        input_format: file_format_from_kernel(&io.input_format),
-        output_format: file_format_from_kernel(&io.output_format),
-        delimiter: io.delimiter.clone(),
-        excel_sheet_name: io.excel_sheet_name.clone(),
-        has_header: io.has_header,
-    }
+    metadata.clone()
 }
 
 fn execution_to_kernel(execution: &ExecutionConfig) -> seaglass_kernel::pipeline::ExecutionConfig {
-    seaglass_kernel::pipeline::ExecutionConfig {
-        parallel: execution.parallel,
-        batch_size_rows: execution.batch_size_rows,
-        log_level: execution.log_level.clone(),
-        materialized_results_enabled: execution.cache_enabled,
-        memory_limit_mb: execution.memory_limit_mb,
-        timeout_secs: execution.timeout_secs,
-        validate_input: execution.validate_input,
-        validate_output: execution.validate_output,
-        enable_type_inference: execution.enable_type_inference,
-    }
+    // One shared type: the durable spec and the runtime model cannot disagree.
+    execution.clone()
 }
 
 fn execution_from_kernel(
     execution: &seaglass_kernel::pipeline::ExecutionConfig,
 ) -> ExecutionConfig {
-    ExecutionConfig {
-        parallel: execution.parallel,
-        batch_size_rows: execution.batch_size_rows,
-        log_level: execution.log_level.clone(),
-        cache_enabled: execution.materialized_results_enabled,
-        memory_limit_mb: execution.memory_limit_mb,
-        timeout_secs: execution.timeout_secs,
-        validate_input: execution.validate_input,
-        validate_output: execution.validate_output,
-        enable_type_inference: execution.enable_type_inference,
-    }
+    execution.clone()
 }
 
-fn validation_to_kernel(
-    validation: &ValidationConfig,
-) -> seaglass_kernel::pipeline::ValidationConfig {
-    seaglass_kernel::pipeline::ValidationConfig {
-        enabled: validation.enabled,
-        stop_on_error: validation.stop_on_error,
-        max_errors_count: validation.max_errors_count,
-        max_warnings_count: validation.max_warnings_count,
-        validate_types: validation.validate_types,
-        validate_ranges: validation.validate_ranges,
-        validate_formats: validation.validate_formats,
-        validate_business_rules: validation.validate_business_rules,
-        validate_references: validation.validate_references,
-    }
+fn validation_to_kernel(validation: &ValidationConfig) -> seaglass_kernel::pipeline::ValidationConfig {
+    // One shared type: the durable spec and the runtime model cannot disagree.
+    validation.clone()
 }
 
 fn validation_from_kernel(
     validation: &seaglass_kernel::pipeline::ValidationConfig,
 ) -> ValidationConfig {
-    ValidationConfig {
-        enabled: validation.enabled,
-        stop_on_error: validation.stop_on_error,
-        max_errors_count: validation.max_errors_count,
-        max_warnings_count: validation.max_warnings_count,
-        validate_types: validation.validate_types,
-        validate_ranges: validation.validate_ranges,
-        validate_formats: validation.validate_formats,
-        validate_business_rules: validation.validate_business_rules,
-        validate_references: validation.validate_references,
-    }
+    validation.clone()
 }
 
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::missing_const_fn,
-        reason = "kernel conversion allocates an owned String through non-const stable APIs"
-    )
-)]
-fn file_format_to_kernel(file_format: &ParsedFileFormat) -> String {
-    file_format.as_str().to_string()
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::missing_const_fn,
-        reason = "FromStr trait parsing is not const on the pinned compiler"
-    )
-)]
-fn semver_from_kernel(version: &str) -> SemVer {
-    match version.parse() {
-        Ok(parsed) => parsed,
-        Err(_) => {
-            debug_assert!(false, "kernel pipeline version must parse as SemVer");
-            SemVer::with_patch(0, 1, 0)
-        }
-    }
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::missing_const_fn,
-        reason = "FromStr trait parsing is not const on the pinned compiler"
-    )
-)]
-fn file_format_from_kernel(file_format: &str) -> ParsedFileFormat {
-    match file_format.parse() {
-        Ok(parsed) => parsed,
-        Err(_) => {
-            debug_assert!(false, "kernel file format must parse in wrapper conversion");
-            ParsedFileFormat::Csv
-        }
-    }
-}
 
 impl Default for Pipeline {
     fn default() -> Self {
@@ -576,6 +513,25 @@ impl Clone for Pipeline {
         cloned.index.rebuild(&cloned.pipeline);
 
         cloned
+    }
+}
+
+#[cfg(test)]
+mod node_identity_tests {
+    use super::*;
+
+    #[test]
+    fn add_node_rejects_invalid_source_without_mutating_pipeline() {
+        let mut pipeline = Pipeline::new();
+        for source in ["", "  ", ":unmatched"] {
+            assert!(pipeline.add_node(None, Some(source.to_string())).is_err());
+            assert!(pipeline.pipeline.is_empty());
+            assert!(pipeline.get_node_by_id("node_1").is_none());
+        }
+        let added = pipeline.add_node(Some("Process".into()), Some("legacy:source".into()))
+            .expect("nonempty legacy node ID is valid");
+        assert_eq!(added.input_source.get_node_id(), Some("legacy:source"));
+        assert_eq!(pipeline.get_node_by_id("node_1").map(|node| node.name.as_str()), Some("Process"));
     }
 }
 

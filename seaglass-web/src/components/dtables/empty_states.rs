@@ -1,11 +1,28 @@
 //! Empty state components for the data tables view
 
+use crate::components::first_use::{
+    first_use_surface_guidance, FirstUseContext, FirstUseSurfaceKind,
+};
 use dioxus::prelude::*;
 
+const NO_EMPTY_STATE_VALIDATION_ERRORS: u32 = 0;
+
+fn empty_first_use_context(has_loaded_pipeline: bool) -> FirstUseContext {
+    FirstUseContext {
+        has_loaded_pipeline,
+        has_output: false,
+        validation_error_count: NO_EMPTY_STATE_VALIDATION_ERRORS,
+        is_running: false,
+    }
+}
 
 /// Component shown when no data is available
 #[component]
 pub fn NoDataAvailable() -> Element {
+    let guidance = first_use_surface_guidance(
+        FirstUseSurfaceKind::DataNoData,
+        &empty_first_use_context(true),
+    );
 
     rsx! {
         div {
@@ -13,9 +30,15 @@ pub fn NoDataAvailable() -> Element {
             "data-testid": "empty-state-no-data",
             div {
                 class: "empty-state-content",
-                h3 { "No data available" }
-                p { "Choose an input file and run the pipeline to inspect its output." }
-                p { "Use File → Import Pipeline to open an existing pipeline." }
+                "data-testid": guidance.test_id,
+                h3 { "{guidance.title}" }
+                p { "{guidance.summary}" }
+                p { "Next: {guidance.next_action}" }
+                p {
+                    class: "empty-state-support-boundary",
+                    "{guidance.support_boundary}"
+                }
+                crate::components::first_use::GuidedFirstUsePanel {}
             }
         }
     }
@@ -24,6 +47,10 @@ pub fn NoDataAvailable() -> Element {
 /// Component shown when no node is selected
 #[component]
 pub fn NoNodeSelected() -> Element {
+    let guidance = first_use_surface_guidance(
+        FirstUseSurfaceKind::NoNodeSelected,
+        &empty_first_use_context(false),
+    );
 
     rsx! {
         div {
@@ -31,9 +58,16 @@ pub fn NoNodeSelected() -> Element {
             "data-testid": "empty-state-no-node",
             div {
                 class: "empty-state-content empty-state-info",
-                h3 { "No node selected" }
-                p { "Select a node to inspect its input, output, and validation results." }
-                p { "Add a node from the flow controls or import an existing pipeline." }
+                "data-testid": guidance.test_id,
+                h3 { "{guidance.title}" }
+                p { "{guidance.summary}" }
+                p { "Primary action: {guidance.primary_action_label}" }
+                p { "Next: {guidance.next_action}" }
+                p {
+                    class: "info-note",
+                    "{guidance.support_boundary}"
+                }
+                crate::components::first_use::GuidedFirstUsePanel {}
             }
         }
     }

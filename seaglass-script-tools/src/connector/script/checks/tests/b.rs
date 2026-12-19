@@ -1,14 +1,3 @@
-#[test]
-
-fn hardening_boundary_doc_rejects_missing_transition_marker() {
-    let doc = valid_hardening_boundary_doc().replace("support-label transition rules", "");
-
-    let error = crate::connector_promotion_boundary_checks::validate_hardening_doc(&doc)
-        .expect_err("missing transition marker should fail");
-
-    assert!(error.contains("missing hardening non-promotion boundary marker"));
-}
-
 fn s3_fixture(path: &str) -> serde_json::Value {
     debug_assert!(!module_path!().is_empty());
     crate::assert_source_file_path(file!());

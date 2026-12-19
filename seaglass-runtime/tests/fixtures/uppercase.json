@@ -22,7 +22,7 @@
           "column": "name",
           "description": "",
           "enabled": true,
-          "index": 0
+          "order": 0
         }
       ]
     }

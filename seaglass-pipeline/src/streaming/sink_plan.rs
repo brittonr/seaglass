@@ -8,8 +8,11 @@
 use crate::executor::output_path_policy::RelativeOutputPath;
 use crate::executor::ExecutorError;
 
-const EXISTING_OUTPUT_REQUIRES_OVERWRITE_REASON: &str =
-    "existing output requires explicit overwrite policy";
+/// A streaming sink cannot replace an existing output, so it must not borrow the native
+/// sink's "pass --overwrite" wording: `--overwrite` is refused for streaming runs.
+pub(crate) const STREAMING_EXISTING_OUTPUT_REASON: &str =
+    "a streaming sink cannot replace an existing output; remove the file first (a missing \
+     output is created without --overwrite)";
 const TARGET_METADATA_FACT: &str = "streaming sink target metadata";
 const TEMP_METADATA_FACT: &str = "streaming sink temp metadata";
 const PROGRESS_FACT: &str = "streaming sink progress";
@@ -78,7 +81,6 @@ pub struct StreamingSinkOpenRequest<'a> {
 pub struct StreamingSinkOpenPlan<'a> {
     pub target_path: &'a RelativeOutputPath,
     pub temp_path: &'a RelativeOutputPath,
-    pub remove_existing_temp: bool,
     pub allow_overwrite: bool,
     pub progress: StreamingSinkProgressFact,
 }
@@ -121,12 +123,12 @@ pub fn plan_streaming_sink_open(
     let target_exists = require_known_fact(request.facts.target_exists, TARGET_METADATA_FACT)?;
     let temp_exists = require_known_fact(request.facts.temp_exists, TEMP_METADATA_FACT)?;
     let progress = require_known_fact(request.facts.progress, PROGRESS_FACT)?;
+    reject_existing_temp(request.temp_path, temp_exists)?;
     reject_overwrite_denial(request.target_path, target_exists, request.allow_overwrite)?;
 
     Ok(StreamingSinkOpenPlan {
         target_path: request.target_path,
         temp_path: request.temp_path,
-        remove_existing_temp: temp_exists,
         allow_overwrite: request.allow_overwrite,
         progress,
     })
@@ -171,6 +173,19 @@ fn require_known_fact<T>(fact: StreamingIoFact<T>, fact_name: &str) -> Result<T,
     }
 }
 
+fn reject_existing_temp(
+    temp_path: &RelativeOutputPath,
+    temp_exists: bool,
+) -> Result<(), ExecutorError> {
+    if temp_exists {
+        return Err(ExecutorError::OutputPathRejected {
+            path: temp_path.as_path().to_path_buf(),
+            reason: "streaming sink temp output already exists".to_string(),
+        });
+    }
+    Ok(())
+}
+
 fn reject_missing_temp(temp_exists: bool) -> Result<(), ExecutorError> {
     if !temp_exists {
         return Err(ExecutorError::IoError(
@@ -188,7 +203,7 @@ fn reject_overwrite_denial(
     if target_exists && !allow_overwrite {
         return Err(ExecutorError::OutputPathRejected {
             path: target_path.as_path().to_path_buf(),
-            reason: EXISTING_OUTPUT_REQUIRES_OVERWRITE_REASON.to_string(),
+            reason: STREAMING_EXISTING_OUTPUT_REASON.to_string(),
         });
     }
     Ok(())
@@ -215,22 +230,21 @@ mod tests {
     }
 
     #[test]
-    fn open_plan_accepts_known_sink_facts() {
+    fn open_plan_rejects_existing_stage() {
         let target = path("target/tmp/sink-plan-open.csv");
         let temp = path("target/tmp/sink-plan-open.csv.tmp");
-        let plan = plan_streaming_sink_open(StreamingSinkOpenRequest {
+        let error = plan_streaming_sink_open(StreamingSinkOpenRequest {
             target_path: &target,
             temp_path: &temp,
             allow_overwrite: false,
             facts: known_facts(false, true),
         })
-        .expect("known safe sink facts should plan opening");
+        .expect_err("existing stage must not be claimed by a new sink");
 
-        assert_eq!(plan.target_path, &target);
-        assert_eq!(plan.temp_path, &temp);
-        assert!(plan.remove_existing_temp);
-        assert!(!plan.allow_overwrite);
-        assert_eq!(plan.progress, StreamingSinkProgressFact::NotRequested);
+        assert!(
+            matches!(error, ExecutorError::OutputPathRejected { path, reason }
+            if path == temp.as_path() && reason.contains("already exists"))
+        );
     }
 
     #[test]

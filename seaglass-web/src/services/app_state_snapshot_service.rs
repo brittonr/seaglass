@@ -155,11 +155,11 @@ fn last_output_node(pipeline: &Pipeline) -> Option<&Node> {
 
 fn node_table_snapshot(node: &Node) -> E2eTableSnapshot {
     match node.output_df.as_ref() {
-        Some(output_df) => dataframe_table_snapshot(Some(node.id.clone()), output_df),
+        Some(output_df) => dataframe_table_snapshot(Some(node.id.to_string()), output_df),
         None => E2eTableSnapshot {
             available: true,
             ready: false,
-            node_id: Some(node.id.clone()),
+            node_id: Some(node.id.to_string()),
             row_count: None,
             column_count: None,
         },
@@ -400,15 +400,15 @@ mod tests {
 
     #[test]
     fn summarize_app_state_includes_required_contract_facts() {
-        let mut source = Node::new(NODE_A_ID, "Source");
+        let mut source = Node::new((NODE_A_ID).try_into().expect("valid fixture ID"), "Source");
         source.add_transformation(Transformation::new(
             TEST_TRANSFORM_TYPE,
             TEST_COLUMN,
             TEST_DESCRIPTION,
         ));
-        let mut target = Node::new(NODE_B_ID, "Target");
-        target.input_source = InputSource::Node(NODE_A_ID.to_owned());
-        target.join_source = Some(InputSource::Node(MISSING_NODE_ID.to_owned()));
+        let mut target = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), "Target");
+        target.input_source = InputSource::Node((NODE_A_ID.to_owned()).try_into().expect("valid fixture ID"));
+        target.join_source = Some(InputSource::Node((MISSING_NODE_ID.to_owned()).try_into().expect("valid fixture ID")));
         let mut pipeline = Pipeline::with_nodes(vec![source, target]);
         pipeline.selected_node_id = Some(NODE_B_ID.to_owned());
 
@@ -457,8 +457,8 @@ mod tests {
 
     #[test]
     fn flow_snapshot_rejects_missing_node_refs_as_edges() {
-        let mut target = Node::new(NODE_B_ID, "Target");
-        target.input_source = InputSource::Node(MISSING_NODE_ID.to_owned());
+        let mut target = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), "Target");
+        target.input_source = InputSource::Node((MISSING_NODE_ID.to_owned()).try_into().expect("valid fixture ID"));
         let pipeline = Pipeline::with_nodes(vec![target]);
         let snapshot = summarize_app_state(&pipeline, false, idle_state_with_labels(Vec::new()));
 

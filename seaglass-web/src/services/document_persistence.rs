@@ -104,7 +104,9 @@ pub fn clear_pipeline_document_persistence() {
 ///
 /// Encodes the pipeline through the project document codec and stores the
 /// resulting bytes via platform document_storage.
-pub fn save_pipeline_document(pipeline: &Pipeline) {
+///
+/// Returns true only when a validated document was stored.
+pub fn save_pipeline_document(pipeline: &Pipeline) -> bool {
     debug_assert!(!PROJECT_DOCUMENT_KEY.is_empty());
     debug_assert!(!LEGACY_JSON_KEY.is_empty());
 
@@ -112,24 +114,26 @@ pub fn save_pipeline_document(pipeline: &Pipeline) {
         tracing::debug!(
             "Skipping pipeline document save because project autosave persistence is disabled"
         );
-        return;
+        return false;
     }
 
     let bytes = match AutomergePipelineDocumentCodec.encode(pipeline) {
         Ok(bytes) => bytes,
         Err(e) => {
             tracing::error!("Failed to create pipeline document: {e}");
-            return;
+            return false;
         }
     };
 
     if let Err(e) = store_document(PROJECT_DOCUMENT_KEY, &bytes) {
         tracing::error!("Failed to save pipeline document: {e}");
+        false
     } else {
         tracing::debug!(
             "Pipeline saved as Automerge document ({} bytes)",
             bytes.len()
         );
+        true
     }
 }
 
@@ -189,10 +193,12 @@ fn migrate_legacy_json() -> Option<Pipeline> {
         pipeline.pipeline.len()
     );
 
-    // Save as Automerge binary. This path is only reached when persistence is
-    // enabled, because `load_pipeline_document` gates browser retention before
-    // legacy migration.
-    save_pipeline_document(&pipeline);
+    // The guarded document codec rejects credentials and invalid graphs.
+    // Do not return an unvalidated legacy pipeline or discard the original
+    // key if encoding or storing the replacement failed.
+    if !save_pipeline_document(&pipeline) {
+        return None;
+    }
 
     // Remove old JSON key
     if let Err(e) = crate::services::storage::remove(LEGACY_JSON_KEY) {
@@ -245,4 +251,18 @@ mod tests {
             PipelineDocumentPersistenceStatus::Enabled
         );
     }
+
+    #[test]
+    fn legacy_json_with_inline_endpoint_credentials_is_rejected_before_save() {
+        let error = serde_json::from_str::<super::Pipeline>(
+            r#"{"version":"0.1.0","io":{"source_endpoint":{"provider":"plugin:warehouse","endpoint":"incoming","params":{"dsn_ref":"postgres://user:password@host/db"}}},"pipeline":[]}"#,
+        )
+        .expect_err("inline endpoint credentials must be rejected before any save");
+
+        assert!(
+            error.to_string().contains("inline credential material"),
+            "rejection should name the credential rule: {error}"
+        );
+    }
+
 }

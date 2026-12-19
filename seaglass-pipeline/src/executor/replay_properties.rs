@@ -140,7 +140,10 @@ fn replay_input(first: i64, second: i64) -> DataFrame {
 
 fn passthrough_pipeline() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    pipeline.pipeline = vec![Node::new("passthrough", "Passthrough")];
+    pipeline.pipeline = vec![Node::new(
+        "passthrough".try_into().expect("valid fixture ID"),
+        "Passthrough",
+    )];
     pipeline
 }
 

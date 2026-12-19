@@ -1,50 +1,3 @@
-/// Canonical product-facing extension kinds used by docs, policy, receipts, and labels.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ProductKind {
-    StaticNativeBuiltIn,
-    DeclarativeTransformPlanProvider,
-    MaterializedDataProvider,
-    SourceProvider,
-    SinkProvider,
-    BuiltInSteelEvaluator,
-}
-
-impl ProductKind {
-    pub fn canonical_name(self) -> &'static str {
-        product_kind_definition(self).canonical_name
-    }
-
-    pub fn support_status(self) -> ProductSupportStatus {
-        product_kind_definition(self).support_status
-    }
-}
-
-/// Product support state attached to a canonical kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProductSupportStatus {
-    Shipped,
-    Staged,
-    Draft,
-    CompatibilityOnly,
-    Unsupported,
-}
-
-/// Runtime policy class selected from the product kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProductKindPolicy {
-    AllowBuiltInStaticNative,
-    AllowDeclarativePlanOnly,
-    RequireMaterializedRunGrant,
-    RequireSourceReadGrant,
-    RequireSinkWriteGrant,
-    RejectSteelUnlessBuiltInEvaluatorOptIn,
-}
-
 /// Request-local Steel evaluator policy fact used by the pure classifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -75,96 +28,6 @@ impl ExtensionSurfaceFacts {
     }
 }
 
-/// Durable definition for one product kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProductKindDefinition {
-    pub kind: ProductKind,
-    pub canonical_name: &'static str,
-    pub support_status: ProductSupportStatus,
-    pub policy: ProductKindPolicy,
-    pub authority_summary: &'static str,
-}
-
-const PRODUCT_KIND_COUNT: usize = 6;
-const STATIC_NATIVE_BUILT_IN_DEFINITION: ProductKindDefinition = ProductKindDefinition {
-    kind: ProductKind::StaticNativeBuiltIn,
-    canonical_name: "static native built-in",
-    support_status: ProductSupportStatus::Shipped,
-    policy: ProductKindPolicy::AllowBuiltInStaticNative,
-    authority_summary: "compiled Seaglass-owned behavior; not dynamic plugin installation",
-};
-const DECLARATIVE_TRANSFORM_PLAN_PROVIDER_DEFINITION: ProductKindDefinition =
-    ProductKindDefinition {
-        kind: ProductKind::DeclarativeTransformPlanProvider,
-        canonical_name: "declarative transform-plan provider",
-        support_status: ProductSupportStatus::Staged,
-        policy: ProductKindPolicy::AllowDeclarativePlanOnly,
-        authority_summary: "provider emits a host-lowered plan without direct data-plane or shell authority",
-    };
-const MATERIALIZED_DATA_PROVIDER_DEFINITION: ProductKindDefinition = ProductKindDefinition {
-    kind: ProductKind::MaterializedDataProvider,
-    canonical_name: "materialized data provider",
-    support_status: ProductSupportStatus::Staged,
-    policy: ProductKindPolicy::RequireMaterializedRunGrant,
-    authority_summary: "provider receives bounded data-plane payloads only with explicit materialized-run approval",
-};
-const SOURCE_PROVIDER_DEFINITION: ProductKindDefinition = ProductKindDefinition {
-    kind: ProductKind::SourceProvider,
-    canonical_name: "source provider",
-    support_status: ProductSupportStatus::Staged,
-    policy: ProductKindPolicy::RequireSourceReadGrant,
-    authority_summary: "provider reads external or local state only with explicit source authority",
-};
-const SINK_PROVIDER_DEFINITION: ProductKindDefinition = ProductKindDefinition {
-    kind: ProductKind::SinkProvider,
-    canonical_name: "sink provider",
-    support_status: ProductSupportStatus::Staged,
-    policy: ProductKindPolicy::RequireSinkWriteGrant,
-    authority_summary: "provider writes external or local state only with explicit sink authority",
-};
-const BUILT_IN_STEEL_EVALUATOR_DEFINITION: ProductKindDefinition = ProductKindDefinition {
-    kind: ProductKind::BuiltInSteelEvaluator,
-    canonical_name: "built-in Steel evaluator",
-    support_status: ProductSupportStatus::Staged,
-    policy: ProductKindPolicy::RejectSteelUnlessBuiltInEvaluatorOptIn,
-    authority_summary: "Seaglass-owned scripted transformation evaluator; not external plugin hosting",
-};
-
-pub fn product_kind_definitions() -> [ProductKindDefinition; PRODUCT_KIND_COUNT] {
-    [
-        STATIC_NATIVE_BUILT_IN_DEFINITION,
-        DECLARATIVE_TRANSFORM_PLAN_PROVIDER_DEFINITION,
-        MATERIALIZED_DATA_PROVIDER_DEFINITION,
-        SOURCE_PROVIDER_DEFINITION,
-        SINK_PROVIDER_DEFINITION,
-        BUILT_IN_STEEL_EVALUATOR_DEFINITION,
-    ]
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::fragile_exhaustive_enum_match,
-        reason = "new product kinds must fail compilation until their policy definition is assigned"
-    )
-)]
-pub fn product_kind_definition(kind: ProductKind) -> ProductKindDefinition {
-    match kind {
-        ProductKind::StaticNativeBuiltIn => STATIC_NATIVE_BUILT_IN_DEFINITION,
-        ProductKind::DeclarativeTransformPlanProvider => {
-            DECLARATIVE_TRANSFORM_PLAN_PROVIDER_DEFINITION
-        }
-        ProductKind::MaterializedDataProvider => MATERIALIZED_DATA_PROVIDER_DEFINITION,
-        ProductKind::SourceProvider => SOURCE_PROVIDER_DEFINITION,
-        ProductKind::SinkProvider => SINK_PROVIDER_DEFINITION,
-        ProductKind::BuiltInSteelEvaluator => BUILT_IN_STEEL_EVALUATOR_DEFINITION,
-    }
-}
-
-pub fn default_policy_for_product_kind(kind: ProductKind) -> ProductKindPolicy {
-    product_kind_definition(kind).policy
-}
-
 /// Classify one surface deterministically from explicit manifest/runtime facts.
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
@@ -181,6 +44,7 @@ pub fn classify_extension_surface(facts: &ExtensionSurfaceFacts) -> ProductKind 
     match facts.endpoint_mode {
         Some(EndpointMode::Source) => return ProductKind::SourceProvider,
         Some(EndpointMode::Sink) => return ProductKind::SinkProvider,
+        Some(EndpointMode::Transform) => return ProductKind::MaterializedDataProvider,
         None => {}
     }
 
@@ -190,7 +54,9 @@ pub fn classify_extension_surface(facts: &ExtensionSurfaceFacts) -> ProductKind 
     if surface_has_capability(facts, ProviderCapability::SinkWrite) {
         return ProductKind::SinkProvider;
     }
-    if surface_has_capability(facts, ProviderCapability::MaterializedRun) {
+    if surface_has_capability(facts, ProviderCapability::MaterializedRun)
+        || surface_has_capability(facts, ProviderCapability::TransformExecute)
+    {
         return ProductKind::MaterializedDataProvider;
     }
     if surface_has_capability(facts, ProviderCapability::PureTransformPlan) {
@@ -199,9 +65,9 @@ pub fn classify_extension_surface(facts: &ExtensionSurfaceFacts) -> ProductKind 
 
     match facts.adapter {
         ProviderAdapterKind::StaticNative => ProductKind::StaticNativeBuiltIn,
-        ProviderAdapterKind::ExtismWasm | ProviderAdapterKind::TrustedNative => {
-            ProductKind::DeclarativeTransformPlanProvider
-        }
+        ProviderAdapterKind::ExtismWasm
+        | ProviderAdapterKind::TrustedNative
+        | ProviderAdapterKind::Process => ProductKind::DeclarativeTransformPlanProvider,
     }
 }
 
@@ -316,9 +182,12 @@ pub fn capability_risk(capability: ProviderCapability) -> CapabilityRisk {
         ProviderCapability::PureTransformPlan => CapabilityRisk::PurePlanning,
         ProviderCapability::MaterializedRun
         | ProviderCapability::SourceRead
-        | ProviderCapability::SinkWrite => CapabilityRisk::DataPlane,
+        | ProviderCapability::SinkWrite
+        | ProviderCapability::TransformExecute
+        | ProviderCapability::ChunkedStreaming => CapabilityRisk::DataPlane,
         ProviderCapability::FilesystemRead
         | ProviderCapability::FilesystemWrite
+        | ProviderCapability::ProcessSpawn
         | ProviderCapability::Clock
         | ProviderCapability::CacheRead
         | ProviderCapability::CacheWrite
@@ -352,21 +221,15 @@ mod plugin_kind_tests {
     fn product_kind_definitions_cover_canonical_names_and_policies() {
         let definitions = product_kind_definitions();
         assert_eq!(definitions.len(), PRODUCT_KIND_COUNT);
-        assert!(
-            definitions
-                .iter()
-                .any(|definition| definition.kind == ProductKind::BuiltInSteelEvaluator)
-        );
-        assert!(
-            definitions
-                .iter()
-                .all(|definition| !definition.canonical_name.is_empty())
-        );
-        assert!(
-            definitions
-                .iter()
-                .all(|definition| !definition.authority_summary.is_empty())
-        );
+        assert!(definitions
+            .iter()
+            .any(|definition| definition.kind == ProductKind::BuiltInSteelEvaluator));
+        assert!(definitions
+            .iter()
+            .all(|definition| !definition.canonical_name.is_empty()));
+        assert!(definitions
+            .iter()
+            .all(|definition| !definition.authority_summary.is_empty()));
     }
 
     #[test]
@@ -503,6 +366,7 @@ mod plugin_kind_tests {
             operations: Vec::new(),
             source_endpoints: Vec::new(),
             sink_endpoints: Vec::new(),
+            transform_endpoints: Vec::new(),
         };
 
         let summary = summarize_plugin_status(&manifest, &host_policy);
@@ -514,12 +378,10 @@ mod plugin_kind_tests {
         );
         assert_eq!(summary.support_status, ProductSupportStatus::Staged);
         assert_eq!(summary.denied_capabilities.len(), 2);
-        assert!(
-            summary
-                .capabilities
-                .iter()
-                .any(|status| status.risk == CapabilityRisk::ExternalAuthority)
-        );
+        assert!(summary
+            .capabilities
+            .iter()
+            .any(|status| status.risk == CapabilityRisk::ExternalAuthority));
     }
 
     #[test]

@@ -1,10 +1,10 @@
 //! Query planning for lazy execution
 //!
-//! This module handles building and optimizing query plans for lazy DataFrame operations.
+//! This module builds per-node query plans for lazy DataFrame operations.
 
 use super::{LazyQueryPlan, OptimizedTransformation};
 use crate::executor::ExecutorError;
-use crate::schema::{Node, Transformation};
+use crate::schema::Node;
 use crate::transformation_semantics::{
     BuiltinTransformationSemantics, LazyExecutionShape, TransformationSemantics,
 };
@@ -32,8 +32,9 @@ impl QueryPlanner {
     where
         S: TransformationSemantics,
     {
-        // Convert enabled transformations to optimized format
-        let optimized_transformations: Vec<OptimizedTransformation> = node
+        // The planner owns these transforms; sort here so lazy, materialized,
+        // executor-managed, and projection paths all see the same stable order.
+        let mut optimized_transformations: Vec<OptimizedTransformation> = node
             .transformations
             .iter()
             .filter(|t| t.enabled)
@@ -51,51 +52,20 @@ impl QueryPlanner {
                 }
             })
             .collect();
+        optimized_transformations.sort_by_key(|operation| match operation {
+            OptimizedTransformation::Single(transform)
+            | OptimizedTransformation::ExecutorManaged(transform)
+            | OptimizedTransformation::RowOperation {
+                transformation: transform,
+                ..
+            } => transform.index,
+        });
 
-        // Create initial plan
-        let plan = LazyQueryPlan {
-            node_id: node.id.clone(),
+        Ok(LazyQueryPlan {
+            node_id: node.id.to_string(),
             input_source: node.input_source.to_string(),
             transformations: optimized_transformations,
-            required_input_columns: Vec::new(), // Will be calculated during optimization
-            output_columns: Vec::new(),         // Will be calculated during optimization
-        };
-
-        Ok(plan)
-    }
-
-    /// Optimize transformations by combining compatible operations
-    pub fn optimize_transformations(
-        &self,
-        transformations: &[OptimizedTransformation],
-    ) -> Result<Vec<OptimizedTransformation>, ExecutorError> {
-        // For now, return transformations as-is
-        // Future optimization can combine compatible transformations here
-        Ok(transformations.to_vec())
-    }
-
-    /// Check if two transformations can be combined into a single operation
-    pub fn can_combine_transformations(&self, _t1: &Transformation, _t2: &Transformation) -> bool {
-        // Basic rules for combination:
-        // 1. Both must be column transformations (not row operations)
-        // 2. Both must operate on the same column
-        // 3. Both must be replace mode (not creating new columns)
-
-        // For now, be conservative and don't combine transformations
-        // Future optimization can implement smart combination logic
-        false
-    }
-
-    /// Create a combined transformation from multiple compatible transformations
-    pub fn create_combined_transformation(
-        &self,
-        _transforms: Vec<Transformation>,
-    ) -> Result<OptimizedTransformation, ExecutorError> {
-        // Transformation fusion (merging compatible row-level ops into one pass)
-        // is not yet implemented. Return an error so callers fall back to sequential execution.
-        Err(ExecutorError::TransformationFailed(
-            "Transformation combination not yet implemented".to_string(),
-        ))
+        })
     }
 }
 
@@ -108,11 +78,12 @@ impl Default for QueryPlanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::Transformation;
 
     #[test]
     fn semantic_query_plan_classifies_filter_as_row_operation() {
         let planner = QueryPlanner::new();
-        let mut node = Node::new("node_1", "Node 1");
+        let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Node 1");
         node.transformations
             .push(Transformation::new("Filter", "", "filter rows"));
 
@@ -129,7 +100,7 @@ mod tests {
     #[test]
     fn semantic_query_plan_skips_post_execution_conditional_split() {
         let planner = QueryPlanner::new();
-        let mut node = Node::new("node_1", "Node 1");
+        let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Node 1");
         node.transformations.push(Transformation::new(
             "ConditionalSplit",
             "*",
@@ -183,7 +154,7 @@ mod tests {
     }
 
     fn node_with_transformations<const N: usize>(type_names: [&str; N]) -> Node {
-        let mut node = Node::new("node_1", "Node 1");
+        let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Node 1");
         for type_name in type_names {
             node.transformations
                 .push(Transformation::new(type_name, "value", "semantic test"));
@@ -200,11 +171,6 @@ mod tests {
                 }
                 OptimizedTransformation::ExecutorManaged(transformation) => {
                     format!("managed:{}", transformation.type_name)
-                }
-                OptimizedTransformation::Combined {
-                    transformations, ..
-                } => {
-                    format!("combined:{}", transformations.len())
                 }
                 OptimizedTransformation::RowOperation { operation_type, .. } => {
                     format!("row:{operation_type}")

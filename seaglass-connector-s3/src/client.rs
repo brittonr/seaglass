@@ -60,44 +60,6 @@ pub trait S3ObjectStoreClient {
     ) -> RegistryResult<S3PrefixInventoryMaterial>;
 }
 
-/// Resolved S3 credentials used only by host-side adapter construction.
-#[cfg(feature = "object-store-s3-adapter")]
-pub struct S3ResolvedCredentials {
-    access_key_id: String,
-    secret_key_material: String,
-    session_token: Option<String>,
-}
-
-#[cfg(feature = "object-store-s3-adapter")]
-impl S3ResolvedCredentials {
-    /// Create credentials from host-resolved secret material.
-    pub fn new(
-        access_key_id: impl Into<String>,
-        secret_key_material: impl Into<String>,
-        session_token: Option<String>,
-    ) -> Self {
-        Self {
-            access_key_id: access_key_id.into(),
-            secret_key_material: secret_key_material.into(),
-            session_token,
-        }
-    }
-}
-
-#[cfg(feature = "object-store-s3-adapter")]
-impl std::fmt::Debug for S3ResolvedCredentials {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("S3ResolvedCredentials")
-            .field("access_key_id_hash", &hash_redacted(&self.access_key_id))
-            .field("secret_key_material", &"[REDACTED]")
-            .field(
-                "session_token",
-                &self.session_token.as_ref().map(|_| "[REDACTED]"),
-            )
-            .finish()
-    }
-}
 
 /// Object-store-backed S3 client adapter. Tests can install an in-memory store;
 /// host shells can construct an S3-compatible network store from resolved credentials.
@@ -160,6 +122,42 @@ impl ObjectStoreS3Client {
         )
     }
 
+    /// Construct a Google Cloud Storage adapter from host-resolved credentials.
+    ///
+    /// The service-account JSON is accepted only here, at the host boundary; requests keep
+    /// carrying `credential_ref` and receipts carry hashes only.
+    pub fn gcs(
+        endpoint: impl Into<String>,
+        bucket: impl Into<String>,
+        credentials: GcsResolvedCredentials,
+    ) -> RegistryResult<Self> {
+        let endpoint = endpoint.into();
+        let bucket = bucket.into();
+        let store = object_store::gcp::GoogleCloudStorageBuilder::new()
+            .with_bucket_name(bucket.clone())
+            .with_service_account_key(credentials.service_account_key)
+            .build()
+            .map_err(|error| local_endpoint_failed("gcs object store client", error))?;
+        Self::new(endpoint, bucket, std::sync::Arc::new(store))
+    }
+
+    /// Construct an Azure Blob Storage adapter from host-resolved credentials.
+    pub fn azure_blob(
+        endpoint: impl Into<String>,
+        container: impl Into<String>,
+        credentials: AzureBlobResolvedCredentials,
+    ) -> RegistryResult<Self> {
+        let endpoint = endpoint.into();
+        let container = container.into();
+        let store = object_store::azure::MicrosoftAzureBuilder::new()
+            .with_account(credentials.account_name)
+            .with_access_key(credentials.access_key)
+            .with_container_name(container.clone())
+            .build()
+            .map_err(|error| local_endpoint_failed("azure blob client", error))?;
+        Self::new(endpoint, container, std::sync::Arc::new(store))
+    }
+
     /// Construct an S3-compatible adapter from host-resolved authority and credentials.
     pub fn s3_compatible(
         endpoint: impl Into<String>,
@@ -204,74 +202,3 @@ impl ObjectStoreS3Client {
     }
 }
 
-#[cfg(feature = "object-store-s3-adapter")]
-impl S3ObjectStoreClient for ObjectStoreS3Client {
-    fn get_object(&self, target: S3ObjectTarget<'_>) -> RegistryResult<S3ObjectMaterial> {
-        self.ensure_target("s3 source", target.into())?;
-        let location = object_store::path::Path::from(target.key);
-        let result = self
-            .runtime
-            .block_on(self.store.get(&location))
-            .map_err(|error| local_endpoint_failed("s3 source", error))?;
-        let etag = result.meta.e_tag.clone();
-        let version = result.meta.version.clone();
-        let bytes = self
-            .runtime
-            .block_on(result.bytes())
-            .map_err(|error| local_endpoint_failed("s3 source", error))?;
-        Ok(S3ObjectMaterial {
-            bytes: bytes.to_vec(),
-            etag,
-            version,
-        })
-    }
-
-    fn put_object(&self, request: S3ObjectWrite<'_>) -> RegistryResult<S3ObjectMaterial> {
-        self.ensure_target("s3 sink", request.target.into())?;
-        let location = object_store::path::Path::from(request.target.key);
-        let mode = if request.is_create_new {
-            object_store::PutMode::Create
-        } else {
-            object_store::PutMode::Overwrite
-        };
-        let result = self
-            .runtime
-            .block_on(self.store.put_opts(
-                &location,
-                request.bytes.to_vec().into(),
-                object_store::PutOptions::from(mode),
-            ))
-            .map_err(|error| local_endpoint_failed("s3 sink", error))?;
-        Ok(S3ObjectMaterial {
-            bytes: Vec::new(),
-            etag: result.e_tag,
-            version: result.version,
-        })
-    }
-
-    fn list_prefix_inventory(
-        &self,
-        query: S3PrefixInventoryQuery<'_>,
-    ) -> RegistryResult<S3PrefixInventoryMaterial> {
-        self.ensure_target("s3 inventory", query.into())?;
-        let prefix_path = object_store::path::Path::from(query.prefix);
-        let offset_path = query.continuation_after.map(object_store::path::Path::from);
-        let requested_objects = usize::try_from(query.max_objects)
-            .map_err(|error| local_endpoint_failed("s3 inventory", error))?;
-        let inventory_window = requested_objects.saturating_add(1);
-        let stream = match offset_path.as_ref() {
-            Some(offset) => self.store.list_with_offset(Some(&prefix_path), offset),
-            None => self.store.list(Some(&prefix_path)),
-        };
-        let metas = self
-            .runtime
-            .block_on(stream.take(inventory_window).try_collect::<Vec<_>>())
-            .map_err(|error| local_endpoint_failed("s3 inventory", error))?;
-        s3_prefix_inventory_from_meta(
-            query.prefix,
-            query.max_objects,
-            query.continuation_after,
-            metas,
-        )
-    }
-}

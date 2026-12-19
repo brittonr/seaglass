@@ -8,8 +8,9 @@
   io = {
     delimiter = ",",
     has_header = true,
-    input_files = [],
+    input_files = ["runtime/data/basic_input.csv"],
     input_format = "csv",
+    output_file = "runtime/expected/basic_output.csv",
     output_format = "csv",
   },
   pipeline = [

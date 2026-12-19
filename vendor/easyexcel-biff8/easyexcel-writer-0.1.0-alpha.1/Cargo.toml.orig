@@ -1,0 +1,32 @@
+[package]
+name = "easyexcel-writer"
+description = "Streaming writers for easyexcel-rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bigdecimal.workspace = true
+calamine.workspace = true
+cfb.workspace = true
+chrono.workspace = true
+easyexcel-core = { path = "../easyexcel-core", version = "0.1.0-alpha.1" }
+csv.workspace = true
+encoding_rs.workspace = true
+flate2.workspace = true
+getrandom.workspace = true
+md-5.workspace = true
+ms-offcrypto-writer.workspace = true
+rand.workspace = true
+rust_xlsxwriter.workspace = true
+tempfile.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

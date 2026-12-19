@@ -14,7 +14,8 @@
 use docking_layout::flexible_layout::{CustomPresetData, LayoutTree};
 use seaglass_platform::providers::{storage::StorageProvider, ProviderError};
 use seaglass_ui::traits::{
-    PresetInfo as UiPresetInfo, PresetStorage, PresetStorageError, StorageStats, StoredPreset,
+    PresetInfo as UiPresetInfo, PresetNames, PresetStorage, PresetStorageError, StorageStats,
+    StoredPreset,
 };
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -335,16 +336,54 @@ impl PresetStorage for WebPresetStorageAdapter {
             .collect())
     }
 
-    fn get_storage_stats(&self) -> StorageStats {
-        match self.lock_store() {
-            Ok(store) => StorageStats {
-                preset_count: preset_count_as_usize(store.count()),
-                bytes_used: 0,
-                quota: None,
-                is_persistent: true,
-            },
-            Err(_) => StorageStats::default(),
+    fn rename_preset_at(
+        &mut self,
+        names: PresetNames<'_>,
+        now: u64,
+    ) -> Result<(), PresetStorageError> {
+        let PresetNames { source: old_name, destination: new_name } = names;
+        let store = self.lock_store()?;
+        let mut preset = store
+            .load_preset_data(old_name)
+            .ok_or_else(|| PresetStorageError::NotFound(old_name.to_string()))?;
+        if old_name == new_name {
+            return Ok(());
         }
+        if new_name.trim().is_empty() || store.has_preset(new_name) {
+            return Err(PresetStorageError::InvalidName(format!(
+                "Invalid or existing destination preset '{new_name}'"
+            )));
+        }
+        preset.name = new_name.to_string();
+        preset.saved_at = Some(now);
+
+        // Keep the memory cache unchanged until both persistent operations succeed.
+        store
+            .persist_preset(&preset)
+            .map_err(provider_error_to_preset_error)?;
+        let old_key = seaglass_ui_model::docking::preset_storage_key(old_name);
+        if let Err(error) = store.storage_provider.remove(&old_key) {
+            let new_key = seaglass_ui_model::docking::preset_storage_key(new_name);
+            if let Err(rollback_error) = store.storage_provider.remove(&new_key) {
+                return Err(PresetStorageError::Other(format!(
+                    "Failed to delete source preset '{old_name}' ({error}); destination '{new_name}' rollback also failed ({rollback_error})"
+                )));
+            }
+            return Err(provider_error_to_preset_error(error));
+        }
+        store.memory_storage.delete_preset(old_name);
+        store.memory_storage.save_preset_data(preset);
+        Ok(())
+    }
+
+    fn get_storage_stats(&self) -> Result<StorageStats, PresetStorageError> {
+        let store = self.lock_store()?;
+        Ok(StorageStats {
+            preset_count: preset_count_as_usize(store.count()),
+            bytes_used: None,
+            quota: None,
+            is_persistent: true,
+        })
     }
 }
 
@@ -418,7 +457,10 @@ impl Default for Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use seaglass_platform::providers::storage::MockStorageProvider;
+    use seaglass_ui::traits::PresetStorageExt;
+    use seaglass_platform::providers::storage::{MockStorageProvider, StorageJsonWriteRequest};
+    use seaglass_platform::providers::ProviderResult;
+    use std::collections::HashMap;
 
     const DUPLICATED_PRESET_NAME: &str = "duplicated";
     const INVALID_LAYOUT_DATA: &str = "not-json";
@@ -458,19 +500,27 @@ mod tests {
     }
 
     #[test]
-    fn web_adapter_rename_and_duplicate_use_ui_trait_defaults() {
+    fn web_adapter_rename_and_duplicate_preserve_preset_operations() {
         let mut adapter = success_adapter();
         adapter
             .save_preset(stored_preset(ORIGINAL_PRESET_NAME))
             .expect("web adapter should save preset");
 
         adapter
-            .rename_preset_at(ORIGINAL_PRESET_NAME, RENAMED_PRESET_NAME, RENAMED_TIMESTAMP)
+            .rename_preset_at(
+                PresetNames {
+                    source: ORIGINAL_PRESET_NAME,
+                    destination: RENAMED_PRESET_NAME,
+                },
+                RENAMED_TIMESTAMP,
+            )
             .expect("web adapter should rename preset");
         adapter
             .duplicate_preset_at(
-                RENAMED_PRESET_NAME,
-                DUPLICATED_PRESET_NAME,
+                PresetNames {
+                    source: RENAMED_PRESET_NAME,
+                    destination: DUPLICATED_PRESET_NAME,
+                },
                 DUPLICATED_TIMESTAMP,
             )
             .expect("web adapter should duplicate preset");
@@ -492,6 +542,112 @@ mod tests {
             adapter.load_preset(ORIGINAL_PRESET_NAME),
             Err(PresetStorageError::NotFound(_))
         ));
+        assert_eq!(
+            adapter.get_storage_stats().unwrap().preset_count,
+            2,
+            "storage statistics must reflect both stored presets"
+        );
+    }
+
+    #[test]
+    fn web_adapter_rename_never_overwrites_an_existing_destination() {
+        let mut adapter = success_adapter();
+        adapter
+            .save_preset(stored_preset(ORIGINAL_PRESET_NAME))
+            .expect("save source preset");
+        adapter
+            .save_preset(stored_preset(RENAMED_PRESET_NAME))
+            .expect("save destination preset");
+
+        let error = adapter
+            .rename_preset_at(
+                PresetNames {
+                    source: ORIGINAL_PRESET_NAME,
+                    destination: RENAMED_PRESET_NAME,
+                },
+                RENAMED_TIMESTAMP,
+            )
+            .expect_err("rename must preserve existing target");
+
+        assert!(matches!(error, PresetStorageError::InvalidName(_)));
+        assert_eq!(
+            adapter.load_preset(ORIGINAL_PRESET_NAME).unwrap().info.name,
+            ORIGINAL_PRESET_NAME
+        );
+        assert_eq!(
+            adapter.load_preset(RENAMED_PRESET_NAME).unwrap().info.name,
+            RENAMED_PRESET_NAME
+        );
+    }
+
+    #[test]
+    fn web_adapter_failed_persistence_leaves_source_and_target_unchanged() {
+        let mut adapter = success_adapter();
+        adapter
+            .save_preset(stored_preset(ORIGINAL_PRESET_NAME))
+            .expect("save source preset");
+        adapter
+            .store
+            .lock()
+            .expect("lock test store")
+            .storage_provider = Box::new(MockStorageProvider::new().with_failure());
+
+        let error = adapter
+            .rename_preset_at(
+                PresetNames {
+                    source: ORIGINAL_PRESET_NAME,
+                    destination: RENAMED_PRESET_NAME,
+                },
+                RENAMED_TIMESTAMP,
+            )
+            .expect_err("failed persistent write must reject rename");
+
+        assert!(matches!(error, PresetStorageError::StorageUnavailable(_)));
+        assert_eq!(
+            adapter.load_preset(ORIGINAL_PRESET_NAME).unwrap().info.name,
+            ORIGINAL_PRESET_NAME
+        );
+        assert!(matches!(
+            adapter.load_preset(RENAMED_PRESET_NAME),
+            Err(PresetStorageError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn web_adapter_failed_source_deletion_rolls_back_persistent_destination() {
+        let saved = Arc::new(Mutex::new(HashMap::new()));
+        let old_key = seaglass_ui_model::docking::preset_storage_key(ORIGINAL_PRESET_NAME);
+        let new_key = seaglass_ui_model::docking::preset_storage_key(RENAMED_PRESET_NAME);
+        let provider = DeleteFailureProvider {
+            saved: Arc::clone(&saved),
+            old_key: old_key.clone(),
+        };
+        let mut adapter = WebPresetStorageAdapter::new(test_store(Box::new(provider)));
+        adapter
+            .save_preset(stored_preset(ORIGINAL_PRESET_NAME))
+            .expect("save source preset");
+
+        let error = adapter
+            .rename_preset_at(
+                PresetNames {
+                    source: ORIGINAL_PRESET_NAME,
+                    destination: RENAMED_PRESET_NAME,
+                },
+                RENAMED_TIMESTAMP,
+            )
+            .expect_err("persistent source deletion must reject rename");
+
+        assert!(matches!(error, PresetStorageError::StorageUnavailable(_)));
+        assert!(adapter.load_preset(ORIGINAL_PRESET_NAME).is_ok());
+        assert!(matches!(
+            adapter.load_preset(RENAMED_PRESET_NAME),
+            Err(PresetStorageError::NotFound(_))
+        ));
+        let Ok(persisted) = saved.lock() else {
+            panic!("persistent test store lock should not be poisoned");
+        };
+        assert!(persisted.contains_key(&old_key));
+        assert!(!persisted.contains_key(&new_key));
     }
 
     #[test]
@@ -525,6 +681,54 @@ mod tests {
             .expect_err("deleting a missing preset should fail");
 
         assert!(matches!(error, PresetStorageError::NotFound(_)));
+    }
+
+    struct DeleteFailureProvider {
+        saved: Arc<Mutex<HashMap<String, String>>>,
+        old_key: String,
+    }
+
+    impl DeleteFailureProvider {
+        fn lock_saved(&self) -> ProviderResult<MutexGuard<'_, HashMap<String, String>>> {
+            self.saved.lock().map_err(|_| {
+                ProviderError::StorageError("test storage lock poisoned".to_string())
+            })
+        }
+    }
+
+    impl StorageProvider for DeleteFailureProvider {
+        fn get_json(&self, key: &str) -> ProviderResult<Option<String>> {
+            Ok(self.lock_saved()?.get(key).cloned())
+        }
+
+        fn set_json(&self, request: StorageJsonWriteRequest<'_>) -> ProviderResult<()> {
+            self.lock_saved()?
+                .insert(request.key.to_string(), request.json_value.to_string());
+            Ok(())
+        }
+
+        fn remove(&self, key: &str) -> ProviderResult<()> {
+            if key == self.old_key {
+                return Err(ProviderError::StorageError(
+                    "injected source deletion failure".to_string(),
+                ));
+            }
+            self.lock_saved()?.remove(key);
+            Ok(())
+        }
+
+        fn clear(&self) -> ProviderResult<()> {
+            self.lock_saved()?.clear();
+            Ok(())
+        }
+
+        fn is_available(&self) -> bool {
+            !self.saved.is_poisoned()
+        }
+
+        fn keys(&self) -> ProviderResult<Vec<String>> {
+            Ok(self.lock_saved()?.keys().cloned().collect())
+        }
     }
 
     fn success_adapter() -> WebPresetStorageAdapter {

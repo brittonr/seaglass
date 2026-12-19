@@ -3,7 +3,7 @@
 //! Native: reads ~/.config/seaglass/config.ncl
 //! WASM: reads "seaglass-config" key from localStorage
 
-use seaglass_nickel::app_config::{AppConfig, ThemeOverrides};
+use seaglass_config_nickel::app_config::{AppConfig, ThemeOverrides};
 
 fn default_app_config() -> AppConfig {
     AppConfig {
@@ -17,7 +17,7 @@ fn default_app_config() -> AppConfig {
 /// Falls back to defaults on error with a console warning.
 pub fn load() -> AppConfig {
     let user_source = read_user_config();
-    match seaglass_nickel::app_config::load_app_config(user_source.as_deref()) {
+    match seaglass_config_nickel::app_config::load_app_config(user_source.as_deref()) {
         Ok(config) => config,
         Err(e) => {
             log_warning(&format!("Failed to load app config, using defaults: {e}"));

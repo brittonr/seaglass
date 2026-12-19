@@ -5,6 +5,7 @@
 //! - ToDateTime: Convert value to datetime type with optional format
 
 use super::common::*;
+use polars::prelude::NULL;
 
 /// ToDate transformation - convert value to date type
 pub struct ToDateTransformation;
@@ -47,18 +48,30 @@ impl TransformationDefinition for ToDateTransformation {
             .get("format")
             .map(|s| s.as_str())
             .unwrap_or("%Y-%m-%d");
+        validate_strftime_format("ToDate", format)?;
 
-        Ok(col(&args.column)
+        Ok(text_operand(&args.column, "ToDate")
+            .str()
+            .strip_chars(lit(NULL))
             .str()
             .to_date(strptime_options_with_format(format)))
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        // Format is optional, so no validation needed
-        Ok(())
+        super::common::reject_unknown_temporal_params(params, &["format"])?;
+        let format = params
+            .get("format")
+            .map(String::as_str)
+            .unwrap_or("%Y-%m-%d");
+        super::common::validate_strftime_format("ToDate", format).map_err(|error| {
+            ParamValidationError::InvalidParameter {
+                parameter: "format".to_string(),
+                message: error.to_string(),
+            }
+        })
     }
 }
 
@@ -102,8 +115,13 @@ impl TransformationDefinition for ToDateTimeTransformation {
             .get("format")
             .map(|s| s.as_str())
             .unwrap_or("%Y-%m-%d %H:%M:%S");
+        validate_strftime_format("ToDateTime", format)?;
 
-        Ok(col(&args.column).str().to_datetime(
+        Ok(text_operand(&args.column, "ToDateTime")
+            .str()
+            .strip_chars(lit(NULL))
+            .str()
+            .to_datetime(
             Some(TimeUnit::Microseconds),
             None,
             strptime_options_with_format(format),
@@ -113,8 +131,18 @@ impl TransformationDefinition for ToDateTimeTransformation {
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        super::common::reject_unknown_temporal_params(params, &["format"])?;
+        let format = params
+            .get("format")
+            .map(String::as_str)
+            .unwrap_or("%Y-%m-%d %H:%M:%S");
+        super::common::validate_strftime_format("ToDateTime", format).map_err(|error| {
+            ParamValidationError::InvalidParameter {
+                parameter: "format".to_string(),
+                message: error.to_string(),
+            }
+        })
     }
 }

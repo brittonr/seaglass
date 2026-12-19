@@ -75,11 +75,11 @@ impl FileImportService {
         let source_boundary = Self::source_boundary(&detected_format);
         Self::ensure_source_supported(source_boundary)?;
         if detected_format == super::FileFormat::Excel {
-            Self::ensure_native_excel_path_is_xlsx(file_path)?;
+            Self::ensure_native_excel_path_is_supported(file_path)?;
         }
         self.validate_import_budget(file_path)?;
 
-        // Tiger Style: Explicit handling for all super::FileFormat variants instead of catch-all.
+        // Explicit handling for all super::FileFormat variants instead of catch-all.
         // This ensures we get a compile error when new formats are added.
         match detected_format {
             super::FileFormat::Csv => self.import_csv(file_path).await,
@@ -97,14 +97,18 @@ impl FileImportService {
     }
 
     /// Import CSV file
+    ///
+    /// Uses the shared dialect detection so semicolon, tab, and pipe files match
+    /// the browser and pipeline import paths instead of reading as one column.
     #[cfg(not(target_arch = "wasm32"))]
     async fn import_csv(&self, file_path: &str) -> Result<DataFrame, FileImportError> {
-        // Native: Use CsvReader for file reading
-        let file =
-            std::fs::File::open(file_path).map_err(|e| FileImportError::CsvError(e.to_string()))?;
-        let dataframe = CsvReader::new(file)
-            .finish()
-            .map_err(|e| FileImportError::CsvError(e.to_string()))?;
+        let bytes = std::fs::read(file_path)
+            .map_err(|error| FileImportError::CsvError(error.to_string()))?;
+        let content = std::str::from_utf8(&bytes).map_err(|error| {
+            FileImportError::CsvError(format!("CSV file is not valid UTF-8: {error}"))
+        })?;
+        let (dataframe, _detection) = crate::csv::read_csv_with_auto_detection(content)
+            .map_err(|error| FileImportError::CsvError(error.to_string()))?;
         Ok(dataframe)
     }
 
@@ -205,9 +209,9 @@ impl FileImportService {
         ))
     }
 
-    /// Import native Excel `.xlsx` file.
+    /// Import native `.xlsx` or bounded legacy BIFF `.xls` workbook.
     async fn import_excel(&self, file_path: &str) -> Result<DataFrame, FileImportError> {
-        Self::ensure_native_excel_path_is_xlsx(file_path)?;
+        Self::ensure_native_excel_path_is_supported(file_path)?;
         let workbook_policy = crate::excel::ExcelImportLimits {
             max_workbook_mib: self.max_file_size_mib.0,
             ..crate::excel::ExcelImportLimits::default()

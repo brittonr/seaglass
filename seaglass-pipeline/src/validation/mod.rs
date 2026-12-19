@@ -19,7 +19,7 @@ pub mod report;
 // Re-export types for backward compatibility
 pub use error::ValidationErrorRecord;
 pub use io::{
-    load_and_validate, load_and_validate_with_paths, test_pipeline_schema_at,
-    verify_input_files_exist,
+    evaluate_nickel_descriptor_to_json_bytes, load_and_validate, load_and_validate_with_paths,
+    test_pipeline_schema_at, verify_input_files_exist,
 };
 pub use report::{LogEntry, LogLevel, ValidationReport, ValidationReportDataFrame};

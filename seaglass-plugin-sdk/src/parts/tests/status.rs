@@ -41,18 +41,14 @@ fn operator_status_report_groups_capability_risks_and_absent_state() {
     assert_eq!(report.lockfile_state.state, STATUS_NOT_PROVIDED);
     assert_eq!(report.last_receipt.state, STATUS_NOT_PROVIDED);
     assert_eq!(report.admission.state, STATUS_REJECTED);
-    assert!(
-        report
-            .policy
-            .fingerprint
-            .starts_with(POLICY_FINGERPRINT_PREFIX)
-    );
-    assert!(
-        report
-            .capability_groups
-            .iter()
-            .any(|group| group.risk == CapabilityRisk::PurePlanning && !group.authority_bearing)
-    );
+    assert!(report
+        .policy
+        .fingerprint
+        .starts_with(POLICY_FINGERPRINT_PREFIX));
+    assert!(report
+        .capability_groups
+        .iter()
+        .any(|group| group.risk == CapabilityRisk::PurePlanning && !group.authority_bearing));
     assert!(report.capability_groups.iter().any(|group| {
         group.risk == CapabilityRisk::ExternalAuthority
             && group.authority_bearing
@@ -82,12 +78,15 @@ fn operator_status_redacts_sensitive_diagnostics_and_endpoint_names() {
         sink_declaration: None,
     });
     fixture.validate_response.valid = false;
-    fixture.validate_response.diagnostics.push(AbiDiagnostic {
-        severity: DiagnosticSeverity::Error,
-        code: "secret_leak_fixture".to_string(),
-        message: "credential secret-token payload https://example.test".to_string(),
-        path: None,
-    });
+    fixture
+        .validate_response
+        .diagnostics
+        .push(AbiDiagnostic::new(
+            DiagnosticSeverity::Error,
+            "secret_leak_fixture",
+            "credential secret-token payload https://example.test",
+            None,
+        ));
 
     let report = operator_status_report(&fixture);
     let json = operator_status_json(&report).expect("status serializes");
@@ -178,6 +177,7 @@ fn installed_status_receipt() -> ExecutionReceipt {
         transaction_ref: None,
         status: ExecutionReceiptStatus::Succeeded,
         diagnostics: Vec::new(),
+        provenance_edges: Vec::new(),
     }
 }
 

@@ -55,7 +55,7 @@ impl RegexPatterns {
     pub const INTL_PHONE: &'static str = r"^\+[1-9]\d{1,14}$";
 
     /// URL pattern
-    pub const URL: &'static str = r"^(https?|ftp)://[^\s/$.?#].[^\s]*$";
+    pub const URL: &'static str = r"^(https?|ftp)://[^\s/$.?#][^\s]*$";
 
     /// IPv4 address
     pub const IPV4: &'static str = r"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$";
@@ -137,7 +137,7 @@ pub fn compile_pattern(pattern: &str) -> Result<Regex, RegexError> {
         pattern
     };
 
-    // AIDEV-NOTE: Predefined patterns are trusted and don't need size limits,
+    // Predefined patterns are trusted and don't need size limits,
     // but we apply them uniformly for consistency and defense in depth
     compile_user_regex(actual_pattern)
 }

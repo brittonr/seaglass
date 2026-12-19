@@ -160,7 +160,7 @@ fn observe_graph(
 
 fn node_observation(node: &seaglass_types::pipeline::node::Node) -> NodeObservation {
     NodeObservation {
-        id: node.id.clone(),
+        id: node.id.to_string(),
         name: if node.name.is_empty() {
             None
         } else {
@@ -260,7 +260,7 @@ fn scan_run_observation(pipeline: &Pipeline) -> RunObservationScan {
                 scan.has_successful_node = true;
             }
             NodeExecutionState::Error(message) => {
-                scan.errors.push((node.id.clone(), message.clone()));
+                scan.errors.push((node.id.to_string(), message.clone()));
             }
             NodeExecutionState::Idle => {}
         }
@@ -274,13 +274,12 @@ fn push_node_artifacts(
     node: &seaglass_types::pipeline::node::Node,
 ) {
     assert!(artifacts.capacity() >= artifacts.len());
-    assert!(!node.id.is_empty());
     if let Some(df) = &node.output_df {
         artifacts.push(AgentArtifactObservation {
             handle: format!("latest:{}:output", node.id),
             kind: "node_output".to_string(),
             summary: Some(format!("output dataframe for node '{}'", node.id)),
-            node_id: Some(node.id.clone()),
+            node_id: Some(node.id.to_string()),
             mime_type: Some("application/vnd.seaglass.dataframe+json".to_string()),
             row_count: Some(df.height() as u64),
             byte_count: None,
@@ -291,7 +290,7 @@ fn push_node_artifacts(
             handle: format!("latest:{}:split_unmatched", node.id),
             kind: "node_split_unmatched".to_string(),
             summary: Some(format!("unmatched split dataframe for node '{}'", node.id)),
-            node_id: Some(node.id.clone()),
+            node_id: Some(node.id.to_string()),
             mime_type: Some("application/vnd.seaglass.dataframe+json".to_string()),
             row_count: Some(df.height() as u64),
             byte_count: None,
@@ -392,8 +391,9 @@ fn run_progress(pipeline: &Pipeline, total: usize) -> AgentRunProgress {
                     seaglass_types::pipeline::NodeExecutionState::Running
                 )
             })
-            .map(|node| node.id.clone())
-            .min(),
+            .map(|node| &node.id)
+            .min()
+            .map(ToString::to_string),
     }
 }
 fn selected_node_observation(
@@ -517,13 +517,13 @@ mod tests {
 
     #[test]
     fn observes_pipeline_nodes_selection_and_validation_counts() {
-        let mut node = Node::new("node_a", "Normalize A");
+        let mut node = Node::new(("node_a").try_into().expect("valid fixture ID"), "Normalize A");
         node.add_transformation(Transformation::new("trim", "a", "trim a"));
         node.dirty = true;
 
         let mut pipeline = Pipeline::with_nodes(vec![node]);
         assert!(pipeline.select_node("node_a"));
-        let graph = EditorGraph::from_pipeline(&pipeline);
+        let graph = EditorGraph::try_from_pipeline(&pipeline).expect("observed graph projects");
         let observation =
             observe_pipeline(&pipeline, Some(&graph), &AgentObservationOptions::default());
 
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn observes_latest_run_status_and_artifact_handles() {
-        let mut completed = Node::new("node_a", "Node A");
+        let mut completed = Node::new(("node_a").try_into().expect("valid fixture ID"), "Node A");
         completed.execution_state = NodeExecutionState::Completed;
         completed.output_df = Some(
             df!("value" => &[1i32, 2])
@@ -551,7 +551,7 @@ mod tests {
                 .into_shared(),
         );
 
-        let mut failed = Node::new("node_b", "Node B");
+        let mut failed = Node::new(("node_b").try_into().expect("valid fixture ID"), "Node B");
         failed.execution_state = NodeExecutionState::Error("boom".to_string());
 
         let pipeline = Pipeline::with_nodes(vec![completed, failed]);
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn observes_running_status_without_artifacts() {
-        let mut node = Node::new("node_a", "Node A");
+        let mut node = Node::new(("node_a").try_into().expect("valid fixture ID"), "Node A");
         node.execution_state = NodeExecutionState::Running;
 
         let pipeline = Pipeline::with_nodes(vec![node]);
@@ -587,7 +587,7 @@ mod tests {
 
     #[test]
     fn document_adapter_observes_without_writing_pipeline_state() {
-        let node = Node::new("node_a", "Input A");
+        let node = Node::new(("node_a").try_into().expect("valid fixture ID"), "Input A");
         let pipeline = Pipeline::with_nodes(vec![node]);
         let mut state = DocumentStateAccess::from_pipeline(pipeline)
             .expect("document state should materialize");
@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn observation_respects_node_limit_but_preserves_total_count() {
         let nodes: Vec<_> = (0..3)
-            .map(|index| Node::new(&format!("node_{index}"), &format!("Node {index}")))
+            .map(|index| Node::new(format!("node_{index}").try_into().expect("valid fixture ID"), format!("Node {index}")))
             .collect();
         let pipeline = Pipeline::with_nodes(nodes);
         let options = AgentObservationOptions {
@@ -622,9 +622,9 @@ mod tests {
     #[test]
     fn observation_orders_graph_nodes_before_bounded_serialization() {
         let pipeline = Pipeline::with_nodes(vec![
-            Node::new("node_z", "Node Z"),
-            Node::new("node_a", "Node A"),
-            Node::new("node_m", "Node M"),
+            Node::new("node_z".try_into().expect("valid fixture ID"), "Node Z"),
+            Node::new("node_a".try_into().expect("valid fixture ID"), "Node A"),
+            Node::new("node_m".try_into().expect("valid fixture ID"), "Node M"),
         ]);
         let options = AgentObservationOptions {
             max_graph_nodes: 2,
@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn observation_orders_run_artifacts_and_current_node_by_stable_id() {
-        let mut zeta = Node::new("node_z", "Node Z");
+        let mut zeta = Node::new(("node_z").try_into().expect("valid fixture ID"), "Node Z");
         zeta.execution_state = NodeExecutionState::Running;
         zeta.output_df = Some(
             df!("value" => &[3i32])
@@ -658,7 +658,7 @@ mod tests {
                 .into_shared(),
         );
 
-        let mut alpha = Node::new("node_a", "Node A");
+        let mut alpha = Node::new(("node_a").try_into().expect("valid fixture ID"), "Node A");
         alpha.execution_state = NodeExecutionState::Running;
         alpha.output_df = Some(
             df!("value" => &[1i32, 2])

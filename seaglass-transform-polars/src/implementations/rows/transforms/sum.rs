@@ -67,10 +67,9 @@ impl TransformationDefinition for SumTransformation {
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        // All parameters are optional
-        Ok(())
+        reject_unknown_row_params(params, &["group_by", "alias"])
     }
 }
 

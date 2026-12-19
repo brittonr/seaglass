@@ -15,6 +15,18 @@ impl Artifact {
         dead_code,
         reason = "the compatibility CLI compiles this shared shell without runner failure reports"
     )]
+    pub fn validation_details_truncated(&self) -> bool {
+        let nodes = match self {
+            Self::Success(receipt) => receipt.nodes.as_slice(),
+            Self::Failure(receipt) => receipt.nodes.as_slice(),
+        };
+        nodes.iter().any(|node| node.validation_details_truncated)
+    }
+
+    #[allow(
+        dead_code,
+        reason = "the compatibility CLI compiles this shared shell without runner failure reports"
+    )]
     pub fn validation_counts(&self) -> (usize, usize) {
         let nodes = match self {
             Self::Success(receipt) => receipt.nodes.as_slice(),
@@ -26,6 +38,41 @@ impl Artifact {
                 warnings.saturating_add(node.validation_warning_count),
             )
         })
+    }
+
+    #[allow(
+        dead_code,
+        reason = "the compatibility CLI compiles this shared shell without runner failure reports"
+    )]
+    pub fn provider_sources(&self) -> &[seaglass_runtime::executor_compat::ProviderSourceReceipt] {
+        match self {
+            Self::Success(receipt) => receipt.provider_sources.as_slice(),
+            Self::Failure(receipt) => receipt.provider_sources.as_slice(),
+        }
+    }
+
+    #[allow(
+        dead_code,
+        reason = "the compatibility CLI compiles this shared shell without runner failure reports"
+    )]
+    pub fn provider_transforms(
+        &self,
+    ) -> &[seaglass_runtime::executor_compat::ProviderTransformReceipt] {
+        match self {
+            Self::Success(receipt) => receipt.provider_transforms.as_slice(),
+            Self::Failure(receipt) => receipt.provider_transforms.as_slice(),
+        }
+    }
+
+    #[allow(
+        dead_code,
+        reason = "the compatibility CLI compiles this shared shell without runner failure reports"
+    )]
+    pub fn provider_sinks(&self) -> &[seaglass_runtime::executor_compat::ProviderSinkReceipt] {
+        match self {
+            Self::Success(receipt) => receipt.provider_sinks.as_slice(),
+            Self::Failure(receipt) => receipt.provider_sinks.as_slice(),
+        }
     }
 }
 
@@ -51,7 +98,7 @@ where
         &bytes,
         seaglass_platform::output_publication::OutputPublicationClass::PrivateReceipt,
     )
-    .map_err(|source| Error::OutputWrite {
+    .map_err(|source| Error::AuditReceiptWrite {
         path: output_path.to_path_buf(),
         source: Box::new(source),
     })?;
@@ -172,7 +219,7 @@ mod tests {
         let error = write_serializable_if_requested(path.to_str(), &fixture)
             .expect_err("missing parent should fail");
 
-        assert!(matches!(error, Error::OutputWrite { .. }));
+        assert!(matches!(error, Error::AuditReceiptWrite { .. }));
         assert!(error.to_string().contains("NotCommitted"));
         assert!(!path.exists());
     }

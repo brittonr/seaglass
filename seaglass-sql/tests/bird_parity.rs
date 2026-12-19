@@ -46,7 +46,7 @@ const GOLD_QUERY_IDS: [u32; 13] = [1, 2, 3, 4, 5, 9, 14, 15, 16, 22, 29, 38, 40]
 /// Deferred curated queries with the unsupported construct that blocks them.
 const DEFERRED_QUERIES: [(&str, &str); 1] = [(
     "q30",
-    "ORDER BY over an aggregate absent from the SELECT projection",
+    "LIMIT 5 splits a three-way tie on SUM, so the gold answer is not unique",
 )];
 
 const REL_TOLERANCE: f64 = 0.000_000_001;

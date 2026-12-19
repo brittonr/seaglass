@@ -82,7 +82,6 @@ impl ValidationExecutionService {
         executed_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<Vec<crate::advanced::ValidationRuleResult>, ValidationExecutionError> {
         // Future implementation for parallel execution
-        // Tiger Style: Pre-allocate with known capacity to avoid reallocations
         let mut results = Vec::with_capacity(rules.len());
 
         for rule in rules {
@@ -111,7 +110,6 @@ impl ValidationExecutionService {
         executed_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<Vec<crate::advanced::ValidationRuleResult>, ValidationExecutionError> {
         // Synchronous implementation for legacy compatibility
-        // Tiger Style: Pre-allocate with known capacity
         let mut results = Vec::with_capacity(rules.len());
 
         for rule in rules {

@@ -104,7 +104,8 @@ pub struct NickelPipelineEvaluator;
 
 impl PipelineEvaluator for NickelPipelineEvaluator {
     fn evaluate_pipeline(&self, source: &str) -> Result<Pipeline, String> {
-        seaglass_nickel::evaluate_pipeline_str(source).map_err(|error| error.to_string())
+        seaglass_config_nickel::evaluate_pipeline_strict_str(source)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -216,7 +217,10 @@ mod tests {
     fn pipeline_with_nodes(nodes: &[(&str, &str)]) -> Pipeline {
         let mut pipeline = Pipeline::new();
         for (id, name) in nodes {
-            pipeline.pipeline.push(Node::new(id, name));
+            pipeline.pipeline.push(Node::new(
+                (*id).try_into().expect("valid fixture ID"),
+                *name,
+            ));
         }
         pipeline
     }

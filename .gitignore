@@ -17,6 +17,12 @@ result-*
 .seaglass_cache/
 .demo_cache/
 
+# Runnable audit receipt example outputs
+/examples/audit-receipts/output.csv
+/examples/audit-receipts/receipt-*.json
+/examples/audit-receipts/headless-*.json
+/examples/audit-receipts/cache-store/
+
 # Debug binaries
 test_debug
 **/test_debug

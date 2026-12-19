@@ -259,7 +259,8 @@ fn replace_preserves_structure(tc: TestCase) {
     };
     let width = df.width();
 
-    let from = tc.draw(text().min_size(0).max_size(20));
+    // An empty `from` is refused (see `replace_refuses_an_empty_search_text`).
+    let from = tc.draw(text().min_size(1).max_size(20));
     let to = tc.draw(text().min_size(0).max_size(20));
 
     let mut params = HashMap::new();
@@ -472,7 +473,7 @@ fn regex_extract_preserves_rows(tc: TestCase) {
 
     let mut params = HashMap::new();
     params.insert("pattern".into(), pattern);
-    params.insert("group_index".into(), "1".into());
+    params.insert("group".into(), "1".into());
 
     if let Ok(result) = try_apply("RegexExtract", df, "target", params) {
         assert_row_count(&result, n, "RegexExtract");

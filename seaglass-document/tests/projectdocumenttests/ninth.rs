@@ -1,7 +1,7 @@
 #[test]
 fn apply_changes_rejects_non_finite_added_node_position_without_mutating() {
     let mut doc = make_project();
-    let mut node = seaglass_types::pipeline::node::Node::new("n1", "Bad Position");
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "Bad Position");
     node.position = Some(seaglass_types::pipeline::position::Position {
         x: f32::NAN,
         y: 0.0,
@@ -10,7 +10,7 @@ fn apply_changes_rejects_non_finite_added_node_position_without_mutating() {
     let err = must_err(
         doc.apply_changes(
             &[seaglass_document::common::diff::PipelineChange::NodeAdded(
-                node,
+                Box::new(node),
             )],
         ),
         "apply node add with non-finite position should fail",
@@ -196,6 +196,8 @@ fn apply_changes_rejects_missing_stored_pipeline_id_before_metadata_without_muta
         doc.apply_changes(&[
             seaglass_document::common::diff::PipelineChange::MetadataChanged(
                 seaglass_types::pipeline::config::Metadata {
+                    name: String::new(),
+                    version: String::new(),
                     created_at: String::new(),
                     description: "Changed".to_string(),
                     author: String::new(),

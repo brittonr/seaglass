@@ -177,7 +177,7 @@ fn postgres_endpoint(
     debug_assert!(!name.is_empty());
     debug_assert_ne!(mode_capability, ProviderCapability::CredentialRef);
     let fields = match mode {
-        EndpointMode::Source => postgres_source_fields(),
+        EndpointMode::Source | EndpointMode::Transform => postgres_source_fields(),
         EndpointMode::Sink => postgres_sink_fields(),
     };
     EndpointMetadata {
@@ -204,7 +204,7 @@ fn postgres_endpoint(
 )]
 fn postgres_sink_declaration(mode: EndpointMode) -> Option<PluginSinkDeclaration> {
     match mode {
-        EndpointMode::Source => None,
+        EndpointMode::Source | EndpointMode::Transform => None,
         EndpointMode::Sink => Some(transactional_plugin_sink_declaration("postgres-table")),
     }
 }

@@ -1,6 +1,18 @@
 #[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::function_length, reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::function_length,
+        reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"
+    )
+)]
 fn strict_mapping_contract_rejects_malformed_shape_and_semantics() {
     assert_contract_error_mentions(
         seaglass_config_nickel::evaluator::evaluate_mapping_strict_str::<serde_json::Value>(
@@ -83,7 +95,7 @@ fn strict_mapping_contract_rejects_malformed_shape_and_semantics() {
                 { source_field = "name", target_field = "target", transformation_type = "Split", params = { delimiter = " " }, where_clause = "   " },
                 { source_field = "other", target_field = "target", transformation_type = "RenameColumn", params = { delimiter = " " } }
               ],
-              validation = { validation_rules = [{ field = "missing", rule = "regex" }] },
+              validation = { validation_rules = [{ field = "missing", rule = "regex", pattern = ".*" }] },
             }"#,
         )
         .must_err("semantic mapping invariants must fail"),
@@ -92,26 +104,65 @@ fn strict_mapping_contract_rejects_malformed_shape_and_semantics() {
 }
 
 #[test]
-fn compatibility_mapping_contract_retains_legacy_malformed_source_field_checks() {
-    assert_contract_error_mentions(
-        seaglass_config_nickel::evaluator::evaluate_mapping_str::<serde_json::Value>(
-            r#"{
-              metadata = { name = "bad", version = "0.1.0" },
-              source = { format = "csv" },
-              target = { format = "parquet" },
-              mappings = [{ source_field = ["name", 42], target_field = "target", transformation_type = "RenameColumn" }],
-            }"#,
+fn strict_mapping_rule_contract_requires_runtime_prerequisites() {
+    let mapping = |mode: &str, rules: &str| {
+        format!(
+            r#"{{
+          metadata = {{ name = "Validation dependencies", version = "1.0" }},
+          source = {{ format = "csv" }},
+          target = {{ format = "csv" }},
+          mappings = [
+            {{ source_field = "Name", target_field = "name", transformation_type = "LowerCase" }}
+          ],
+          validation = {{ on_error = "{mode}", validation_rules = [{rules}] }},
+        }}"#
         )
-        .must_err("mixed source arrays must fail"),
-        "expected a string",
+    };
+    let contract = seaglass_config_nickel::contracts::MAPPING;
+    assert_contract_error_mentions(
+        contract_rejects(
+            &mapping("skip", r#"{ field = "name", rule = "regex" }"#),
+            contract,
+            "MappingStrict",
+        ),
+        "regex rule requires pattern",
     );
-    seaglass_config_nickel::evaluator::evaluate_mapping_file::<serde_json::Value>(&project_root().join("examples/mappings/customer_mapping.ncl"))
-        .must("compatibility mapping path should still accept legacy authored fixture shape");
+    assert_contract_error_mentions(
+        contract_rejects(
+            &mapping("default", r#"{ field = "name", rule = "not_null" }"#),
+            contract,
+            "MappingStrict",
+        ),
+        "default on_error requires default_value",
+    );
+    let accepted_regex = contract_accepts(
+        &mapping(
+            "skip",
+            r#"{ field = "name", rule = "regex", pattern = "" }"#,
+        ),
+        contract,
+        "MappingStrict",
+    );
+    assert_eq!(accepted_regex["validation"]["on_error"], "skip");
+    let accepted_default = contract_accepts(&mapping("default", ""), contract, "MappingStrict");
+    assert_eq!(accepted_default["validation"]["on_error"], "default");
 }
 
 #[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::function_length, reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::function_length,
+        reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"
+    )
+)]
 fn config_contracts_accept_defaults_and_reject_malformed_values() {
     let root = project_root().join("seaglass-config-nickel/src/configs");
     contract_file_accepts(
@@ -185,4 +236,57 @@ fn config_contracts_accept_defaults_and_reject_malformed_values() {
         ),
         "keybinding chord",
     );
+}
+
+#[test]
+fn strict_mapping_preserves_full_width_numeric_params_and_defaults() {
+    let authored = |days: &str, default_value: &str| {
+        format!(
+            r#"{{
+          metadata = {{ name = "Exact numeric mapping", version = "1.0" }},
+          source = {{ format = "csv" }},
+          target = {{ format = "csv" }},
+          mappings = [{{
+            source_field = "Date",
+            target_field = "date",
+            transformation_type = "AddDays",
+            params = {{ days = {days} }},
+          }}],
+          validation = {{
+            on_error = "default",
+            validation_rules = [{{ field = "date", rule = "not_null", default_value = {default_value} }}],
+          }},
+        }}"#
+        )
+    };
+    for (days, default_value, expected_days, expected_default) in [
+        (
+            "9007199254 * 1000000 + 740993",
+            "18446744073709551615",
+            serde_json::json!(9_007_199_254_740_993_u64),
+            serde_json::json!(u64::MAX),
+        ),
+        (
+            "-(9007199254 * 1000000 + 740993)",
+            "-9223372036854775808",
+            serde_json::json!(-9_007_199_254_740_993_i64),
+            serde_json::json!(i64::MIN),
+        ),
+        (
+            "4294967295",
+            "0.125",
+            serde_json::json!(u32::MAX),
+            serde_json::json!(0.125),
+        ),
+        ("7", "1e100", serde_json::json!(7), serde_json::json!(1e100)),
+    ] {
+        let restored: serde_json::Value =
+            seaglass_config_nickel::evaluate_mapping_strict_str(&authored(days, default_value))
+                .must("valid scalar mapping params and defaults must evaluate exactly");
+        assert_eq!(restored["mappings"][0]["params"]["days"], expected_days);
+        assert_eq!(
+            restored["validation"]["validation_rules"][0]["default_value"],
+            expected_default
+        );
+    }
 }

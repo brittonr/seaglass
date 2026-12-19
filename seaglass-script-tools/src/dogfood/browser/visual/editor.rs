@@ -1,7 +1,14 @@
+#[cfg(test)]
+use std::fmt::Write as _;
+
 const SUCCESS_MESSAGE: &str =
     "dogfood browser visual-editor passed: interaction_pipeline visual_regression";
+const BOUNDARY_SELF_TEST_MESSAGE: &str =
+    "browser visual-editor boundary self-test passed: required tests present current receipt protected";
 const INTERACTION_TESTS_PATH: &str = "seaglass-test-harness/tests/interactionpipeline.rs";
 const VISUAL_TESTS_PATH: &str = "seaglass-test-harness/tests/visualregression.rs";
+const CURRENT_PROFILE_RECEIPT: &str =
+    "evidence/final/2026-10-02-browser-visual-editor-omp-current-summary.txt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequiredTest {
@@ -23,7 +30,7 @@ pub struct Report {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("usage: scripts/check-dogfood-browser-visual-editor.sh")]
+    #[error("usage: scripts/check-dogfood-browser-visual-editor.sh [--self-test-boundaries]")]
     Usage,
     #[error("failed to read {path}: {source}")]
     ReadFile {
@@ -32,6 +39,11 @@ pub enum Error {
     },
     #[error("missing required browser visual-editor test {name} in {path}")]
     MissingRequiredTest { path: String, name: &'static str },
+    #[error("browser visual-editor receipt {path} missing required marker {marker:?}")]
+    MissingReceiptMarker {
+        path: &'static str,
+        marker: &'static str,
+    },
     #[error("app server command failed: {source}")]
     AppServeFailed { source: crate::command::Error },
     #[error("OMP browser bridge unavailable at {url}; use OMP JavaScript Eval with %load ./scripts/omp-browser-bridge.js and await runOmpBrowserRail({{ command: ['./scripts/check-dogfood-browser-visual-editor.sh'] }})")]
@@ -45,6 +57,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub fn run(repo_root: &std::path::Path, args: &[String]) -> Result<Report> {
     match args {
         [] => run_live(repo_root),
+        [flag] if flag == "--self-test-boundaries" => markers::boundary_self_test(repo_root),
         _ => Err(Error::Usage),
     }
 }
@@ -167,11 +180,14 @@ pub fn exit_code_for_error(error: &Error) -> std::process::ExitCode {
         }
         Error::ReadFile { .. }
         | Error::MissingRequiredTest { .. }
+        | Error::MissingReceiptMarker { .. }
         | Error::BridgeUnavailable { .. }
         | Error::Usage => std::process::ExitCode::FAILURE,
     }
 }
 
+#[path = "editor/markers.rs"]
+mod markers;
 #[path = "editor/process.rs"]
 mod process;
 #[path = "editor/required.rs"]

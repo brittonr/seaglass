@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn adapter_rejects_missing_dataframe_payload() {
-        let pipeline = Pipeline::with_nodes(vec![Node::new(SAMPLE_NODE_ID, "Source")]);
+        let pipeline = Pipeline::with_nodes(vec![Node::new(SAMPLE_NODE_ID.try_into().expect("valid fixture ID"), "Source")]);
         let adapter = PipelineAgentArtifactAdapter::new(&pipeline);
 
         let error = adapter
@@ -528,7 +528,7 @@ mod tests {
     }
 
     fn node_with_output_df() -> Node {
-        let mut node = Node::new(SAMPLE_NODE_ID, "Source");
+        let mut node = Node::new((SAMPLE_NODE_ID).try_into().expect("valid fixture ID"), "Source");
         node.output_df = Some(
             df!("name" => &["alice", "bob", "carol"])
                 .expect("dataframe fixture should build")

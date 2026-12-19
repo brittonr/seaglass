@@ -1,6 +1,4 @@
 //! Mapping editor input component.
-//!
-//! Tiger Style: Complex input isolated in its own module.
 
 use dioxus::prelude::*;
 

@@ -26,7 +26,8 @@ fn interaction_add_transformation() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_workflow_data(&ctx.harness).await?;
+                        seaglass_test_harness::test_setup::wait_for_sample_data(&ctx.harness)
+                            .await?;
 
                         ctx.step("add UpperCase(name)");
                         seaglass_test_harness::test_setup::add_uppercase_name_transformation(
@@ -64,7 +65,8 @@ fn interaction_searchable_select_readback() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_workflow_data(&ctx.harness).await?;
+                        seaglass_test_harness::test_setup::wait_for_sample_data(&ctx.harness)
+                            .await?;
 
                         ctx.step("select UpperCase transformation");
                         seaglass_test_harness::test_setup::select_transformation(
@@ -109,7 +111,8 @@ fn interaction_apply_transformation_changes_data() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_workflow_data(&ctx.harness).await?;
+                        seaglass_test_harness::test_setup::wait_for_sample_data(&ctx.harness)
+                            .await?;
 
                         ctx.step("verify mixed case before transform");
                         ctx.harness.assert_text_contains("Alice").await?;
@@ -143,7 +146,7 @@ fn interaction_apply_transformation_changes_data() {
 
                         ctx.step("verify row count unchanged");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(3))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(3))
                             .await?;
                         ctx.harness
                             .wait_for_no_panic(std::time::Duration::from_secs(2))
@@ -171,7 +174,8 @@ fn interaction_remove_transformation() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_workflow_data(&ctx.harness).await?;
+                        seaglass_test_harness::test_setup::wait_for_sample_data(&ctx.harness)
+                            .await?;
 
                         ctx.step("add transformation");
                         seaglass_test_harness::test_setup::add_uppercase_name_transformation(

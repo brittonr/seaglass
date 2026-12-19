@@ -65,6 +65,12 @@ fn anyvalue_to_slt_string(value: &polars::prelude::AnyValue) -> String {
     match value {
         polars::prelude::AnyValue::String("") => EMPTY_STRING_RENDER.to_string(),
         polars::prelude::AnyValue::Null => NULL_RENDER.to_string(),
+        // Polars' Display quotes text; sqllogictest expects the bare value.
+        polars::prelude::AnyValue::String(text) => (*text).to_string(),
+        polars::prelude::AnyValue::StringOwned(text) => text.to_string(),
+        // sqllogictest writes whole floats without a fraction (`1`, not `1.0`).
+        polars::prelude::AnyValue::Float64(number) if number.is_finite() && number.fract() == 0.0 => format!("{number:.0}"),
+        polars::prelude::AnyValue::Float32(number) if number.is_finite() && number.fract() == 0.0 => format!("{number:.0}"),
         other => format!("{other}"),
     }
 }
@@ -119,20 +125,37 @@ enum SltLiteral {
 /// Parse the DataFusion-style inline table setup used by the curated subset.
 /// Returns None when the statement is not this construct.
 fn parse_create_table_as_values(sql: &str) -> Option<Result<ParsedValuesTable, String>> {
-    let trimmed = sql.trim();
+    let trimmed = sql.trim().trim_end_matches(';').trim_end();
     let lower = trimmed.to_lowercase();
     if !lower.starts_with("create table") {
         return None;
     }
-    let values_pos = lower.find(" as values")?;
+    // Plain `CREATE TABLE t (a INT, ...)` declares an empty table for later INSERTs.
+    let values_pos = lower.find(" as values").unwrap_or(trimmed.len());
     let header = &trimmed[..values_pos];
     let header_open = header.find('(')?;
     let raw_name = header["create table".len()..header_open].trim();
     let name = strip_if_quoted(raw_name)?;
     let columns_text = between_parens(&header[header_open..])?;
+    let columns = match parse_column_definitions(&columns_text)? {
+        Ok(columns) => columns,
+        Err(reason) => return Some(Err(reason)),
+    };
+    let rows = if values_pos == trimmed.len() {
+        Vec::new()
+    } else {
+        match parse_value_rows(&trimmed[values_pos..])? {
+            Ok(rows) => rows,
+            Err(reason) => return Some(Err(reason)),
+        }
+    };
+    Some(Ok(ParsedValuesTable { name, columns, rows }))
+}
 
+/// Column definitions `a INT, b TEXT` as names and Polars types.
+fn parse_column_definitions(columns_text: &str) -> Option<Result<Vec<(String, DataType)>, String>> {
     let mut columns = Vec::new();
-    for column_def in split_top_level(&columns_text, ',')? {
+    for column_def in split_top_level(columns_text, ',')? {
         let def = column_def.trim();
         if def.is_empty() {
             continue;
@@ -146,21 +169,21 @@ fn parse_create_table_as_values(sql: &str) -> Option<Result<ParsedValuesTable, S
             "text" | "varchar" | "char" | "string" | "utf8" => DataType::String,
             "double" | "float" | "real" | "numeric" | "decimal" => DataType::Float64,
             other => {
-                return Some(Err(format!(
-                    "column {column_name} uses unsupported type token '{other}'"
-                )));
+                return Some(Err(format!("column {column_name} uses unsupported type token '{other}'")));
             }
         };
         columns.push((column_name, data_type));
     }
+    Some(Ok(columns))
+}
 
-    let rows_start = trimmed[values_pos..].find('(')?;
-    let rows_text = &trimmed[values_pos + rows_start..];
-    let mut rows = Vec::new();
-    let row_groups = match extract_paren_groups(rows_text) {
-        Some(groups) => groups,
-        None => return Some(Err("unbalanced value rows".to_string())),
+/// The `(...), (...)` rows that follow `VALUES`.
+fn parse_value_rows(text: &str) -> Option<Result<Vec<Vec<SltLiteral>>, String>> {
+    let rows_start = text.find('(')?;
+    let Some(row_groups) = extract_paren_groups(&text[rows_start..]) else {
+        return Some(Err("unbalanced value rows".to_string()));
     };
+    let mut rows = Vec::new();
     for inner in row_groups {
         let mut row = Vec::new();
         for literal_text in split_top_level(&inner, ',')? {
@@ -173,12 +196,18 @@ fn parse_create_table_as_values(sql: &str) -> Option<Result<ParsedValuesTable, S
             rows.push(row);
         }
     }
+    Some(Ok(rows))
+}
 
-    Some(Ok(ParsedValuesTable {
-        name,
-        columns,
-        rows,
-    }))
+/// `INSERT INTO t VALUES (...), (...)` as the table name and its rows.
+fn parse_insert_values(sql: &str) -> Option<Result<(String, Vec<Vec<SltLiteral>>), String>> {
+    let trimmed = sql.trim().trim_end_matches(';').trim_end();
+    let lower = trimmed.to_lowercase();
+    let rest = lower.strip_prefix("insert into ")?;
+    let values_at = rest.find(" values")?;
+    let name = strip_if_quoted(trimmed["insert into ".len().."insert into ".len() + values_at].trim())?;
+    let rows_text = &trimmed["insert into ".len() + values_at + " values".len()..];
+    Some(parse_value_rows(rows_text)?.map(|rows| (name, rows)))
 }
 
 fn strip_if_quoted(text: &str) -> Option<String> {

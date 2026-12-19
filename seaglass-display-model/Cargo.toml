@@ -21,3 +21,4 @@ seaglass-ui-model = { path = "../seaglass-ui-model" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+unicode-width = { workspace = true }

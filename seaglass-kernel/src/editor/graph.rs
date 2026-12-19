@@ -8,4 +8,4 @@ mod state;
 mod tests;
 
 pub use self::error::GraphError;
-pub use self::state::{Edge, EditorGraph, EditorNode};
+pub use self::state::{CompatibilityPolicy, Edge, EditorGraph, EditorNode};

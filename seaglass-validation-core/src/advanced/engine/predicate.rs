@@ -41,7 +41,7 @@ impl crate::orchestration::AdvancedValidationEngine {
                 match result {
                     crate::definitions::ValidationValue::Boolean(passed) => {
                         let violations = if !passed {
-                            vec![format!("Expression evaluated to false")]
+                            vec!["Expression evaluated to false".to_string()]
                         } else {
                             vec![]
                         };

@@ -199,3 +199,46 @@ assert.rows normalize 5
     Ok(())
 }
 
+#[test]
+fn user_facing_customer_cleanup_example_executes() -> super::Result<()> {
+    let markdown =
+        include_str!("../../../../docs/fixtures/executable-transcripts/customer-cleanup.md");
+    let run = super::run_fixture(markdown)?;
+
+    assert!(run.passed);
+    assert_eq!(run.stanzas.len(), 1);
+    assert_eq!(run.stanzas[0].outcome, super::StanzaOutcome::Success);
+    assert!(run.stanzas[0]
+        .events
+        .iter()
+        .any(|event| event.message == "provenance matched: pipeline.fingerprint"));
+    assert!(run.stanzas[0]
+        .events
+        .iter()
+        .any(|event| event.message == "provenance matched: node.fingerprint"));
+    Ok(())
+}
+
+#[test]
+fn bug_report_fixture_executes_and_recovers() -> super::Result<()> {
+    let markdown =
+        include_str!("../../../fixtures/transcripts/unsupported-transform-bug-report.md");
+    let run = super::run_fixture(markdown)?;
+
+    assert!(run.passed);
+    assert_eq!(run.stanzas.len(), 2);
+    assert_eq!(
+        run.stanzas[0].outcome,
+        super::StanzaOutcome::ExpectedFailure
+    );
+    assert_eq!(run.stanzas[1].outcome, super::StanzaOutcome::Success);
+    assert!(run.stanzas[0]
+        .events
+        .iter()
+        .any(|event| event.message == "error matched: unsupported-transformation"));
+    assert!(run.stanzas[0]
+        .events
+        .iter()
+        .any(|event| event.message == "diagnostic contained: transform.kind"));
+    Ok(())
+}

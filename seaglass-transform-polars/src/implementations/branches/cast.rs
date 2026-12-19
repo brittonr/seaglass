@@ -1,3 +1,37 @@
+/// Cast to Boolean, parsing text with the same spellings as `ToBoolean`.
+///
+/// Polars' text-to-Boolean cast has no kernel for arbitrary text; without this
+/// map `ConditionalCast` failed on text that was not `true`/`false` instead of
+/// producing the null value its contract promises.
+fn cast_to_boolean_with_text(expr: Expr) -> Expr {
+    expr.map(
+        |column| {
+            if column.dtype().is_bool() {
+                return Ok(column);
+            }
+            if !column.dtype().is_string() {
+                return column.cast(&DataType::Boolean);
+            }
+            let name = column.name().clone();
+            let values: Vec<Option<bool>> = column
+                .str()?
+                .iter()
+                .map(|value| {
+                    value.and_then(|text| {
+                        match text.trim().to_ascii_lowercase().as_str() {
+                            "true" | "yes" | "1" | "y" | "t" => Some(true),
+                            "false" | "no" | "0" | "n" | "f" => Some(false),
+                            _ => None,
+                        }
+                    })
+                })
+                .collect();
+            Ok(BooleanChunked::from_iter_options(name, values.into_iter()).into_column())
+        },
+        |_, field| Ok(Field::new(field.name().clone(), DataType::Boolean)),
+    )
+}
+
 pub struct ConditionalCastTransformation;
 
 impl TransformationDefinition for ConditionalCastTransformation {
@@ -83,7 +117,6 @@ impl TransformationDefinition for ConditionalCastTransformation {
                 reason: format!("Invalid condition: {e}"),
             })?;
 
-        // Tiger Style: Use CastDataType enum instead of stringly-typed matching
         let cast_type: super::casts::CastDataType =
             to_type_str
                 .parse()
@@ -99,9 +132,15 @@ impl TransformationDefinition for ConditionalCastTransformation {
         // Convert to Polars DataType
         let data_type = cast_type.to_polars_datatype();
 
+        let cast_expr = if data_type == DataType::Boolean {
+            cast_to_boolean_with_text(col(&args.column))
+        } else {
+            col(&args.column).cast(data_type)
+        };
+
         // Apply conditional cast
         Ok(when(condition_expr)
-            .then(col(&args.column).cast(data_type))
+            .then(cast_expr)
             .otherwise(col(&args.column)))
     }
 
@@ -109,6 +148,8 @@ impl TransformationDefinition for ConditionalCastTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_branch_params(params, &["condition", "to_type"])?;
+        reject_blank_condition(params)?;
         // Check required parameters
         for param in &["condition", "to_type"] {
             if !params.contains_key(*param) {
@@ -116,7 +157,6 @@ impl TransformationDefinition for ConditionalCastTransformation {
             }
         }
 
-        // Tiger Style: Validate to_type using the CastDataType enum
         if let Some(to_type) = params.get("to_type") {
             if to_type.parse::<super::casts::CastDataType>().is_err() {
                 return Err(ParamValidationError::InvalidParameter {

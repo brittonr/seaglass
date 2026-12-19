@@ -347,6 +347,7 @@ fn transformed_visual_graph_state() -> VisualGraphState {
     VisualGraphState {
         currently_dragging: None,
         connecting_from: None,
+        connecting_from_role: None,
         connecting_from_unmatched: false,
         mouse_position: UiPoint::new(DEFAULT_COORDINATE, DEFAULT_COORDINATE),
         snapped_position: None,

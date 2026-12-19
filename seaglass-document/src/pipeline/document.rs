@@ -81,6 +81,14 @@ impl PipelineDocument {
         super::hydrate::hydrate(pipeline).map(Self::from_doc)
     }
 
+    /// Build a pipeline document whose serialized bytes depend only on content.
+    pub fn try_from_pipeline_with_actor(
+        pipeline: &seaglass_types::pipeline::pipeline::Pipeline,
+        actor: &[u8],
+    ) -> Result<Self, crate::common::error::DocumentError> {
+        super::hydrate::try_hydrate_with_actor(pipeline, actor).map(Self::from_doc)
+    }
+
     /// Materialize the Pipeline (cached).
     pub fn materialize(
         &mut self,

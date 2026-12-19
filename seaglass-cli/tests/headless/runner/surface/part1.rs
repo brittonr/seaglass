@@ -1,5 +1,7 @@
 const SUCCESS_EXIT_CODE: i32 = 0;
-const CLAP_PARSE_EXIT_CODE: i32 = 2;
+// A rejected flag is an invalid argument, which the help documents as 3; clap's own
+// parse-error code (2) is reserved for a missing file.
+const INVALID_ARGUMENTS_EXIT_CODE: i32 = 3;
 const FIXED_EXECUTION_TIMESTAMP: &str = "2026-05-05T00:00:00Z";
 const CONFIGURED_OUTPUT_FILE_NAME: &str = "configured-output.csv";
 const RUNTIME_OUTPUT_FILE_NAME: &str = "runtime-output.csv";
@@ -59,6 +61,18 @@ fn runner_help_surfaces_supported_and_excluded_controls() {
         assert!(
             combined.contains(needle),
             "headless runner help should mention excluded control {needle}: {combined}"
+        );
+    }
+    // The runner applies these flags, so the productized list may not omit them; the flag
+    // section alone does not say whether a control is supported.
+    let productized = combined
+        .lines()
+        .find(|line| line.contains("productized controls:"))
+        .expect("runner help should have a productized controls line");
+    for control in ["--overwrite", "--max-output-rows"] {
+        assert!(
+            productized.contains(control),
+            "productized controls should name {control}: {productized}"
         );
     }
 }
@@ -141,7 +155,7 @@ fn runner_rejects_compatibility_only_dry_run() {
 
     assert_eq!(
         result.status.code(),
-        Some(CLAP_PARSE_EXIT_CODE),
+        Some(INVALID_ARGUMENTS_EXIT_CODE),
         "stderr={}",
         String::from_utf8_lossy(&result.stderr)
     );

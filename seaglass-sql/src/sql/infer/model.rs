@@ -94,7 +94,7 @@ impl std::fmt::Display for TypeError {
 
 impl std::error::Error for TypeError {}
 
-/// Tiger Style: maximum recursion depth for AST walking.
+/// Maximum recursion depth for AST walking.
 const MAX_DEPTH: u32 = 64;
 
 // ─── Public API ──────────────────────────────────────────────────────────────

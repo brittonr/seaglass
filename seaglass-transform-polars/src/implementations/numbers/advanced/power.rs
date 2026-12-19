@@ -35,46 +35,53 @@ impl TransformationDefinition for PowerTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        let exponent =
-            super::common::parse_numeric_param(&args.params, super::common::PARAM_EXPONENT)
-                .map_err(|e| match e {
-                    ParamValidationError::MissingParameter(_) => SchemaError::MissingParameter {
-                        transformation: "Power".to_string(),
-                        parameter: super::common::PARAM_EXPONENT.to_string(),
-                    },
-                    ParamValidationError::InvalidParameter { .. } => {
-                        SchemaError::InvalidParameterValue {
-                            parameter: super::common::PARAM_EXPONENT.to_string(),
-                            value: args
-                                .params
-                                .get(super::common::PARAM_EXPONENT)
-                                .unwrap_or(&"".to_string())
-                                .clone(),
-                            reason: "must be a valid number".to_string(),
-                        }
-                    }
-                    ParamValidationError::ColumnTypeMismatch { .. }
-                    | ParamValidationError::ValidationFailed(_) => {
-                        SchemaError::InvalidParameterValue {
-                            parameter: super::common::PARAM_EXPONENT.to_string(),
-                            value: args
-                                .params
-                                .get(super::common::PARAM_EXPONENT)
-                                .unwrap_or(&"".to_string())
-                                .clone(),
-                            reason: "validation failed".to_string(),
-                        }
-                    }
-                })?;
+        // The typed contract rejects a missing, unparseable, or non-finite (`NaN`, `inf`,
+        // `1e400`) exponent; `parse_numeric_param` alone let those through.
+        let exponent = super::common::parse_required_numeric_value_param(
+            &args.params,
+            super::common::PARAM_EXPONENT,
+        )
+        .map_err(|error| match error {
+            super::common::NumericValueParamError::Missing { parameter } => {
+                SchemaError::MissingParameter {
+                    transformation: "Power".to_string(),
+                    parameter,
+                }
+            }
+            super::common::NumericValueParamError::InvalidNumber { parameter, value } => {
+                SchemaError::InvalidParameterValue {
+                    parameter,
+                    value,
+                    reason: "must be a valid number".to_string(),
+                }
+            }
+            super::common::NumericValueParamError::NonFinite { parameter, value } => {
+                SchemaError::InvalidParameterValue {
+                    parameter,
+                    value,
+                    reason: "must be finite".to_string(),
+                }
+            }
+            super::common::NumericValueParamError::Zero { parameter, value }
+            | super::common::NumericValueParamError::UnsupportedParameter { parameter, value } => {
+                SchemaError::InvalidParameterValue {
+                    parameter,
+                    value,
+                    reason: "unsupported parameter".to_string(),
+                }
+            }
+        })?;
 
-        Ok(col(&args.column).cast(DataType::Float64).pow(lit(exponent)))
+        Ok(col(&args.column)
+            .strict_cast(DataType::Float64)
+            .pow(lit(exponent.value())))
     }
 
     fn validate_params(
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        super::common::validate_required_numeric_param(params, super::common::PARAM_EXPONENT)
+        super::common::validate_required_numeric_value_param(params, super::common::PARAM_EXPONENT)
     }
 }
 

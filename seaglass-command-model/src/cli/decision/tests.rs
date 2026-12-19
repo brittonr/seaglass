@@ -44,7 +44,7 @@ fn minimal_facts() -> ExecutionOptionFacts {
         explicit_execution_timestamp: None,
         shell_execution_timestamp: Some(timestamp(VALID_SHELL_TIMESTAMP)),
         requires_replayable_audit_receipt: false,
-        warnings: Vec::new(),
+        requires_data_preview: false,
     }
 }
 
@@ -135,6 +135,83 @@ fn plans_explicit_timestamp_as_replay_required() {
         timestamp(VALID_EXPLICIT_TIMESTAMP)
     );
     assert!(plan.require_explicit_execution_timestamp);
+}
+
+#[test]
+fn warns_when_tuning_options_lack_their_enabling_flag() {
+    let mut facts = minimal_facts();
+    facts.cache_dir = Some(std::path::PathBuf::from("cache"));
+    facts.memory_budget_mb = Some(64);
+    facts.parallel_threads = Some(4);
+    facts.streaming_chunk_rows = Some(4096);
+    facts.streaming_threshold_mb = Some(8);
+
+    let plan = plan_execution_options(facts).expect("facts are valid");
+
+    assert_eq!(
+        plan.warnings,
+        vec![
+            CACHE_DIR_WITHOUT_CACHE_WARNING.to_string(),
+            MEMORY_BUDGET_WITHOUT_BUDGET_WARNING.to_string(),
+            PARALLEL_THREADS_WITHOUT_PARALLEL_WARNING.to_string(),
+            STREAMING_CHUNK_WITHOUT_STREAMING_WARNING.to_string(),
+            STREAMING_THRESHOLD_WITHOUT_STREAMING_WARNING.to_string(),
+        ],
+        "each tuning option whose enabling flag is absent adds one warning"
+    );
+}
+
+#[test]
+fn stays_quiet_when_tuning_options_have_their_enabling_flag() {
+    let mut facts = minimal_facts();
+    facts.enable_cache = true;
+    facts.cache_dir = Some(std::path::PathBuf::from("cache"));
+    facts.enable_memory_budget = true;
+    facts.memory_budget_mb = Some(64);
+    facts.enable_parallel = true;
+    facts.parallel_threads = Some(4);
+    facts.enable_streaming = true;
+    facts.streaming_chunk_rows = Some(4096);
+    facts.streaming_threshold_mb = Some(8);
+
+    let plan = plan_execution_options(facts).expect("facts are valid");
+
+    assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+}
+
+#[test]
+fn rejects_data_preview_for_dry_runs() {
+    let mut facts = minimal_facts();
+    facts.requires_data_preview = true;
+    facts.dry_run = true;
+
+    let error = plan_execution_options(facts).expect_err("a dry run has no executed rows");
+
+    assert_eq!(error, CommandPlanError::DataPreviewUnavailableForDryRun);
+}
+
+#[test]
+fn accepts_data_preview_for_real_runs() {
+    let mut facts = minimal_facts();
+    facts.requires_data_preview = true;
+
+    let plan = plan_execution_options(facts).expect("real runs may request a preview");
+    assert!(!plan.dry_run);
+}
+
+#[test]
+fn rejects_audit_receipt_for_dry_runs() {
+    let mut facts = minimal_facts();
+    facts.requires_replayable_audit_receipt = true;
+    facts.explicit_execution_timestamp = Some(timestamp(VALID_EXPLICIT_TIMESTAMP));
+    facts.dry_run = true;
+
+    let error = plan_execution_options(facts).expect_err("dry runs write no execution receipt");
+
+    assert_eq!(
+        error,
+        CommandPlanError::AuditReceiptUnavailableForDryRun
+    );
 }
 
 #[test]

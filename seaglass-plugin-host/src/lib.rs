@@ -1,4 +1,8 @@
-#![cfg_attr(dylint, feature(register_tool), register_tool(tigerstyle))]
+#![cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    feature(register_tool),
+    register_tool(tigerstyle)
+)]
 
 //! Minimal external plugin host shell.
 //!
@@ -10,6 +14,39 @@ pub use seaglass_registry_model::{
     admit_locked_plugin, runtime_budget_policy_identity, validate_runtime_budgets, AbiError,
     PluginInstallAdmission, PluginManifest, PluginRuntimeBudgets,
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+mod bridge;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod multi_process_port {
+    pub use crate::bridge::composite::MultiProcessPortHost;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod process_port {
+    pub use crate::bridge::composite::MultiProcessPortHost;
+    pub use crate::bridge::readpool::{ProcessPortReadPool, MAX_READ_POOL_SIZE};
+    pub use crate::bridge::recovery::{ProcessPortResilienceMetrics, ProcessPortResiliencePolicy};
+    pub use crate::bridge::single::ProcessPortHost;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod process_port_sandbox {
+    pub use crate::bridge::confinement::build_macos_seatbelt_profile;
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    pub use crate::bridge::kernel::linux_landlock_abi_version;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod process_port_session {
+    pub use crate::bridge::channel::PersistentProcessPort;
+    pub use crate::bridge::readpool::{ProcessPortReadPool, MAX_READ_POOL_SIZE};
+    pub use crate::bridge::recovery::{ProcessPortResilienceMetrics, ProcessPortResiliencePolicy};
+}
 
 /// Default-deny host function policy for runtime-backed plugins.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

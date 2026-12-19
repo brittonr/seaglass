@@ -97,6 +97,9 @@ pub fn missing_capability_next_action(id: &str) -> &'static str {
         POSTGRES_CONNECTOR_ID => {
             "add explicit SourceRead or SinkWrite plus Network, CredentialRef, and TransactionalWrite when a sink needs it"
         }
+        SQLITE_CONNECTOR_ID => {
+            "do not add Network or CredentialRef authority to the local-only SQLite provider"
+        }
         _ => "do not add Network or CredentialRef authority to the local-only DuckDB fixture",
     }
 }
@@ -111,6 +114,9 @@ pub fn unsupported_next_action(id: &str) -> &'static str {
         }
         POSTGRES_CONNECTOR_ID => {
             "open a separate connector promotion change for arbitrary SQL, broad catalog scans, CDC, admin commands, or broad writes"
+        }
+        SQLITE_CONNECTOR_ID => {
+            "open a separate change for libSQL/Turso, rqlite, ATTACH, extensions, upsert, or browser SQLite support"
         }
         _ => {
             "open a separate runtime profile change for browser DuckDB-Wasm, MotherDuck, remote DuckDB, or HTTPFS/S3 support"
@@ -144,6 +150,9 @@ pub fn schema_accepted_shape(id: &str) -> &'static str {
         POSTGRES_CONNECTOR_ID => {
             "bounded table schema discovery with endpoint, database, schema, table, query, cursor, and schema hashes"
         }
+        SQLITE_CONNECTOR_ID => {
+            "declared-affinity table, projection, or single read-only SELECT with an output schema hash"
+        }
         _ => "local fixture table schema metadata only",
     }
 }
@@ -156,6 +165,9 @@ pub fn schema_unsupported_boundary(id: &str) -> &'static str {
         }
         POSTGRES_CONNECTOR_ID => {
             "no broad catalog scan, arbitrary SQL, CDC, or logical replication discovery"
+        }
+        SQLITE_CONNECTOR_ID => {
+            "no catalog, credential, network, ATTACH, extension, or virtual-table discovery"
         }
         _ => "no connector catalog, credential, network, browser-WASM, or remote DuckDB discovery",
     }
@@ -171,6 +183,9 @@ pub fn schema_drift_denial(id: &str) -> &'static str {
         }
         POSTGRES_CONNECTOR_ID => {
             "fail closed on schema hash, nullability, row-codec, cursor, bookmark, or transaction drift"
+        }
+        SQLITE_CONNECTOR_ID => {
+            "fail closed on mixed storage classes, unknown tables or columns, and incompatible append schemas"
         }
         _ => "fail closed on malformed or duplicate local fixture schema metadata",
     }

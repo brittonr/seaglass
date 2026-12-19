@@ -1,7 +1,78 @@
 //! Validation error types and structures for pipeline validation.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use thiserror::Error;
+
+/// Hash an error in report order, but treat aggregate lookup maps as unordered.
+pub(crate) fn hash_error_record<H: Hasher>(error: &ValidationErrorRecord, state: &mut H) {
+    match error {
+        ValidationErrorRecord::RowLevel {
+            node_id,
+            node_name,
+            column,
+            row,
+            original_row,
+            value,
+            condition,
+            message,
+            color,
+            tags,
+        } => {
+            0u8.hash(state);
+            (
+                node_id, node_name, column, row, original_row, value, condition, message, color,
+                tags,
+            )
+                .hash(state);
+        }
+        ValidationErrorRecord::AggregateLevel {
+            node_id,
+            node_name,
+            group_by_values,
+            affected_rows,
+            affected_original_rows,
+            aggregate_values,
+            condition,
+            message,
+            color,
+            tags,
+        } => {
+            1u8.hash(state);
+            (
+                node_id,
+                node_name,
+                affected_rows,
+                affected_original_rows,
+                condition,
+                message,
+                color,
+                tags,
+            )
+                .hash(state);
+            hash_unordered_map(group_by_values, state);
+            hash_unordered_map(aggregate_values, state);
+        }
+    }
+}
+
+fn hash_unordered_map<H: Hasher>(map: &HashMap<String, String>, state: &mut H) {
+    // Hash each complete pair before combining: iteration order is randomized.
+    // This consumes no sorted-key allocation on every incremental Run.
+    let mut combined = [0u8; blake3::OUT_LEN];
+    for (key, value) in map {
+        let mut entry = blake3::Hasher::new();
+        entry.update(&(key.len() as u64).to_le_bytes());
+        entry.update(key.as_bytes());
+        entry.update(&(value.len() as u64).to_le_bytes());
+        entry.update(value.as_bytes());
+        for (combined_byte, digest_byte) in combined.iter_mut().zip(entry.finalize().as_bytes()) {
+            *combined_byte ^= digest_byte;
+        }
+    }
+    map.len().hash(state);
+    state.write(&combined);
+}
 
 pub(crate) fn row_index_to_key(row_index: usize) -> u64 {
     match u64::try_from(row_index) {
@@ -28,14 +99,67 @@ pub enum PipelineValidationError {
     #[error("Invalid file path: {0}")]
     InvalidFilePath(String),
 
+    #[error("Unsupported validation policy field '{field}': {reason}")]
+    UnsupportedValidationPolicy { field: String, reason: String },
+
+    #[error("Invalid CSV delimiter: {0}")]
+    InvalidDelimiter(String),
+
+    #[error("Invalid Excel sheet name: {0}")]
+    InvalidSheetName(String),
+
     #[error("Invalid transformation type: {0}")]
     InvalidTransformationType(String),
 
     #[error("Invalid pattern: {0}")]
     InvalidPattern(String),
 
+    #[error("{0}")]
+    InvalidStructuredSelector(String),
+
+    #[error("Invalid condition expression: {0}")]
+    InvalidExpression(String),
+
     #[error("Node ID not unique: {0}")]
     DuplicateNodeId(String),
+
+    #[error(
+        "Node '{node}' reads the unmatched output of node '{upstream}', which has no enabled ConditionalSplit"
+    )]
+    UnmatchedInputWithoutSplit {
+        /// Node that reads the unmatched output.
+        node: String,
+        /// Referenced upstream node.
+        upstream: String,
+    },
+
+    #[error("SqlQuery additional_tables table '{table}' maps to missing node '{node}'")]
+    AdditionalTableNodeNotFound {
+        /// SQL table name from the mapping key.
+        table: String,
+        /// Pipeline node ID from the mapping value.
+        node: String,
+    },
+
+    #[error("validations[{index}].name must not be empty on node '{node}'")]
+    EmptyValidationName {
+        /// Node that holds the rule.
+        node: String,
+        /// `index` (JSON `order`) of the unnamed rule.
+        index: u32,
+    },
+
+    #[error(
+        "validations[{index}].name duplicates validation name '{name}' on node '{node}'"
+    )]
+    DuplicateValidationName {
+        /// Node that holds the rules.
+        node: String,
+        /// Name claimed by an earlier rule.
+        name: String,
+        /// `index` (JSON `order`) of the later rule.
+        index: u32,
+    },
 
     #[error("Input node not found: {0}")]
     InputNodeNotFound(String),
@@ -45,9 +169,43 @@ pub enum PipelineValidationError {
 
     #[error("Validation prerequisite failed: {0}")]
     ValidationPrerequisite(String),
+
+    #[error("Node '{node}' has a Join transformation but no join_source")]
+    MissingJoinSource { node: String },
+
+    #[error(
+        "Node '{node}' has a Join transformation mixed with {others} other transform(s). Join \
+         must be the only transformation on a node."
+    )]
+    MixedJoinTransformation { node: String, others: usize },
+
+    #[error(
+        "node '{node}' enabled ConditionalSplit at transformations[{position}] must be the final \
+         enabled transformation"
+    )]
+    ConditionalSplitNotLast { node: String, position: usize },
+
+    #[error(
+        "node '{node}' enabled Filter at transformations[{position}] has no predicate; set its \
+         where_clause, params.where_clause, or params.condition"
+    )]
+    FilterHasNoPredicate { node: String, position: usize },
+
+    #[error("Validation '{name}' is enabled but missing an expression")]
+    MissingValidationExpression { name: String },
+
+    #[error("Validation '{name}' is enabled but has an empty expression")]
+    EmptyValidationExpression { name: String },
+
+    #[error("{transformation} parameter '{parameter}': {reason}")]
+    InvalidTransformationParameter {
+        transformation: String,
+        parameter: String,
+        reason: String,
+    },
 }
 
-// AIDEV-NOTE: ValidationErrorRecord preserves original row indices for accurate UI error highlighting
+// Row indices are the original input rows, so the UI highlights the right cells.
 /// Structured validation error with location information - supports both row-level and aggregate-level errors
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValidationErrorRecord {

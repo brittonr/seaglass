@@ -3,11 +3,8 @@
 //! Contracts are Nickel's schema validation mechanism. They enforce structural
 //! and value constraints during evaluation, before any Rust deserialization.
 
-/// Pipeline contract source — defines Pipeline, Node, Transformation, etc.
-pub const PIPELINE: &str = concat!(
-    include_str!("contracts/pipeline/first.ncl"),
-    include_str!("contracts/pipeline/second.ncl")
-);
+/// Strict authored pipeline contract source.
+pub const PIPELINE: &str = include_str!("contracts/pipeline.ncl");
 
 /// Mapping document contract source.
 pub const MAPPING: &str = include_str!("contracts/mapping.ncl");
@@ -50,6 +47,9 @@ pub const UI_CONSTANTS_CONFIG: &str = include_str!("contracts/ui_constants_confi
 
 /// Data constants config contract source.
 pub const DATA_CONSTANTS_CONFIG: &str = include_str!("contracts/data_constants_config.ncl");
+
+/// Sample validations config contract source.
+pub const SAMPLE_VALIDATIONS_CONFIG: &str = include_str!("contracts/sample_validations_config.ncl");
 
 /// Palette config contract source.
 pub const PALETTE_CONFIG: &str = include_str!("contracts/palette_config.ncl");

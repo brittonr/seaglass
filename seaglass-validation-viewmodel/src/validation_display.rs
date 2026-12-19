@@ -1,7 +1,6 @@
 //! Pure business logic for validation display components.
 //!
 //! Functional core: testable logic extracted from validation UI components.
-//! Tiger Style: Keep UI logic separate from rendering.
 
 use crate::numeric_casts::{bounded_u64_to_usize, usize_to_u64};
 use seaglass_types::pipeline::{Pipeline, ValidationErrorRecord, ValidationReport};
@@ -19,7 +18,7 @@ pub fn group_issues_by_severity(
     Vec<(u64, &ValidationIssue)>,
     Vec<(u64, &ValidationIssue)>,
 ) {
-    // Tiger Style: Single-pass grouping by severity for performance
+    // Single-pass grouping by severity for performance
     // Avoids 3 separate iterations over the same collection
     let mut errors: Vec<(u64, &ValidationIssue)> = Vec::with_capacity(result.issues.len() / 3); // Estimate: roughly equal distribution
     let mut warnings: Vec<(u64, &ValidationIssue)> = Vec::with_capacity(result.issues.len() / 3);
@@ -259,7 +258,7 @@ pub fn calculate_validation_summary(report: &ValidationReport) -> PipelineValida
     }
 
     PipelineValidationSummary {
-        total_errors: report.errors.len(),
+        total_errors: report.issue_counts().errors,
         row_errors,
         aggregate_errors,
         affected_rows: unique_affected_rows.len(),

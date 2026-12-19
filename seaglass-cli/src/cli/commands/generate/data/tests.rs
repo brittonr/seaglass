@@ -78,7 +78,7 @@ fn output_writer_publishes_exact_replacement_bytes_with_export_permissions() {
     let path = directory.path().join("out.csv");
     std::fs::write(&path, ORIGINAL_OUTPUT).expect("seed output should write");
 
-    super::write_output(&path, REPLACEMENT_OUTPUT).expect("export should publish");
+    super::write_output(&path, REPLACEMENT_OUTPUT, true).expect("export should publish");
 
     assert_eq!(
         std::fs::read(&path).expect("export should be readable"),
@@ -102,6 +102,7 @@ fn output_writer_rejects_non_csv_paths() {
         b"amount
 10
 ",
+        true,
     )
     .expect_err("non-CSV output should fail closed");
 

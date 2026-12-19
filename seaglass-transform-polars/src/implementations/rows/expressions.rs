@@ -21,7 +21,7 @@ use seaglass_sql::engine::SqlEngine;
 type SchemaError = seaglass_types::errors::SchemaError;
 type HashMap<K, V> = std::collections::HashMap<K, V>;
 
-/// Tiger Style: Maximum expression length to prevent resource exhaustion.
+/// Maximum expression length to prevent resource exhaustion.
 const MAX_EXPRESSION_LENGTH: usize = 10_000;
 
 /// ComputedColumn transformation — evaluate a SQL-like expression to produce a new column.
@@ -35,6 +35,22 @@ impl ComputedColumnTransformation {
         sql_engine: &E,
     ) -> Result<Expr, SchemaError> {
         let expression = extract_expression(args)?;
+        // The caller applies `expr.alias(output_column)`: an empty name aliases nothing, so the
+        // step silently added no column.
+        let output_column = args
+            .params
+            .get("output_column")
+            .ok_or_else(|| SchemaError::MissingParameter {
+                transformation: "ComputedColumn".to_string(),
+                parameter: "output_column".to_string(),
+            })?;
+        if output_column.trim().is_empty() {
+            return Err(SchemaError::InvalidParameterValue {
+                parameter: "output_column".to_string(),
+                value: output_column.clone(),
+                reason: "Output column name cannot be empty".to_string(),
+            });
+        }
 
         debug_assert!(
             expression.len() <= MAX_EXPRESSION_LENGTH,
@@ -60,6 +76,7 @@ impl ComputedColumnTransformation {
         params: &HashMap<String, String>,
         sql_engine: &E,
     ) -> Result<(), ParamValidationError> {
+        super::reject_unknown_row_params(params, &["expression", "output_column"])?;
         validate_expression_param_with_engine(params, sql_engine)?;
         validate_output_column_param(params)?;
         Ok(())

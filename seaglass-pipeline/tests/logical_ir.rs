@@ -11,7 +11,7 @@ use seaglass_types::pipeline::{Node, Pipeline, Transformation, Validation};
 
 fn pipeline_with_operations() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new("node_1", "Logical node");
+    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Logical node");
     node.transformations.push(
         Transformation::new(TransformationType::Filter.as_str(), "", "")
             .with_where_clause("amount > 10".to_string()),
@@ -50,7 +50,7 @@ fn pipeline_with_operations() -> Pipeline {
 
 fn pipeline_with_join() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new("node_join", "Join node");
+    let mut node = Node::new(("node_join").try_into().expect("valid fixture ID"), "Join node");
     node.transformations.push(Transformation::new(
         TransformationType::Join.as_str(),
         "",

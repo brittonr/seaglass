@@ -586,3 +586,80 @@ fn test_abs_function() {
         vec![FIRST_ABS_VALUE, SECOND_ABS_VALUE, THIRD_ABS_VALUE]
     );
 }
+
+#[test]
+fn computed_column_publishes_its_output_column_parameter() {
+    use seaglass_pipeline::executor::{execute_pipeline_with_options, ExecutionOptions};
+    use seaglass_types::pipeline::{InputSource, Node, Pipeline};
+
+    init();
+    let Some(input) = ok_or_return(
+        df! {
+            A_COLUMN => [1i64, 2],
+            B_COLUMN => ["x", "y"],
+        },
+        "computed-column input should build",
+    ) else {
+        return;
+    };
+
+    let mut params = HashMap::with_capacity(2);
+    params.insert("expression".to_string(), "a * 10".to_string());
+    params.insert("output_column".to_string(), BAD_RESULT_COLUMN.to_string());
+    let transformation = Transformation {
+        type_name: TransformationType::ComputedColumn,
+        column: "*".to_string(),
+        description: "computed".to_string(),
+        enabled: true,
+        params: Some(params),
+        where_clause: None,
+        validate: None,
+        output_mode: OutputMode::Replace,
+        index: DEFAULT_TRANSFORM_INDEX,
+    };
+
+    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Computed");
+    node.input_source = InputSource::Original;
+    node.transformations.push(transformation);
+    let mut pipeline = Pipeline::new();
+    pipeline.pipeline.push(node);
+
+    let Some(result) = ok_or_return(
+        execute_pipeline_with_options(
+            &mut pipeline,
+            Some(input),
+            ExecutionOptions {
+                fully_lazy_execution: true,
+                ..ExecutionOptions::default()
+            },
+        ),
+        "computed-column pipeline should execute",
+    ) else {
+        return;
+    };
+    let output = result.output.as_ref();
+    let names = output
+        .get_column_names()
+        .iter()
+        .map(|name| name.as_str().to_string())
+        .collect::<Vec<_>>();
+
+    assert_eq!(
+        names,
+        [A_COLUMN, B_COLUMN, BAD_RESULT_COLUMN],
+        "ComputedColumn must publish params.output_column instead of the sentinel column"
+    );
+    let Some(values) = ok_or_return(
+        output
+            .column(BAD_RESULT_COLUMN)
+            .and_then(|column| column.i64().cloned()),
+        "computed column should be integer",
+    ) else {
+        return;
+    };
+    assert_eq!(
+        values.into_no_null_iter().collect::<Vec<_>>(),
+        [10, 20],
+        "computed values should use the expression result"
+    );
+}

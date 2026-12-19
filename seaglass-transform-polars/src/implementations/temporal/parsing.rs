@@ -5,6 +5,7 @@
 //! - FormatDate: Convert dates to strings using a format string
 
 use super::common::*;
+use polars::prelude::NULL;
 
 /// ParseDate transformation - parse string to date using specified format
 pub struct ParseDateTransformation;
@@ -52,7 +53,11 @@ impl TransformationDefinition for ParseDateTransformation {
             }
         })?;
 
-        Ok(col(&args.column)
+        validate_strftime_format("ParseDate", format)?;
+
+        Ok(text_operand(&args.column, "ParseDate")
+            .str()
+            .strip_chars(lit(NULL))
             .str()
             .to_date(strptime_options_with_format(format)))
     }
@@ -61,9 +66,16 @@ impl TransformationDefinition for ParseDateTransformation {
         &self,
         params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        if !params.contains_key("format") {
-            return Err(ParamValidationError::MissingParameter("format".to_string()));
-        }
+        super::common::reject_unknown_temporal_params(params, &["format"])?;
+        let format = params
+            .get("format")
+            .ok_or_else(|| ParamValidationError::MissingParameter("format".to_string()))?;
+        super::common::validate_strftime_format("ParseDate", format).map_err(|error| {
+            ParamValidationError::InvalidParameter {
+                parameter: "format".to_string(),
+                message: error.to_string(),
+            }
+        })?;
         Ok(())
     }
 }
@@ -113,17 +125,29 @@ impl TransformationDefinition for FormatDateTransformation {
                 parameter: "format".to_string(),
             }
         })?;
+        // An empty format writes an empty string for every value and `%Q` fails only at
+        // collect; refuse both before any row is read, like the parsing transformations.
+        super::common::validate_strftime_format("FormatDate", format)?;
 
-        Ok(col(&args.column).dt().to_string(format))
+        Ok(temporal_operand(&args.column, "FormatDate")
+            .dt()
+            .to_string(format))
     }
 
     fn validate_params(
         &self,
         params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        if !params.contains_key("format") {
-            return Err(ParamValidationError::MissingParameter("format".to_string()));
-        }
+        super::common::reject_unknown_temporal_params(params, &["format"])?;
+        let format = params
+            .get("format")
+            .ok_or_else(|| ParamValidationError::MissingParameter("format".to_string()))?;
+        super::common::validate_strftime_format("FormatDate", format).map_err(|error| {
+            ParamValidationError::InvalidParameter {
+                parameter: "format".to_string(),
+                message: error.to_string(),
+            }
+        })?;
         Ok(())
     }
 }

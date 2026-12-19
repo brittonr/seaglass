@@ -181,6 +181,7 @@ fn base_execution_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -314,7 +315,10 @@ fn make_pipeline_with_transforms() -> Pipeline {
     pipeline.original_df = sample_df().into_shared();
     pipeline.file_loaded = true;
 
-    let mut node = Node::new(TRANSFORM_NODE_ID, TRANSFORM_NODE_NAME);
+    let mut node = Node::new(
+        (TRANSFORM_NODE_ID).try_into().expect("valid fixture ID"),
+        TRANSFORM_NODE_NAME,
+    );
     node.input_source = InputSource::Original;
     node.transformations.push(uppercase_transform());
 
@@ -435,6 +439,101 @@ fn injected_fake_cache_reuses_completed_artifact() {
 }
 
 #[test]
+fn rejected_cache_provenance_counts_as_a_miss() {
+    let tmp = TempDir::new().expect("cache tempdir");
+    let cache_dir = tmp.path().join("cache");
+    let mut first_pipeline = make_pipeline_with_transforms();
+    first_pipeline.io.delimiter = ",".to_string();
+    let mut options = cache_options(&cache_dir);
+    options.fully_lazy_execution = false;
+    let first = execute_pipeline_with_options(&mut first_pipeline, Some(sample_df()), options)
+        .expect("first execution should write the cache entry");
+    assert_eq!(first.cache_hits, 0);
+
+    // Same node behavior and input, different pipeline `io`: the lookup key matches and the
+    // stored pipeline fingerprint does not, so the entry is rejected as a miss and the node
+    // runs instead of replaying.
+    let mut second_pipeline = make_pipeline_with_transforms();
+    second_pipeline.io.delimiter = "semicolon".to_string();
+    let mut options = cache_options(&cache_dir);
+    options.fully_lazy_execution = false;
+    let second = execute_pipeline_with_options(&mut second_pipeline, Some(sample_df()), options)
+        .expect("rejected replay should recompute");
+    assert_eq!(second.cache_hits, 0);
+    assert_eq!(second.cache_misses, 1);
+    assert!(second.output.equals_missing(&first.output));
+
+    // The rejected run replaces the entry, so the same pipeline now replays.
+    let mut third_pipeline = make_pipeline_with_transforms();
+    third_pipeline.io.delimiter = "semicolon".to_string();
+    let mut options = cache_options(&cache_dir);
+    options.fully_lazy_execution = false;
+    let third = execute_pipeline_with_options(&mut third_pipeline, Some(sample_df()), options)
+        .expect("replaced entry should replay");
+    assert!(third.cache_hits >= 1, "healed entry must replay");
+    assert!(third.output.equals_missing(&first.output));
+}
+
+#[test]
+fn native_eager_cache_recomputes_and_repairs_malformed_parquet() {
+    let tmp = TempDir::new().expect("cache tempdir");
+    let cache_dir = tmp.path().join("cache");
+    let mut first_pipeline = make_pipeline_with_transforms();
+    let mut options = cache_options(&cache_dir);
+    options.fully_lazy_execution = false;
+    let first = execute_pipeline_with_options(&mut first_pipeline, Some(sample_df()), options)
+        .expect("first execution should write native cache");
+    assert_eq!(first.cache_hits, 0);
+
+    let artifact_path = std::fs::read_dir(&cache_dir)
+        .expect("cache directory should exist")
+        .map(|entry| entry.expect("cache entry").path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "parquet"))
+        .expect("native cache should write a parquet artifact");
+    let mut valid_pipeline = make_pipeline_with_transforms();
+    let valid = execute_pipeline_with_options(&mut valid_pipeline, Some(sample_df()), {
+        let mut options = cache_options(&cache_dir);
+        options.fully_lazy_execution = false;
+        options
+    })
+    .expect("valid native artifact should replay");
+    assert!(valid.cache_hits > 0);
+
+    std::fs::write(&artifact_path, b"not valid parquet bytes").expect("corrupt cache artifact");
+    let mut repair_pipeline = make_pipeline_with_transforms();
+    let mut options = cache_options(&cache_dir);
+    options.fully_lazy_execution = false;
+    let repaired = execute_pipeline_with_options(&mut repair_pipeline, Some(sample_df()), options)
+        .expect("malformed native cache artifact should recompute");
+    assert_eq!(repaired.cache_hits, 0);
+    assert_eq!(repaired.cache_misses, 1);
+    assert!(repaired.output.equals_missing(&first.output));
+    assert_eq!(
+        &std::fs::read(&artifact_path).expect("repaired artifact")[..4],
+        b"PAR1"
+    );
+
+    let mut replay_pipeline = make_pipeline_with_transforms();
+    let mut options = cache_options(&cache_dir);
+    options.fully_lazy_execution = false;
+    let replayed = execute_pipeline_with_options(&mut replay_pipeline, Some(sample_df()), options)
+        .expect("healed artifact should replay");
+    assert!(replayed.cache_hits > 0);
+
+    // A valid Parquet signature with undecodable Thrift metadata must also
+    // trigger recomputation rather than an operational cache error.
+    std::fs::write(&artifact_path, b"PAR1xxxx\x04\0\0\0PAR1")
+        .expect("replace cache artifact with malformed metadata");
+    let mut metadata_pipeline = make_pipeline_with_transforms();
+    let mut options = cache_options(&cache_dir);
+    options.fully_lazy_execution = false;
+    let decoded = execute_pipeline_with_options(&mut metadata_pipeline, Some(sample_df()), options)
+        .expect("undecodable native cache metadata should recompute");
+    assert_eq!(decoded.cache_hits, 0);
+    assert!(decoded.output.equals_missing(&first.output));
+}
+
+#[test]
 fn injected_fake_cache_failure_is_structured() {
     let options = injected_cache_options(CacheCapability::enabled(FailingCacheAdapter));
     let mut pipeline = make_pipeline_with_transforms();
@@ -512,7 +611,8 @@ fn checkpoint_and_eager_produce_same_output() {
 #[test]
 fn eager_skip_recomputes_when_input_hash_changes() {
     let mut pipeline = make_pipeline_with_transforms();
-    let options = track_memory_options(true);
+    let mut options = track_memory_options(true);
+    options.skip_unchanged = true;
 
     let Some(first) = execute_or_return(
         &mut pipeline,
@@ -629,6 +729,544 @@ fn cache_lookup_uses_real_input_hash() {
     );
 }
 
+fn register_mapping_for_replay_test() {
+    static MAPPING_REGISTRY: std::sync::Once = std::sync::Once::new();
+    MAPPING_REGISTRY.call_once(|| {
+        seaglass_transformations::init::init_builtin_transformations();
+        seaglass_mapping::bridge::register_mapping_transformations()
+            .expect("mapping transformations should initialize");
+    });
+}
+
+fn replay_mapping_document(replacement: &str) -> String {
+    format!(
+        r#"{{"metadata":{{"name":"cache replay","version":"1.0"}},"source":{{"format":"csv"}},"target":{{"format":"csv"}},"mappings":[{{"source_field":"name","target_field":"display","transformation_type":"FillNull","params":{{"value":"{replacement}"}}}}]}}"#
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn file_backed_mapping_reloads_changed_content_with_skip_or_external_cache() {
+    register_mapping_for_replay_test();
+    for external_cache in [true, false] {
+        let directory = TempDir::new().expect("mapping fixture directory");
+        let mapping_path = directory.path().join("mapping.json");
+        std::fs::write(&mapping_path, replay_mapping_document("before")).expect("first mapping");
+        let mut pipeline = make_pipeline_with_transforms();
+        let mut mapping = Transformation::new("Mapping", NAME_COLUMN, "File-backed mapping");
+        mapping.params = Some(HashMap::from([
+            ("mapping_source".to_string(), "file".to_string()),
+            (
+                "mapping_path".to_string(),
+                mapping_path.display().to_string(),
+            ),
+            ("field".to_string(), NAME_COLUMN.to_string()),
+        ]));
+        pipeline.pipeline[0].transformations = vec![mapping];
+        let mut options = if external_cache {
+            cache_options(&directory.path().join("cache"))
+        } else {
+            eager_options()
+        };
+        options.fully_lazy_execution = false;
+        options.skip_unchanged = !external_cache;
+        let input = df!("name" => [None::<&str>]).expect("nullable input");
+
+        let first =
+            execute_pipeline_with_options(&mut pipeline, Some(input.clone()), options.clone())
+                .expect("first mapping execution");
+        assert_eq!(
+            first
+                .output
+                .column(NAME_COLUMN)
+                .unwrap()
+                .str()
+                .unwrap()
+                .get(0),
+            Some("before")
+        );
+        std::fs::write(&mapping_path, replay_mapping_document("after")).expect("changed mapping");
+        let mut replay_pipeline = if external_cache {
+            let mut fresh = make_pipeline_with_transforms();
+            fresh.pipeline[0].transformations = pipeline.pipeline[0].transformations.clone();
+            fresh
+        } else {
+            pipeline
+        };
+        let second = execute_pipeline_with_options(&mut replay_pipeline, Some(input), options)
+            .expect("changed mapping execution");
+        assert_eq!(
+            second
+                .output
+                .column(NAME_COLUMN)
+                .unwrap()
+                .str()
+                .unwrap()
+                .get(0),
+            Some("after"),
+            "file-backed mapping must reload content (external_cache={external_cache})"
+        );
+        assert_eq!(
+            replay_pipeline.pipeline[0].execution_state,
+            NodeExecutionState::Completed
+        );
+    }
+}
+
+#[test]
+fn removing_validations_clears_report_after_external_cache_replay() {
+    use seaglass_types::pipeline::Validation;
+    use seaglass_types::validation::ValidationMode;
+
+    let directory = TempDir::new().expect("cache fixture directory");
+    let mut pipeline = make_pipeline_with_transforms();
+    let mut options = cache_options(directory.path());
+    options.fully_lazy_execution = false;
+    let input = sample_df();
+
+    let first = execute_pipeline_with_options(&mut pipeline, Some(input.clone()), options.clone())
+        .expect("unvalidated first run");
+    assert_eq!(first.receipt.nodes[0].validation_warning_count, 0);
+
+    pipeline.pipeline[0].add_validation(
+        Validation::new("age threshold", "age > 100", "age below threshold")
+            .with_mode(ValidationMode::Warn),
+    );
+    let validated =
+        execute_pipeline_with_options(&mut pipeline, Some(input.clone()), options.clone())
+            .expect("validated run");
+    assert_eq!(
+        validated.receipt.nodes[0].validation_warning_count,
+        EXPECTED_SAMPLE_HEIGHT
+    );
+
+    pipeline.pipeline[0]
+        .remove_validation(0)
+        .expect("validation removed through supported mutation");
+    let replayed = execute_pipeline_with_options(&mut pipeline, Some(input), options)
+        .expect("removed validation must not fail on cache replay");
+    assert!(
+        replayed.cache_hits > 0,
+        "unchanged output should replay from external cache"
+    );
+    assert_eq!(replayed.receipt.nodes[0].validation_warning_count, 0);
+    assert_eq!(
+        pipeline.pipeline[0]
+            .validation_report
+            .as_ref()
+            .expect("current validation report")
+            .issue_counts()
+            .warnings,
+        0
+    );
+}
+
+#[test]
+fn public_dag_cache_replay_clears_removed_validation_report() {
+    use chrono::TimeZone;
+    use seaglass_pipeline::executor::execute_nodes_in_order_at;
+    use seaglass_types::pipeline::Validation;
+    use seaglass_types::validation::ValidationMode;
+
+    let directory = TempDir::new().expect("cache fixture directory");
+    let mut pipeline = make_pipeline_with_transforms();
+    let options = cache_options(directory.path());
+    let cache = options.cache.clone();
+    let now = chrono::Utc
+        .with_ymd_and_hms(2026, 1, 2, 3, 4, 5)
+        .single()
+        .expect("valid fixed timestamp");
+    let mut outputs = HashMap::new();
+    let mut memory_tracker = None;
+    let mut execute = |pipeline: &mut Pipeline| {
+        execute_nodes_in_order_at(
+            pipeline,
+            &mut outputs,
+            &cache,
+            &mut memory_tracker,
+            &options,
+            now,
+        )
+    };
+    execute(&mut pipeline).expect("first DAG execution");
+    pipeline.pipeline[0].add_validation(
+        Validation::new("age threshold", "age > 100", "age below threshold")
+            .with_mode(ValidationMode::Warn),
+    );
+    execute(&mut pipeline).expect("warning DAG execution");
+    assert_eq!(
+        pipeline.pipeline[0]
+            .validation_report
+            .as_ref()
+            .unwrap()
+            .issue_counts()
+            .warnings,
+        EXPECTED_SAMPLE_HEIGHT
+    );
+    pipeline.pipeline[0]
+        .remove_validation(0)
+        .expect("validation removed through supported mutation");
+    execute(&mut pipeline).expect("replay after warning rule removal");
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Cached
+    );
+    assert_eq!(
+        pipeline.pipeline[0]
+            .validation_report
+            .as_ref()
+            .unwrap()
+            .issue_counts()
+            .warnings,
+        0
+    );
+
+    pipeline.pipeline[0].add_validation(
+        Validation::new("age threshold", "age > 100", "age below threshold")
+            .with_mode(ValidationMode::Collect),
+    );
+    assert!(
+        matches!(
+            execute(&mut pipeline),
+            Err(ExecutorError::ValidationFailed(_))
+        ),
+        "failed validation must be observed before rule removal"
+    );
+    pipeline.pipeline[0]
+        .remove_validation(0)
+        .expect("failing rule removed through supported mutation");
+    execute(&mut pipeline).expect("removed error rule must not fail on cache replay");
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Cached
+    );
+    assert_eq!(
+        pipeline.pipeline[0]
+            .validation_report
+            .as_ref()
+            .unwrap()
+            .issue_counts()
+            .errors,
+        0
+    );
+}
+
+#[test]
+fn inline_mapping_retains_deterministic_external_cache_hit() {
+    register_mapping_for_replay_test();
+    let directory = TempDir::new().expect("cache fixture directory");
+    let options = cache_options(directory.path());
+    let mut pipeline = make_pipeline_with_transforms();
+    let mut mapping = Transformation::new("Mapping", NAME_COLUMN, "Inline mapping");
+    mapping.params = Some(HashMap::from([
+        ("mapping_source".to_string(), "inline".to_string()),
+        (
+            "mapping_content".to_string(),
+            replay_mapping_document("inline"),
+        ),
+        ("field".to_string(), NAME_COLUMN.to_string()),
+    ]));
+    pipeline.pipeline[0].transformations = vec![mapping];
+    let input = df!("name" => [None::<&str>]).expect("nullable input");
+    let first = execute_pipeline_with_options(&mut pipeline, Some(input.clone()), options.clone())
+        .expect("first inline execution");
+    assert_eq!(
+        first
+            .output
+            .column(NAME_COLUMN)
+            .unwrap()
+            .str()
+            .unwrap()
+            .get(0),
+        Some("inline")
+    );
+    let mut replay = make_pipeline_with_transforms();
+    replay.pipeline[0].transformations = pipeline.pipeline[0].transformations.clone();
+    let second = execute_pipeline_with_options(&mut replay, Some(input), options)
+        .expect("cached inline execution");
+    assert_eq!(
+        second
+            .output
+            .column(NAME_COLUMN)
+            .unwrap()
+            .str()
+            .unwrap()
+            .get(0),
+        Some("inline")
+    );
+    assert_eq!(
+        replay.pipeline[0].execution_state,
+        NodeExecutionState::Cached
+    );
+    assert_eq!(second.cache_hits, 1);
+}
+
+#[test]
+fn eager_skip_opt_in_reuses_unchanged_deterministic_output() {
+    let mut pipeline = make_pipeline_with_transforms();
+    let mut options = eager_options();
+    options.skip_unchanged = true;
+    let expected_names = vec!["ALICE", "BOB", "CAROL", "DAVE", "EVE"]
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+
+    let first = execute_pipeline_with_options(&mut pipeline, Some(sample_df()), options.clone())
+        .expect("first eager run should execute");
+    assert_eq!(
+        names_or_return(&first.output, "first output names should exist"),
+        Some(expected_names.clone())
+    );
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Completed
+    );
+
+    let reused = execute_pipeline_with_options(&mut pipeline, Some(sample_df()), options)
+        .expect("unchanged eager run should reuse the node output");
+    assert_eq!(
+        names_or_return(&reused.output, "reused output names should exist"),
+        Some(expected_names)
+    );
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Cached
+    );
+}
+
+#[test]
+fn eager_skip_recomputes_when_saved_output_frame_changes() {
+    let mut pipeline = make_pipeline_with_transforms();
+    let mut options = eager_options();
+    options.skip_unchanged = true;
+
+    execute_pipeline_with_options(&mut pipeline, Some(sample_df()), options.clone())
+        .expect("first run should save transformed output");
+    pipeline.pipeline[0].output_df = Some(sample_df_variant().into_shared());
+
+    let replay = execute_pipeline_with_options(&mut pipeline, Some(sample_df()), options)
+        .expect("changed saved output should trigger recomputation");
+    assert_eq!(
+        names_or_return(&replay.output, "recomputed output names should exist"),
+        Some(vec!["ALICE", "BOB", "CAROL", "DAVE", "EVE"]
+            .into_iter()
+            .map(str::to_string)
+            .collect())
+    );
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Completed
+    );
+}
+
+fn pipeline_dropping_unsupported_payload() -> Pipeline {
+    let mut pipeline = make_pipeline_with_transforms();
+    pipeline.pipeline[0].transformations.insert(
+        0,
+        Transformation {
+            type_name: TransformationType::RemoveColumn,
+            column: "payload".to_string(),
+            description: "Remove unsupported payload".to_string(),
+            enabled: true,
+            params: Some(HashMap::from([(
+                "columns".to_string(),
+                r#"["payload"]"#.to_string(),
+            )])),
+            where_clause: None,
+            validate: None,
+            output_mode: OutputMode::Replace,
+            index: 0,
+        },
+    );
+    pipeline
+}
+
+fn unsupported_payload_input(first_name: &str) -> DataFrame {
+    let mut frame = sample_df();
+    frame
+        .with_column(
+            Series::new(
+                NAME_COLUMN.into(),
+                &[first_name, "bob", "carol", "dave", "eve"],
+            )
+            .into(),
+        )
+        .expect("input name can change");
+    let payload = Series::new(
+        "payload".into(),
+        &["first", "second", "third", "fourth", "fifth"],
+    )
+    .row_encode_unordered()
+    .expect("row encoding must create binary offset values")
+    .into_series();
+    frame
+        .with_column(payload.into())
+        .expect("unsupported payload must be added");
+    assert!(seaglass_pipeline::node_comparison::dataframe_content_digest(&frame).is_err());
+    frame
+}
+
+#[test]
+fn eager_unsupported_inputs_do_not_reuse_stale_output() {
+    let mut pipeline = pipeline_dropping_unsupported_payload();
+    let mut options = eager_options();
+    options.skip_unchanged = true;
+    let first = execute_pipeline_with_options(
+        &mut pipeline,
+        Some(unsupported_payload_input("alice")),
+        options.clone(),
+    )
+    .expect("dropping unsupported payload permits a typed output receipt");
+    assert_eq!(
+        first
+            .output
+            .column(NAME_COLUMN)
+            .unwrap()
+            .str()
+            .unwrap()
+            .get(0),
+        Some("ALICE")
+    );
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Completed
+    );
+    assert_eq!(first.receipt.nodes[0].input_cache_key_u64, None);
+    assert!(first.receipt.nodes[0].output_digest.is_some());
+
+    let second = execute_pipeline_with_options(
+        &mut pipeline,
+        Some(unsupported_payload_input("zoe")),
+        options,
+    )
+    .expect("changed unsupported input with supported output must execute");
+    assert_eq!(
+        second
+            .output
+            .column(NAME_COLUMN)
+            .unwrap()
+            .str()
+            .unwrap()
+            .get(0),
+        Some("ZOE"),
+        "second execution must not reuse stale output from different input"
+    );
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Completed
+    );
+    assert_eq!(second.receipt.nodes[0].input_cache_key_u64, None);
+}
+
+#[test]
+fn unsupported_final_output_keeps_typed_receipt_fail_closed_without_cache_key() {
+    let mut pipeline = make_pipeline_with_transforms();
+    let error = execute_pipeline_with_options(
+        &mut pipeline,
+        Some(unsupported_payload_input("alice")),
+        eager_options(),
+    )
+    .expect_err("unsupported final output cannot produce a typed receipt");
+    assert!(error.to_string().contains("unsupported DataFrame dtype"));
+    let hashes = pipeline.pipeline[0].runtime_cache_state();
+    assert_eq!(hashes.last_input_hash(), None);
+    assert_eq!(hashes.last_output_hash(), None);
+}
+
+#[test]
+fn unhashable_eager_input_bypasses_external_cache_lookup_and_write() {
+    let mut pipeline = pipeline_dropping_unsupported_payload();
+    let cache = CacheCapability::enabled(InMemoryCacheAdapter::default());
+    let mut options = injected_cache_options(cache.clone());
+    options.fully_lazy_execution = false;
+    options.skip_unchanged = true;
+
+    for (name, expected) in [("alice", "ALICE"), ("zoe", "ZOE")] {
+        let result = execute_pipeline_with_options(
+            &mut pipeline,
+            Some(unsupported_payload_input(name)),
+            options.clone(),
+        )
+        .expect("unsupported input with supported output still executes");
+        assert_eq!(
+            result
+                .output
+                .column(NAME_COLUMN)
+                .unwrap()
+                .str()
+                .unwrap()
+                .get(0),
+            Some(expected)
+        );
+        assert_eq!(
+            pipeline.pipeline[0].execution_state,
+            NodeExecutionState::Completed
+        );
+        assert_eq!(result.cache_hits, 0);
+        assert_eq!(result.cache_misses, 0);
+    }
+    assert_eq!(cache.stats(1_700_000_000).unwrap().unwrap().entry_count, 0);
+}
+
+#[test]
+fn direct_dag_unsupported_inputs_do_not_reuse_stale_output() {
+    let mut pipeline = pipeline_dropping_unsupported_payload();
+    let mut outputs = HashMap::new();
+    let mut memory_tracker = None;
+    let cache = CacheCapability::disabled();
+    let mut options = eager_options();
+    options.skip_unchanged = true;
+    let now = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+
+    pipeline.original_df = unsupported_payload_input("alice").into_shared();
+    seaglass_pipeline::executor::execute_nodes_in_order_at(
+        &mut pipeline,
+        &mut outputs,
+        &cache,
+        &mut memory_tracker,
+        &options,
+        now,
+    )
+    .expect("first direct DAG execution succeeds");
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Completed
+    );
+    assert_eq!(
+        pipeline.pipeline[0].runtime_cache_state().last_input_hash(),
+        None
+    );
+
+    pipeline.original_df = unsupported_payload_input("zoe").into_shared();
+    seaglass_pipeline::executor::execute_nodes_in_order_at(
+        &mut pipeline,
+        &mut outputs,
+        &cache,
+        &mut memory_tracker,
+        &options,
+        now,
+    )
+    .expect("second direct DAG execution succeeds");
+    assert_eq!(
+        outputs[TRANSFORM_NODE_ID]
+            .column(NAME_COLUMN)
+            .unwrap()
+            .str()
+            .unwrap()
+            .get(0),
+        Some("ZOE"),
+        "direct DAG must not reuse output from different unsupported input"
+    );
+    assert_eq!(
+        pipeline.pipeline[0].execution_state,
+        NodeExecutionState::Completed
+    );
+    assert_eq!(
+        pipeline.pipeline[0].runtime_cache_state().last_input_hash(),
+        None
+    );
+}
+
 #[test]
 fn eager_skip_rejects_stale_runtime_cache_state() {
     let input = sample_df();
@@ -639,7 +1277,9 @@ fn eager_skip_rejects_stale_runtime_cache_state() {
     node.apply_runtime_cache_state(NodeRuntimeCacheState::clean(Some(input_hash), None))
         .expect("test node should accept intentionally stale cache facts");
 
-    let error = execute_pipeline_with_options(&mut pipeline, Some(input), eager_options())
+    let mut options = eager_options();
+    options.skip_unchanged = true;
+    let error = execute_pipeline_with_options(&mut pipeline, Some(input), options)
         .expect_err("stale runtime cache facts should fail closed");
     let message = error.to_string();
 
@@ -704,7 +1344,8 @@ fn execution_result_surfaces_downgraded_plan_outcome() {
     let output_path = output_dir.join(STREAMING_OUTPUT_FILE_NAME);
     let _ = std::fs::remove_file(&output_path);
     let mut pipeline = make_pipeline_with_transforms();
-    pipeline.io.output_file = Some(output_path.display().to_string());
+    pipeline.io.output =
+        seaglass_kernel::pipeline::OutputEndpoint::File(output_path.display().to_string());
 
     let Some(result) = execute_or_return(
         &mut pipeline,

@@ -48,8 +48,12 @@ fn normalize_pipeline_format_extension(
 }
 
 impl PipelineFormat {
+    /// Detect a format from the final path component's filename extension.
+    ///
+    /// Extensionless names such as `json` or `.json` return `None`. For a raw
+    /// extension, use [`detect_pipeline_format_from_extension_request`] instead.
     pub fn from_extension(path: &str) -> Option<Self> {
-        let ext = path.rsplit('.').next()?;
+        let ext = std::path::Path::new(path).extension()?.to_str()?;
         detect_pipeline_format_from_extension_request(PipelineFormatExtensionRequest {
             extension: ext,
         })
@@ -58,7 +62,7 @@ impl PipelineFormat {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        match name.to_lowercase().as_str() {
+        match name.trim().to_lowercase().as_str() {
             "ncl" | "nickel" => Some(Self::Nickel),
             "json" => Some(Self::Json),
             "sg" | "seaglass-binary" => Some(Self::SeaglassBinary),

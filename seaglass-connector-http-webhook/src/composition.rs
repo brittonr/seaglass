@@ -41,6 +41,7 @@ macro_rules! http_composition_methods {
                     EndpointMode::Sink,
                     ProviderCapability::SinkWrite,
                 )],
+                transform_endpoints: Vec::new(),
             }
         }
     };

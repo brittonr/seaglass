@@ -65,10 +65,25 @@ impl TabularFormatHandler for ExcelFormatHandler {
         filename: &str,
         _csv_delimiter: Option<char>,
     ) -> Result<DataFrame, FileFormatError> {
-        if !filename.to_ascii_lowercase().ends_with(".xlsx") {
-            return Err(FileFormatError::UnsupportedFormat(
-                LEGACY_EXCEL_UNSUPPORTED.to_string(),
-            ));
+        let extension = std::path::Path::new(filename)
+            .extension()
+            .and_then(|extension| extension.to_str());
+        match extension {
+            Some(extension) if extension.eq_ignore_ascii_case("xls") => {
+                if !content.starts_with(&crate::spreadsheet::XLS_COMPOUND_FILE_SIGNATURE) {
+                    return Err(FileFormatError::ProcessingError(
+                        "legacy .xls requires a BIFF compound-file signature".to_string(),
+                    ));
+                }
+            }
+            Some(extension) if extension.eq_ignore_ascii_case("xlsx") => {
+                if content.starts_with(&crate::spreadsheet::XLS_COMPOUND_FILE_SIGNATURE) {
+                    return Err(FileFormatError::ProcessingError(
+                        ".xlsx must contain an XLSX workbook, not legacy .xls content".to_string(),
+                    ));
+                }
+            }
+            _ => return Err(FileFormatError::UnsupportedFormat(UNSUPPORTED_EXCEL_CONTENT_EXTENSION.to_string())),
         }
         crate::spreadsheet::read_excel_from_buffer(content)
             .map_err(|error| FileFormatError::ProcessingError(error.to_string()))

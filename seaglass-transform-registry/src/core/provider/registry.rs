@@ -245,6 +245,7 @@ impl AbiProviderRegistry {
         let endpoint_metadata = match mode {
             crate::EndpointMode::Source => self.source_endpoints.get(&key),
             crate::EndpointMode::Sink => self.sink_endpoints.get(&key),
+            crate::EndpointMode::Transform => None,
         }?
         .clone();
         let provider_manifest = self.providers.get(identity.provider)?.clone();

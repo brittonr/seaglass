@@ -66,6 +66,15 @@ impl Default for WhereClauseAdapter {
     }
 }
 
+/// A rule `condition` limited to the rows `scope` selects: a row the scope does not
+/// select (false or NULL) passes without evaluating the condition. The executor and
+/// the synthetic-data verifier share this so a validation `where_clause` means one thing.
+pub fn scoped_condition(condition: Expr, scope: Expr) -> Expr {
+    when(scope.fill_null(lit(false)))
+        .then(condition)
+        .otherwise(lit(true))
+}
+
 /// Parse a WHERE clause string with an explicit SQL engine.
 pub fn parse_condition_with_engine<E: crate::engine::SqlEngine + ?Sized>(
     sql_engine: &E,
@@ -143,6 +152,21 @@ mod tests {
 
         assert!(default_adapter.parse_condition(VALID_WHERE_CLAUSE).is_ok());
         assert!(explicit_adapter.parse_condition(VALID_WHERE_CLAUSE).is_ok());
+    }
+
+    #[test]
+    fn validation_compiles_match_patterns_instead_of_waiting_for_a_row() {
+        // Validation parsed the expression but never translated it, so a bad `MATCHES` pattern
+        // was refused only when the condition evaluated on a row.
+        let adapter = WhereClauseAdapter::new();
+        assert!(adapter.validate("email MATCHES '^[^@]+@'").is_ok());
+        let error = adapter
+            .validate("email MATCHES '('")
+            .expect_err("an invalid pattern must fail validation");
+        assert!(
+            error.to_string().contains("Invalid regex pattern"),
+            "{error}"
+        );
     }
 
     #[test]

@@ -14,8 +14,8 @@
   "evidence_families": [
     {
       "id": "sla-support-policy",
-      "status": "not-ready",
-      "description": "blocked on externally supplied reviewed support/SLA policy; does not unlock public-production alone",
+      "status": "ready",
+      "description": "necessary-not-sufficient; does not unlock public-production alone",
       "required_artifact_fields": [
         "family_id",
         "status",

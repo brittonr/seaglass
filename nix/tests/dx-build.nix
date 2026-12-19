@@ -73,6 +73,7 @@ pkgs.testers.runNixOSTest {
     # Run dx build (debug profile — faster than release)
     builder.succeed(
         "cd /tmp/seaglass && "
+        "SEAGLASS_SAMPLE_DATA=false "
         "dx build --package seaglass-web 2>&1 | tail -40"
     )
 

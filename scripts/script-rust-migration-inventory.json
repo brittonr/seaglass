@@ -2,31 +2,6 @@
   "schema_version": 1,
   "scripts": [
     {
-      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_changed_paths.py",
-      "status": "non-runtime-exception",
-      "category": "archived-note"
-    },
-    {
-      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_evidence_metadata.py",
-      "status": "non-runtime-exception",
-      "category": "archived-note"
-    },
-    {
-      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_kernel_allowlist.py",
-      "status": "non-runtime-exception",
-      "category": "archived-note"
-    },
-    {
-      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_rollout_note.py",
-      "status": "non-runtime-exception",
-      "category": "archived-note"
-    },
-    {
-      "path": "openspec/changes/archive/2026-04-22-establish-no-std-functional-core/notes/check_verification_summary.py",
-      "status": "non-runtime-exception",
-      "category": "archived-note"
-    },
-    {
       "path": "plugin-templates/python/plugin.py",
       "status": "non-runtime-exception",
       "category": "language-template"
@@ -211,12 +186,6 @@
       "rust_implementation": "seaglass-script-tools/src/bin/check-dogfood-vm-app-matrix.rs"
     },
     {
-      "path": "scripts/check-duckdb-runtime-split.sh",
-      "status": "compatibility-launcher",
-      "rust_implementation": "seaglass-script-tools/src/bin/check-duckdb-runtime-split.rs",
-      "category": "connector-readiness"
-    },
-    {
       "path": "scripts/check-generated-artifacts.sh",
       "status": "compatibility-launcher",
       "category": "static-checker",
@@ -242,6 +211,12 @@
       "category": "connector-readiness"
     },
     {
+      "path": "scripts/check-local-duckdb-io-example.sh",
+      "status": "compatibility-launcher",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-local-duckdb-io-example.rs",
+      "category": "connector-readiness"
+    },
+    {
       "path": "scripts/check-openspec-lifecycle.sh",
       "status": "compatibility-launcher",
       "category": "static-checker",
@@ -252,12 +227,6 @@
       "status": "compatibility-launcher",
       "category": "static-checker",
       "rust_implementation": "seaglass-script-tools/src/bin/check-output-path-authority.rs"
-    },
-    {
-      "path": "scripts/check-postgres-incremental-strategy.sh",
-      "status": "compatibility-launcher",
-      "rust_implementation": "seaglass-script-tools/src/bin/check-postgres-incremental-strategy.rs",
-      "category": "connector-readiness"
     },
     {
       "path": "scripts/check-postgres-live-smoke.sh",
@@ -447,6 +416,382 @@
       "category": "ui-visual",
       "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
       "rust_implementation": "seaglass-script-tools/src/bin/visual-regression.rs"
+    },
+    {
+      "path": "scripts/advisory-example-pipeline-loop.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/advisory-example-pipeline-loop.rs"
+    },
+    {
+      "path": "scripts/check-agent-text.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-agent-text.rs"
+    },
+    {
+      "path": "scripts/check-architecture-source-rules.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-architecture-source-rules.rs"
+    },
+    {
+      "path": "scripts/check-browser-e2e-scheduling.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-browser-e2e-scheduling.rs"
+    },
+    {
+      "path": "scripts/check-cairn-omission-prevention.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-cairn-omission-prevention.rs"
+    },
+    {
+      "path": "scripts/check-changed-test-selection.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-changed-test-selection.rs"
+    },
+    {
+      "path": "scripts/check-changelog-entry.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-changelog-entry.rs"
+    },
+    {
+      "path": "scripts/check-clean-head-verification-checkpoint.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-clean-head-verification-checkpoint.rs"
+    },
+    {
+      "path": "scripts/check-code-coverage-ratchet.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-code-coverage-ratchet.rs"
+    },
+    {
+      "path": "scripts/check-connector-promotion-boundary.sh",
+      "status": "compatibility-launcher",
+      "category": "connector-readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-connector-promotion-boundary.rs"
+    },
+    {
+      "path": "scripts/check-connector-sink-contracts.sh",
+      "status": "compatibility-launcher",
+      "category": "connector-readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-connector-sink-contracts.rs"
+    },
+    {
+      "path": "scripts/check-example-fixture-coverage.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-example-fixture-coverage.rs"
+    },
+    {
+      "path": "scripts/check-example-surface-classification.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-example-surface-classification.rs"
+    },
+    {
+      "path": "scripts/check-full-test-harness-matrix.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-full-test-harness-matrix.rs"
+    },
+    {
+      "path": "scripts/check-live-external-integration-gates.sh",
+      "status": "compatibility-launcher",
+      "category": "connector-readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-live-external-integration-gates.rs"
+    },
+    {
+      "path": "scripts/check-mutation-oracle-policy.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-mutation-oracle-policy.rs"
+    },
+    {
+      "path": "scripts/check-octet-deny-all-policy.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-octet-deny-all-policy.rs"
+    },
+    {
+      "path": "scripts/check-octet-precommit-rails.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-octet-precommit-rails.rs"
+    },
+    {
+      "path": "scripts/check-polars-feature-donor-rails.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-polars-feature-donor-rails.rs"
+    },
+    {
+      "path": "scripts/check-public-production-readiness-views.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-public-production-readiness-views.rs"
+    },
+    {
+      "path": "scripts/check-release-readiness-boundary-docs.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-release-readiness-boundary-docs.rs"
+    },
+    {
+      "path": "scripts/check-review-evidence-hygiene.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-review-evidence-hygiene.rs"
+    },
+    {
+      "path": "scripts/check-rustfmt-ratchet.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-rustfmt-ratchet.rs"
+    },
+    {
+      "path": "scripts/check-steel-comparison-readiness.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-steel-comparison-readiness.rs"
+    },
+    {
+      "path": "scripts/check-stress-property-coverage-rail.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-stress-property-coverage-rail.rs"
+    },
+    {
+      "path": "scripts/check-test-harness-waits.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-test-harness-waits.rs"
+    },
+    {
+      "path": "scripts/check-testid-contract-rail.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-testid-contract-rail.rs"
+    },
+    {
+      "path": "scripts/check-visual-regression-default-rail.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-visual-regression-default-rail.rs"
+    },
+    {
+      "path": "scripts/profile-harness-timing.sh",
+      "status": "compatibility-launcher",
+      "category": "build-wrapper",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/profile-harness-timing.rs"
+    },
+    {
+      "path": "scripts/run-mutation-oracle-rail.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/run-mutation-oracle-rail.rs"
+    },
+    {
+      "path": "scripts/run-scheduled-browser-ui-rail.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Rust-owned command orchestration; shell/Python path remains a compatibility launcher.",
+      "rust_implementation": "seaglass-script-tools/src/bin/run-scheduled-browser-ui-rail.rs"
+    },
+    {
+      "path": "scripts/check-dev-rail-control-plane.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Shell wrapper selects cargo test rails; Rust tests own the assertions.",
+      "rust_implementation": "seaglass-nickel/tests/fixture_contracts.rs"
+    },
+    {
+      "path": "scripts/check-nickel-artifact-customs.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Shell wrapper selects cargo test rails and requires a nonzero pass count; Rust tests own the assertions.",
+      "rust_implementation": "seaglass-nickel/tests/fixture_contracts.rs"
+    },
+    {
+      "path": "scripts/check-nickel-export-artifacts.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Shell wrapper selects cargo test rails and requires a nonzero pass count; Rust tests own the assertions.",
+      "rust_implementation": "seaglass-nickel/tests/fixture_contracts.rs"
+    },
+    {
+      "path": "scripts/check-example-fixture-execution-self-test.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Shell wrapper injects a proof mismatch into the nextest rail and requires the stable mismatch class; Rust tests own execution and classification.",
+      "rust_implementation": "seaglass-cli/tests/proof_carrying_examples.rs"
+    },
+    {
+      "path": "scripts/check-example-fixture-execution.sh",
+      "status": "compatibility-launcher",
+      "category": "static-checker",
+      "notes": "Shell wrapper sequences Rust checkers and nextest rails.",
+      "rust_implementation": "seaglass-script-tools/src/bin/generate-proof-fixture-manifest.rs"
+    },
+    {
+      "path": "scripts/check-true-e2e-demo.sh",
+      "status": "compatibility-launcher",
+      "category": "readiness",
+      "notes": "Shell wrapper runs seaglass-run, compares the expected CSV, and hands off to the Rust packet builder.",
+      "rust_implementation": "seaglass-script-tools/src/bin/build-true-e2e-demo-packet.rs"
+    },
+    {
+      "path": "scripts/check-ui-crate-component-contracts.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Shell wrapper sequences the cargo-script checker and cargo test rails.",
+      "rust_implementation": "scripts/check-ui-rats-backing.rs"
+    },
+    {
+      "path": "scripts/check-web-ui-component-contracts.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Shell wrapper sequences the cargo-script checker and cargo test rails.",
+      "rust_implementation": "scripts/check-web-shared-ui-boundary.rs"
+    },
+    {
+      "path": "scripts/run-browser-e2e-default-rail.sh",
+      "status": "compatibility-launcher",
+      "category": "ui-visual",
+      "notes": "Shell wrapper serves the app and runs the browser nextest profile; Rust owns the retry/flake budget and timing report.",
+      "rust_implementation": "seaglass-script-tools/src/bin/check-retry-flake-budget.rs"
+    },
+    {
+      "path": "scripts/nix-browser-bridge.py",
+      "status": "non-runtime-exception",
+      "category": "test-tool",
+      "notes": "Selenium WebDriver bridge for sandbox-local Firefox; test infrastructure, not a repository gate."
+    },
+    {
+      "path": "scripts/check-origin-master-clean.sh",
+      "status": "non-runtime-exception",
+      "category": "operator-tool",
+      "notes": "Manual release precondition: fetches origin/master and requires a clean, pushed HEAD; no rail runs it. This checkout has no origin remote, so it fails here."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/depth-sweep-2.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/depth-sweep.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/run-redteam.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/setup-fixtures.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave2/run-wave2.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave2/setup-wave2.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave3/run-wave3.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave3/setup-wave3.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave4/run-wave4.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave4/setup-wave4.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave5/run-wave5.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave5/setup-wave5.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave6/run-wave6.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
+    },
+    {
+      "path": "evidence/red-team/2026-08-21/wave6/setup-wave6.sh",
+      "status": "non-runtime-exception",
+      "category": "archived-note",
+      "notes": "Dated red-team evidence driver kept with its results; run by hand only."
     }
   ]
 }

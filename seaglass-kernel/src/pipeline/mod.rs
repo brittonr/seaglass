@@ -1,47 +1,39 @@
 mod parts {
+    include!("node/id.rs");
     include!("input.rs");
+    include!("params.rs");
     include!("config.rs");
+    include!("config/format.rs");
+    include!("config/credential.rs");
+    include!("config/credential/prose.rs");
+    include!("config/provider.rs");
+    include!("config/provider/transform.rs");
+    include!("config/io.rs");
+    include!("config/execution.rs");
     include!("spec.rs");
     include!("tests.rs");
+    include!("tests/wave8.rs");
 }
 
 /// Input-source owner module for durable pipeline input references.
 pub mod input {
-    pub use super::parts::InputSource;
+    pub use super::parts::{InputSource, NodeId, NodeIdError};
 }
 
 /// Configuration owner module for durable pipeline execution and validation settings.
 pub mod config {
     pub use super::parts::{
-        ExecutionConfig, IoConfig, Metadata, OutputMode, TransformationSpec,
-        TransformationValidation, ValidationConfig, ValidationMode, ValidationSpec,
+        ExecutionConfig, InputEndpoint, IoConfig, Metadata, OutputEndpoint, OutputMode,
+        ParquetCompression, ParquetOptions, ParsedFileFormat, ProviderEndpointRequest,
+        ProviderEndpointSpec, ProviderParameter, ProviderParameterRef, ProviderTransformSpec,
+        TransformationSpec, TransformationValidation, ValidationConfig, ValidationMode,
+        ValidationSpec, PROVIDER_TRANSFORM_TYPE_NAME,
     };
 }
 
 /// Specification owner module for durable pipeline and node contracts.
 pub mod spec {
-    pub use super::parts::{NodeSpec, PipelineSpec};
+    pub use super::parts::{NodeId, NodeIdError, NodeRoleKind, NodeSpec, PipelineSpec};
 }
 
 pub use parts::*;
-
-#[cfg(test)]
-mod owner_module_tests {
-    use super::{input, InputSource};
-
-    #[test]
-    fn input_owner_module_preserves_compatibility_export() {
-        let owner_source = input::InputSource::Node(alloc::string::String::from("node_valid"));
-        let compatibility_source = InputSource::Node(alloc::string::String::from("node_valid"));
-
-        assert_eq!(owner_source, compatibility_source);
-        assert!(owner_source.is_valid_node_ref());
-    }
-
-    #[test]
-    fn input_owner_module_flags_invalid_node_refs() {
-        let owner_source = input::InputSource::Node(alloc::string::String::from("legacy"));
-
-        assert!(!owner_source.is_valid_node_ref());
-    }
-}

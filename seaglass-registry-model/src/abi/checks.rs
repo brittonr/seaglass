@@ -20,6 +20,12 @@ pub fn validate_plugin_manifest(
     for operation in &manifest.operations {
         validate_name(NameKind::Operation, &operation.name, limits.max_name_bytes)?;
         validate_parameter_schema(&operation.parameter_schema, limits)?;
+        if let TableSchemaRef::Schema(schema) = &operation.input_schema {
+            validate_table_schema(schema, limits)?;
+        }
+        if let TableSchemaRef::Schema(schema) = &operation.output_schema {
+            validate_table_schema(schema, limits)?;
+        }
         validate_capabilities(&operation.capabilities, &manifest.provider.capabilities)?;
     }
 
@@ -30,6 +36,16 @@ pub fn validate_plugin_manifest(
     for endpoint in &manifest.sink_endpoints {
         validate_endpoint_metadata(endpoint, limits, &manifest.provider.capabilities)?;
         validate_sink_endpoint_declaration(endpoint)?;
+    }
+
+    for endpoint in &manifest.transform_endpoints {
+        validate_endpoint_metadata(endpoint, limits, &manifest.provider.capabilities)?;
+        if endpoint.mode != EndpointMode::Transform {
+            return Err(manifest_error(&format!(
+                "transform endpoint '{}' must declare mode 'transform'",
+                endpoint.name
+            )));
+        }
     }
 
     Ok(())
@@ -60,6 +76,9 @@ fn validate_endpoint_metadata(
         limits.max_endpoint_bytes,
     )?;
     validate_parameter_schema(&endpoint.parameter_schema, limits)?;
+    if let TableSchemaRef::Schema(schema) = &endpoint.table_schema {
+        validate_table_schema(schema, limits)?;
+    }
     validate_capabilities(&endpoint.capabilities, provider_capabilities)
 }
 
@@ -113,39 +132,6 @@ pub fn validate_transform_plan(plan: &TransformPlan, limits: AbiLimits) -> Resul
     Ok(())
 }
 
-/// Validate bounded data-plane payload shape.
-pub fn validate_data_plane_payload(
-    payload: &DataPlanePayload,
-    limits: AbiLimits,
-) -> Result<(), AbiError> {
-    assert!(limits.max_payload_bytes > 0);
-    assert!(limits.max_rows > 0);
-
-    if payload.byte_count > limits.max_payload_bytes {
-        return Err(limit_error("payload byte_count exceeds max_payload_bytes"));
-    }
-    if let Some(bytes) = &payload.bytes {
-        validate_count_u64(
-            "inline payload bytes",
-            bytes.len(),
-            limits.max_payload_bytes,
-        )?;
-    }
-    if let Some(row_count) = payload.row_count {
-        if row_count > limits.max_rows {
-            return Err(limit_error("row_count exceeds max_rows"));
-        }
-    }
-    if let Some(artifact_ref) = &payload.artifact_ref {
-        validate_name(
-            NameKind::ArtifactRef,
-            artifact_ref,
-            limits.max_endpoint_bytes,
-        )?;
-    }
-    Ok(())
-}
-
 /// Validate that all requested capabilities are present in the allowed policy set.
 pub fn validate_capabilities(
     requested: &[ProviderCapability],
@@ -171,7 +157,6 @@ enum NameKind {
     Endpoint,
     Parameter,
     PlanStep,
-    ArtifactRef,
 }
 
 impl NameKind {
@@ -189,7 +174,6 @@ impl NameKind {
             Self::Endpoint => "endpoint",
             Self::Parameter => "parameter",
             Self::PlanStep => "plan step",
-            Self::ArtifactRef => "artifact_ref",
         }
     }
 }
@@ -311,6 +295,7 @@ mod manifest_validation_tests {
             capabilities: vec![match mode {
                 EndpointMode::Source => ProviderCapability::SourceRead,
                 EndpointMode::Sink => ProviderCapability::SinkWrite,
+                EndpointMode::Transform => ProviderCapability::TransformExecute,
             }],
             sink_declaration: declaration,
         }
@@ -327,6 +312,7 @@ mod manifest_validation_tests {
                 EndpointMode::Sink,
                 sink_declaration,
             )],
+            transform_endpoints: Vec::new(),
         }
     }
 

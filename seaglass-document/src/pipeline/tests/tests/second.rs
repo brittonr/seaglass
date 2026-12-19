@@ -93,13 +93,6 @@
         );
     }
 
-    fn assert_root_stays_empty_after_hydrate_error(pipeline: &seaglass_types::pipeline::pipeline::Pipeline, expected: &str) {
-        assert_hydrate_validation_error(pipeline, expected);
-        assert!(
-            crate::pipeline::hydrate::hydrate(pipeline).is_err(),
-            "hydrate must not return an empty default document for invalid input"
-        );
-    }
 
     #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::path_segment_repetition, reason = "test oracle keeps the document domain visible in its searchable name"))]
     fn pipeline_with_validation(validation: seaglass_types::pipeline::validation_item::Validation) -> seaglass_types::pipeline::pipeline::Pipeline {

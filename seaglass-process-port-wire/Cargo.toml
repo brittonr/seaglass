@@ -1,0 +1,14 @@
+[package]
+license.workspace = true
+name = "seaglass-process-port-wire"
+version = "0.1.0"
+edition = "2021"
+description = "Canonical minimal-dependency wire DTOs for the seaglass.process-port.v1 protocol"
+
+[lints]
+workspace = true
+
+[dependencies]
+blake3 = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }

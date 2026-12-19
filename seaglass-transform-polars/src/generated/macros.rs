@@ -15,16 +15,128 @@ use polars::prelude::*;
 type TransformationCollection =
     Result<Vec<(String, Box<dyn TransformationDefinition>)>, RegistryError>;
 
+/// Apply a pure `f64` kernel to every value of `column` cast to `Float64`.
+///
+/// The kernel runs over the value buffer (`apply_values`) and the input validity
+/// mask is reused, so nulls stay null without per-row `Option` dispatch.
+fn map_float64_values<F>(column: &str, kernel: F) -> Expr
+where
+    F: Fn(f64) -> f64 + Copy + Send + Sync + 'static,
+{
+    col(column).strict_cast(DataType::Float64).map(
+        move |s| Ok(s.f64()?.apply_values(kernel).into_column()),
+        |_, _| Ok(Field::new("".into(), DataType::Float64)),
+    )
+}
+
+/// Apply an `f64` kernel to float columns while leaving integer columns unchanged.
+///
+/// Rounding an integer never changes it, and casting through `Float64` rounds values
+/// above 2^53 (for example `9007199254740993` becomes `9007199254740992`). The strict
+/// float cast is still applied to every non-integer column, so text keeps the existing
+/// conversion error.
+fn map_float64_values_preserving_integers<F>(column: &str, kernel: F) -> Expr
+where
+    F: Fn(f64) -> f64 + Copy + Send + Sync + 'static,
+{
+    col(column).map(
+        move |s| {
+            if s.dtype().is_integer() {
+                return Ok(s);
+            }
+            let cast = s.as_materialized_series().strict_cast(&DataType::Float64)?;
+            Ok(cast.f64()?.apply_values(kernel).into_column())
+        },
+        |_, field| {
+            let dtype = if field.dtype().is_integer() {
+                field.dtype().clone()
+            } else {
+                DataType::Float64
+            };
+            Ok(Field::new(field.name().clone(), dtype))
+        },
+    )
+}
+
+/// Logarithm bases whose libm routine is exact on powers of the base.
+const NATURAL_BASE: f64 = std::f64::consts::E;
+const COMMON_BASE: f64 = 10.0;
+const BINARY_BASE: f64 = 2.0;
+
+/// Most decimal places `Round` accepts, matching the documented 0 through 10 range.
+///
+/// Past it `x * 10^decimals` leaves the range where an `f64` keeps fractional digits, so
+/// rounding stops rounding: it adds representation noise (`1.234` becomes
+/// `1.2340000000000002` at 99 places) and, once the factor overflows to infinity, turns
+/// every value into NaN (400 places).
+const MAX_ROUND_DECIMALS: u32 = 10;
+
+/// The libm routine that is exact on powers of `base`, when there is one.
+///
+/// The change-of-base quotient is not: `ln(1000) / ln(10)` is `2.9999999999999996`,
+/// while `log10(1000)` is exactly `3.0`.
+fn exact_log_routine(base: f64) -> Option<fn(f64) -> f64> {
+    if base == NATURAL_BASE {
+        Some(f64::ln)
+    } else if base == COMMON_BASE {
+        Some(f64::log10)
+    } else if base == BINARY_BASE {
+        Some(f64::log2)
+    } else {
+        None
+    }
+}
+
 // Simple transformations with no parameters
+
+/// Absolute value with a checked signed-integer path.
+///
+/// Polars' negation wraps `i64::MIN` (and the other signed minima), silently leaving a
+/// negative value after `Abs`. Map the result once and fail the column when an integer
+/// value is still negative; floats, unsigned integers, and textual columns are unchanged.
+fn checked_abs(column: &str) -> Expr {
+    let name = column.to_string();
+    when(col(column).lt(lit(0)))
+        .then(col(column) * lit(-1))
+        .otherwise(col(column))
+        .map(
+            move |column| {
+                let overflowed = if column.dtype() == &DataType::Int128 {
+                    column
+                        .i128()?
+                        .iter()
+                        .flatten()
+                        .any(|value| value < 0)
+                } else if matches!(
+                    column.dtype(),
+                    DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+                ) {
+                    let widened = column.cast(&DataType::Int64)?;
+                    let values = widened.i64()?;
+                    let overflowed = values.iter().flatten().any(|value| value < 0);
+                    overflowed
+                } else {
+                    false
+                };
+                if overflowed {
+                    return Err(PolarsError::ComputeError(
+                        format!(
+                            "Abs cannot represent the minimum signed integer in column '{name}'; cast the column to Float64 first"
+                        )
+                        .into(),
+                    ));
+                }
+                Ok(column)
+            },
+            |_, field| Ok(field.clone()),
+        )
+}
 
 transformation! {
     "Abs", Numeric, "Calculate absolute value of numbers",
     params: [],
     execute: |args| {
-        // abs() method might not be available on Expr, using manual implementation
-        Ok(when(col(&args.column).lt(lit(0)))
-            .then(col(&args.column) * lit(-1))
-            .otherwise(col(&args.column)))
+        Ok(checked_abs(&args.column))
     },
     examples: [
         input: "-5.5" => output: "5.5", desc: "Get absolute value",
@@ -36,12 +148,10 @@ transformation! {
     "Floor", Numeric, "Round down to the nearest integer",
     params: [],
     execute: |args| {
-        Ok(col(&args.column).cast(DataType::Float64)
-            .map(|s| {
-                let chunked_array = s.f64()?;
-                let result = chunked_array.apply(|v| v.map(|x| x.floor()));
-                Ok(result.into_column())
-            }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
+        Ok(map_float64_values_preserving_integers(
+            &args.column,
+            f64::floor,
+        ))
     },
     examples: [
         input: "3.7" => output: "3.0", desc: "Round down decimal",
@@ -53,12 +163,10 @@ transformation! {
     "Ceil", Numeric, "Round up to the nearest integer",
     params: [],
     execute: |args| {
-        Ok(col(&args.column).cast(DataType::Float64)
-            .map(|s| {
-                let chunked_array = s.f64()?;
-                let result = chunked_array.apply(|v| v.map(|x| x.ceil()));
-                Ok(result.into_column())
-            }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
+        Ok(map_float64_values_preserving_integers(
+            &args.column,
+            f64::ceil,
+        ))
     },
     examples: [
         input: "3.1" => output: "4.0", desc: "Round up decimal",
@@ -70,12 +178,9 @@ transformation! {
     "Sqrt", Numeric, "Calculate square root of numbers",
     params: [],
     execute: |args| {
-        Ok(col(&args.column).cast(DataType::Float64)
-            .map(|s| {
-                let chunked_array = s.f64()?;
-                let result = chunked_array.apply(|v| v.map(|x| if x >= 0.0 { x.sqrt() } else { f64::NAN }));
-                Ok(result.into_column())
-            }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
+        // Native `sqrt` yields the platform NaN (sign bit set on x86) for negative inputs
+        // and propagates NaN payloads; this kernel keeps the canonical `f64::NAN` output.
+        Ok(map_float64_values(&args.column, |x| if x >= 0.0 { x.sqrt() } else { f64::NAN }))
     },
     examples: [
         input: "9.0" => output: "3.0", desc: "Square root of 9",
@@ -91,13 +196,28 @@ transformation! {
         "decimals": Integer = 2, hint: NumberInput, desc: "Number of decimal places"
     ],
     execute: |args, decimals| {
+        if decimals > MAX_ROUND_DECIMALS {
+            return Err(SchemaError::InvalidParameterValue {
+                parameter: "decimals".to_string(),
+                value: decimals.to_string(),
+                reason: format!("must be an integer from 0 through {MAX_ROUND_DECIMALS}"),
+            });
+        }
+        if decimals == 0 {
+            // Polars' zero-decimal kernel applies `f64::round` to every value, which is
+            // exactly `(x * 1.0).round() / 1.0`.
+            return Ok(map_float64_values_preserving_integers(
+                &args.column,
+                f64::round,
+            ));
+        }
+        // Polars' scaled kernel returns the input when the scaled result is not finite,
+        // while this formula overflows to infinity; keep the formula as a value kernel.
         let factor = 10_f64.powi(decimals as i32);
-        Ok(col(&args.column).cast(DataType::Float64)
-            .map(move |s| {
-                let chunked_array = s.f64()?;
-                let result = chunked_array.apply(|v| v.map(|x| (x * factor).round() / factor));
-                Ok(result.into_column())
-            }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
+        Ok(map_float64_values_preserving_integers(
+            &args.column,
+            move |x| (x * factor).round() / factor,
+        ))
     },
     examples: [
         input: "3.14159", params: {"decimals": "2"} => output: "3.14", desc: "Round to 2 decimal places",
@@ -111,7 +231,7 @@ transformation! {
         "value": Number, hint: NumberInput, desc: "Value to add"
     ],
     execute: |args, value| {
-        Ok(col(&args.column).cast(DataType::Float64) + lit(value))
+        Ok(col(&args.column).strict_cast(DataType::Float64) + lit(value))
     },
     examples: [
         input: "5.0", params: {"value": "3.0"} => output: "8.0", desc: "Add 3 to 5",
@@ -125,7 +245,7 @@ transformation! {
         "value": Number, hint: NumberInput, desc: "Value to subtract"
     ],
     execute: |args, value| {
-        Ok(col(&args.column).cast(DataType::Float64) - lit(value))
+        Ok(col(&args.column).strict_cast(DataType::Float64) - lit(value))
     },
     examples: [
         input: "10.0", params: {"value": "3.0"} => output: "7.0", desc: "Subtract 3 from 10",
@@ -139,7 +259,7 @@ transformation! {
         "value": Number, hint: NumberInput, desc: "Value to multiply by"
     ],
     execute: |args, value| {
-        Ok(col(&args.column).cast(DataType::Float64) * lit(value))
+        Ok(col(&args.column).strict_cast(DataType::Float64) * lit(value))
     },
     examples: [
         input: "5.0", params: {"value": "2.0"} => output: "10.0", desc: "Multiply by 2",
@@ -160,7 +280,7 @@ transformation! {
                 reason: "cannot divide by zero".to_string(),
             });
         }
-        Ok(col(&args.column).cast(DataType::Float64) / lit(value))
+        Ok(col(&args.column).strict_cast(DataType::Float64) / lit(value))
     },
     examples: [
         input: "10.0", params: {"value": "2.0"} => output: "5.0", desc: "Divide by 2",
@@ -174,12 +294,9 @@ transformation! {
         "exponent": Number, hint: NumberInput, desc: "Exponent to raise to"
     ],
     execute: |args, exponent| {
-        Ok(col(&args.column).cast(DataType::Float64)
-            .map(move |s| {
-                let chunked_array = s.f64()?;
-                let result = chunked_array.apply(|v| v.map(|x| x.powf(exponent)));
-                Ok(result.into_column())
-            }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
+        // Native `pow` specializes exponents 0.5, 1 and small integers (sqrt and repeated
+        // multiplication), which is not bit-identical to `f64::powf`.
+        Ok(map_float64_values(&args.column, move |x| x.powf(exponent)))
     },
     examples: [
         input: "2.0", params: {"exponent": "3.0"} => output: "8.0", desc: "2 to the power of 3",
@@ -188,11 +305,18 @@ transformation! {
 }
 
 transformation! {
-    "Log", Numeric, "Calculate logarithm of numbers",
+    "Log", Numeric, "Calculate logarithm of numbers (natural logarithm unless a base is given)",
     params: [
-        "base": Number = 10.0, hint: NumberInput, desc: "Logarithm base"
+        "base": Number = 2.718281828459045, hint: NumberInput, desc: "Logarithm base as a number (the default value is e)"
     ],
     execute: |args, base| {
+        if !base.is_finite() {
+            return Err(SchemaError::InvalidParameterValue {
+                parameter: "base".to_string(),
+                value: base.to_string(),
+                reason: "must be finite".to_string(),
+            });
+        }
         if base <= 0.0 || base == 1.0 {
             return Err(SchemaError::InvalidParameterValue {
                 parameter: "base".to_string(),
@@ -201,15 +325,19 @@ transformation! {
             });
         }
 
-        Ok(col(&args.column).cast(DataType::Float64)
-            .map(move |s| {
-                let chunked_array = s.f64()?;
-                let log_base = base.ln();
-                let result = chunked_array.apply(|v| v.map(|x| if x > 0.0 { x.ln() / log_base } else { f64::NAN }));
-                Ok(result.into_column())
-            }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
+        // Polars' `log` feature is not enabled for this crate.
+        let ln_base = base.ln();
+        let exact = exact_log_routine(base);
+        Ok(map_float64_values(&args.column, move |x| {
+            if x > 0.0 {
+                exact.map_or_else(|| x.ln() / ln_base, |routine| routine(x))
+            } else {
+                f64::NAN
+            }
+        }))
     },
     examples: [
+        input: "2.718281828459045" => output: "1.0", desc: "Natural log of e when no base is given",
         input: "100.0", params: {"base": "10.0"} => output: "2.0", desc: "Log base 10 of 100",
         input: "8.0", params: {"base": "2.0"} => output: "3.0", desc: "Log base 2 of 8"
     ]
@@ -229,12 +357,8 @@ transformation! {
             });
         }
 
-        Ok(col(&args.column).cast(DataType::Float64)
-            .map(move |s| {
-                let chunked_array = s.f64()?;
-                let result = chunked_array.apply(|v| v.map(|x| x % divisor));
-                Ok(result.into_column())
-            }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
+        // Rust `%` is a truncated remainder; Polars float modulo is floored.
+        Ok(map_float64_values(&args.column, move |x| x % divisor))
     },
     examples: [
         input: "10.0", params: {"divisor": "3.0"} => output: "1.0", desc: "10 mod 3 = 1",

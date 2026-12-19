@@ -26,6 +26,11 @@ const RECEIPT_DIGEST_FIELDS: &[ContractField] = &[
     field("algorithm", FieldContract::Enum(&["blake3-256"]), true),
     field("hex", FieldContract::Blake3Hex, true),
 ];
+const RECEIPT_CONTENT_ADDRESSED_DIGEST_FIELDS: &[ContractField] = &[
+    field("algorithm", FieldContract::Enum(&["blake3-256"]), true),
+    field("canonicalization", FieldContract::String, true),
+    field("hex", FieldContract::Blake3Hex, true),
+];
 const STREAMING_CHUNK_ESTIMATE_KIND: &[&str] = &["known", "unknown"];
 const STREAMING_CHUNK_ESTIMATE_FIELDS: &[ContractField] = &[
     field("chunks", FieldContract::NonNegativeInteger, false),
@@ -36,16 +41,29 @@ const STREAMING_CHUNK_ESTIMATE_FIELDS: &[ContractField] = &[
     ),
     field("reason", FieldContract::String, false),
 ];
+/// A `null`-accepting contract for a Rust `Option` field.
+///
+/// Nullable fields are declared optional as well: `to_nickel` drops null object fields, so
+/// a receipt validated through it shows the field as absent, while a null-preserving
+/// renderer shows `null`. Requiring the field would reject the first path.
+const NULLABLE_NON_NEGATIVE_INTEGER: FieldContract =
+    FieldContract::Nullable(&FieldContract::NonNegativeInteger);
+const NULLABLE_STRING: FieldContract = FieldContract::Nullable(&FieldContract::String);
+const NULLABLE_AUDIT_DIGEST: FieldContract =
+    FieldContract::Nullable(&FieldContract::Named("AuditDigest"));
+const NULLABLE_REJECTED_OUTPUT: FieldContract =
+    FieldContract::Nullable(&FieldContract::Named("RejectedOutput"));
 const RECEIPT_FACTS_FIELDS: &[ContractField] = &[
     field(
-        "first_input_file_size_bytes",
-        FieldContract::NonNegativeInteger,
-        false,
+        "file_artifacts",
+        FieldContract::Array("FileArtifact"),
+        true,
     ),
+    field("first_input_file_size_bytes", NULLABLE_NON_NEGATIVE_INTEGER, false),
     field("first_input_file_size_source", FieldContract::String, true),
     field(
         "first_input_file_size_unavailable_reason",
-        FieldContract::String,
+        NULLABLE_STRING,
         false,
     ),
     field(
@@ -53,18 +71,68 @@ const RECEIPT_FACTS_FIELDS: &[ContractField] = &[
         FieldContract::Named("StreamingChunkEstimate"),
         true,
     ),
+    field(
+        "streaming_progress",
+        FieldContract::Named("StreamingProgressFacts"),
+        true,
+    ),
+];
+const RECEIPT_STREAMING_PROGRESS_FIELDS: &[ContractField] = &[
+    field("approximate", FieldContract::Bool, true),
+    field("chunk_row_count", NULLABLE_NON_NEGATIVE_INTEGER, false),
+    field("estimate_method", FieldContract::String, true),
+    field("row_count", NULLABLE_NON_NEGATIVE_INTEGER, false),
+    field("source_byte_count", NULLABLE_NON_NEGATIVE_INTEGER, false),
+    field("unknown_reason", NULLABLE_STRING, false),
+];
+const RECEIPT_FILE_ARTIFACT_FIELDS: &[ContractField] = &[
+    field("artifact_identity", FieldContract::String, true),
+    field("digest", NULLABLE_AUDIT_DIGEST, false),
+    field("direction", FieldContract::String, true),
+    field("format", FieldContract::String, true),
+    field("platform", FieldContract::String, true),
+    field("support_decision", FieldContract::String, true),
+    field("unavailable_reason", NULLABLE_STRING, false),
+];
+const RECEIPT_EXPORT_EFFECT_FIELDS: &[ContractField] = &[
+    field("chunk_index", FieldContract::NonNegativeInteger, true),
+    field(
+        "csv_formula_policy",
+        FieldContract::Enum(&["escape", "preserve", "reject"]),
+        false,
+    ),
+    field("format", FieldContract::String, true),
+    field("node_id", FieldContract::String, true),
+    field("node_index", FieldContract::NonNegativeInteger, true),
+    field("transformation_index", FieldContract::NonNegativeInteger, true),
 ];
 const EXECUTION_RECEIPT_FIELDS: &[ContractField] = &[
     field("cache_hits", FieldContract::NonNegativeInteger, true),
     field("cache_misses", FieldContract::NonNegativeInteger, true),
     field("diagnostics", FieldContract::Array("String"), true),
+    field(
+        "execution_options_digest",
+        FieldContract::Named("ContentAddressedDigest"),
+        true,
+    ),
     field("execution_timestamp", FieldContract::Timestamp, true),
+    field(
+        "export_effects",
+        FieldContract::Array("ExportEffect"),
+        false,
+    ),
     field("facts", FieldContract::Named("ExecutionFacts"), true),
     field("nodes", FieldContract::Array("Dyn"), true),
     field("options", FieldContract::Dyn, true),
     field("output_digest", FieldContract::Named("AuditDigest"), true),
+    field(
+        "pipeline_behavior_digest",
+        FieldContract::Named("ContentAddressedDigest"),
+        true,
+    ),
     field("pipeline_digest", FieldContract::Named("AuditDigest"), true),
     field("plan", FieldContract::Dyn, true),
+    field("rejected_output", NULLABLE_REJECTED_OUTPUT, false),
     field("run_id", FieldContract::String, true),
     field(
         "schema_version",
@@ -72,16 +140,35 @@ const EXECUTION_RECEIPT_FIELDS: &[ContractField] = &[
         true,
     ),
 ];
+const REJECTED_OUTPUT_FIELDS: &[ContractField] = &[
+    field("digest", FieldContract::Named("AuditDigest"), true),
+    field("rows", FieldContract::NonNegativeInteger, true),
+];
 const EXECUTION_FAILURE_RECEIPT_FIELDS: &[ContractField] = &[
     field("cache_hits", FieldContract::NonNegativeInteger, true),
     field("cache_misses", FieldContract::NonNegativeInteger, true),
     field("diagnostics", FieldContract::Array("String"), true),
     field("error", FieldContract::String, true),
+    field(
+        "execution_options_digest",
+        FieldContract::Named("ContentAddressedDigest"),
+        true,
+    ),
     field("execution_timestamp", FieldContract::Timestamp, true),
+    field(
+        "export_effects",
+        FieldContract::Array("ExportEffect"),
+        false,
+    ),
     field("facts", FieldContract::Named("ExecutionFacts"), true),
     field("failed_phase", FieldContract::String, true),
     field("nodes", FieldContract::Array("Dyn"), true),
     field("options", FieldContract::Dyn, true),
+    field(
+        "pipeline_behavior_digest",
+        FieldContract::Named("ContentAddressedDigest"),
+        true,
+    ),
     field("pipeline_digest", FieldContract::Named("AuditDigest"), true),
     field(
         "schema_version",
@@ -91,10 +178,18 @@ const EXECUTION_FAILURE_RECEIPT_FIELDS: &[ContractField] = &[
 ];
 const RECEIPT_DEFS: &[ContractDef] = &[
     def("AuditDigest", RECEIPT_DIGEST_FIELDS),
+    def("RejectedOutput", REJECTED_OUTPUT_FIELDS),
+    def(
+        "ContentAddressedDigest",
+        RECEIPT_CONTENT_ADDRESSED_DIGEST_FIELDS,
+    ),
     def("ExecutionFailureReceipt", EXECUTION_FAILURE_RECEIPT_FIELDS),
     def("ExecutionFacts", RECEIPT_FACTS_FIELDS),
     def("ExecutionReceipt", EXECUTION_RECEIPT_FIELDS),
+    def("ExportEffect", RECEIPT_EXPORT_EFFECT_FIELDS),
+    def("FileArtifact", RECEIPT_FILE_ARTIFACT_FIELDS),
     def("StreamingChunkEstimate", STREAMING_CHUNK_ESTIMATE_FIELDS),
+    def("StreamingProgressFacts", RECEIPT_STREAMING_PROGRESS_FIELDS),
 ];
 
 pub const CONTRACT_FAMILIES: &[ContractFamily] = &[

@@ -12,6 +12,15 @@ mod keyboard;
 mod mouse;
 mod ports;
 mod viewport;
+pub(super) fn port_available(
+    node: &seaglass_types::pipeline::Node,
+    role: seaglass_kernel::editor::PortRole,
+) -> bool {
+    let Ok(facts) = seaglass_kernel::editor::node_port_role_facts(&node.durable_spec()) else {
+        return false;
+    };
+    facts.allows(role)
+}
 
 // =============================================================================
 // Imperative Shell — Event handlers that read/write state
@@ -60,11 +69,32 @@ pub fn handle_click_event(
         return;
     }
 
-    // Read state and determine action via pure function
+    // The compatibility hit-test knows only port direction. Reject hidden
+    // terminal endpoints before it can start a gesture or enqueue a command.
     let action = {
         let data = global_radio.read();
         let connecting_from = visual_state().connecting_from;
-        determine_click_action(click_pos, &data.pipeline, connecting_from)
+        let action = determine_click_action(click_pos, &data.pipeline, connecting_from);
+        let valid = match &action {
+            FlowClickAction::CreateConnection { from_id, to_id, .. } => {
+                data.pipeline.iter().any(|node| node.id == *from_id
+                    && port_available(node, seaglass_kernel::editor::PortRole::MatchedOutput))
+                    && data.pipeline.iter().any(|node| node.id == *to_id
+                        && port_available(node, seaglass_kernel::editor::PortRole::PrimaryInput))
+            }
+            FlowClickAction::StartConnection { new_connecting_from: Some((index, is_output)) } => {
+                data.pipeline.get(index.index()).is_some_and(|node| {
+                    port_available(node, if *is_output {
+                        seaglass_kernel::editor::PortRole::MatchedOutput
+                    } else {
+                        seaglass_kernel::editor::PortRole::PrimaryInput
+                    })
+                })
+            }
+            _ => true,
+        };
+        if !valid { return; }
+        action
     };
 
     // Apply the determined action (imperative shell)
@@ -84,7 +114,11 @@ pub fn handle_click_event(
             from_id,
             to_id,
         } => {
-            visual_state.write().connecting_from = new_connecting_from;
+            let mut state = visual_state.write();
+            state.connecting_from = new_connecting_from;
+            state.connecting_from_role = None;
+            state.connecting_from_unmatched = false;
+            drop(state);
             if let Err(e) = crate::services::command_integration::create_connection_with_command(
                 from_id,
                 to_id,
@@ -97,10 +131,20 @@ pub fn handle_click_event(
         FlowClickAction::StartConnection {
             new_connecting_from,
         } => {
-            visual_state.write().connecting_from = new_connecting_from;
+            let mut state = visual_state.write();
+            state.connecting_from = new_connecting_from;
+            state.connecting_from_role = new_connecting_from.map(|(_, is_output)| if is_output {
+                seaglass_kernel::editor::PortRole::MatchedOutput
+            } else {
+                seaglass_kernel::editor::PortRole::PrimaryInput
+            });
+            state.connecting_from_unmatched = false;
         }
         FlowClickAction::ClearConnection => {
-            visual_state.write().connecting_from = None;
+            let mut state = visual_state.write();
+            state.connecting_from = None;
+            state.connecting_from_role = None;
+            state.connecting_from_unmatched = false;
         }
     }
 }
@@ -167,4 +211,78 @@ pub fn handle_contextmenu_event(
     global_radio: Radio<Pipeline, crate::models::DataChannel>,
 ) {
     viewport::handle_contextmenu_event(evt, canvas_pos, world_pos, visual_state, global_radio);
+}
+
+#[cfg(test)]
+mod role_gate_tests {
+    use super::*;
+    use seaglass_kernel::pipeline::InputSource;
+    use seaglass_types::pipeline::{Node, Transformation};
+    use seaglass_kernel::editor::PortRole;
+
+    #[test]
+    fn source_with_transformations_cannot_start_an_invalid_connection() {
+        let mut source = Node::new(("source").try_into().expect("valid fixture ID"), "source");
+        source.role = Some(seaglass_kernel::pipeline::NodeRoleKind::Source);
+        assert!(port_available(&source, PortRole::MatchedOutput));
+
+        source.transformations.push(Transformation::new("ConditionalSplit", "", ""));
+        assert!(!port_available(&source, PortRole::MatchedOutput));
+        assert!(!port_available(&source, PortRole::UnmatchedOutput));
+    }
+
+    #[test]
+    fn inferred_export_sink_has_inputs_but_no_output_ports() {
+        let mut sink = Node::new(("export").try_into().expect("valid fixture ID"), "export");
+        sink.input_source = InputSource::Node("upstream".try_into().expect("valid fixture ID"));
+        sink.transformations.push(Transformation::new("Export", "", ""));
+        assert_eq!(
+            seaglass_types::pipeline::node_role_facts(&sink, None).unwrap().output_policy,
+            seaglass_types::pipeline::NodeRoleOutputPolicy::ConsumesRows,
+        );
+        assert!(port_available(&sink, PortRole::PrimaryInput));
+        assert!(!port_available(&sink, PortRole::MatchedOutput));
+
+        sink.transformations.push(Transformation::new("ConditionalSplit", "", ""));
+        assert!(!port_available(&sink, PortRole::UnmatchedOutput));
+
+        sink.role = Some(seaglass_kernel::pipeline::NodeRoleKind::Sink);
+        assert!(port_available(&sink, PortRole::PrimaryInput));
+        assert!(!port_available(&sink, PortRole::MatchedOutput));
+        assert!(!port_available(&sink, PortRole::UnmatchedOutput));
+        sink.transformations[0].enabled = false;
+        assert!(!port_available(&sink, PortRole::PrimaryInput));
+        sink.role = None;
+        assert!(port_available(&sink, PortRole::MatchedOutput));
+        assert!(port_available(&sink, PortRole::UnmatchedOutput));
+    }
+
+    #[test]
+    fn inferred_file_and_original_sources_do_not_expose_input_ports() {
+        use seaglass_kernel::pipeline::NodeRoleKind;
+
+        for input_source in [InputSource::File, InputSource::Original] {
+            let mut source = Node::new(("source").try_into().expect("valid fixture ID"), "source");
+            source.input_source = input_source;
+            assert_eq!(
+                seaglass_types::pipeline::node_role_facts(&source, None).unwrap().role,
+                NodeRoleKind::Source,
+            );
+            assert!(!port_available(&source, PortRole::PrimaryInput));
+            assert!(port_available(&source, PortRole::MatchedOutput));
+
+            let mut transformation = Transformation::new("UpperCase", "column", "");
+            transformation.enabled = false;
+            source.transformations.push(transformation);
+            assert_eq!(
+                seaglass_types::pipeline::node_role_facts(&source, None).unwrap().role,
+                NodeRoleKind::Transform,
+            );
+            assert!(port_available(&source, PortRole::PrimaryInput));
+
+            source.transformations.clear();
+            source.input_source = InputSource::Node("upstream".try_into().expect("valid fixture ID"));
+            assert!(port_available(&source, PortRole::PrimaryInput));
+        }
+    }
 }

@@ -5,6 +5,10 @@
 //! compute-backend API types. It is an imperative shell over backend-neutral
 //! request/result/table types.
 
+// thiserror derives `Self { source }` from a `#[from] source` field declaration; the
+// generated initializers trip `redundant_field_names` at the field's span.
+#![allow(clippy::redundant_field_names)]
+
 pub mod steel_mapping;
 pub mod steel_runtime_adapter;
 mod table;
@@ -110,6 +114,11 @@ pub enum RuntimeError {
 
     #[error("pipeline validation failed: {reason}")]
     PipelineValidation { reason: String },
+    #[error("invalid durable pipeline field: {source}")]
+    InvalidDurableSpec {
+        #[from]
+        source: seaglass_types::parsed::ParseError,
+    },
 
     #[error("pipeline validation failed: {reason}")]
     PipelineValidationWithReceipt {
@@ -140,6 +149,20 @@ pub enum RuntimeError {
         backend: RuntimeBackend,
         /// Stable diagnostic text.
         reason: String,
+    },
+
+    /// Execution failure that still carries the validation findings computed
+    /// before the abort, so hosts can publish requested validation reports.
+    #[error("pipeline execution failed on backend '{backend}': {reason}")]
+    ExecutionFailedWithValidationReport {
+        /// Backend selected for this failed execution.
+        backend: RuntimeBackend,
+        /// Stable diagnostic text.
+        reason: String,
+        /// Replayable failure receipt returned by the executor.
+        receipt: Box<ExecutionFailureReceipt>,
+        /// Findings computed before the failure.
+        validation_report: Box<ValidationReport>,
     },
 
     #[error("pipeline execution failed on backend '{backend}': {reason}")]
@@ -175,6 +198,10 @@ pub struct FileRuntimeRequest {
     pub input_path_override: Option<PathBuf>,
     /// Optional output file override applied after loading the durable payload.
     pub output_path_override: Option<PathBuf>,
+    /// Optional rejected-rows output override (`validation.rejected_output`).
+    pub rejected_output_override: Option<PathBuf>,
+    /// Optional failing-row policy override (`validation.on_failure`).
+    pub on_failure_override: Option<seaglass_types::pipeline::config::ValidationFailureMode>,
     /// Executor options for this run.
     pub options: ExecutionOptions,
     /// Explicit file policy for path checks and load limits.
@@ -236,6 +263,8 @@ pub struct RuntimeExecutionMetadata {
     pub backend: RuntimeBackend,
     /// Number of nodes executed by the engine.
     pub nodes_executed: usize,
+    /// Rows in the input table the engine executed against, when one was loaded.
+    pub input_rows: Option<usize>,
     /// Execution time reported by the executor.
     pub execution_time_ms: u128,
     /// Cache hits reported by the executor.
@@ -290,6 +319,8 @@ pub struct RuntimeExecutionResult {
     pub metadata: RuntimeExecutionMetadata,
     /// Stable replayable execution receipt.
     pub receipt: ExecutionReceipt,
+    /// Provider endpoint receipts from the host, when endpoints were invoked.
+    pub provider_receipts: Vec<seaglass_registry_model::ExecutionReceipt>,
     /// Backend-neutral validation summary.
     pub validation: RuntimeValidationSummary,
     /// Detailed validation findings produced during execution.
@@ -370,6 +401,16 @@ pub fn preflight_prepared_file(
     preflight_pipeline_spec(request.pipeline, false, request.options)
 }
 
+/// Execute a durable pipeline with an optional in-memory input table (pass `None` when
+/// the pipeline reads from host-authorized provider sources or files).
+pub fn execute_spec_with_optional_input(
+    pipeline: PipelineSpec,
+    input: Option<RuntimeTable>,
+    options: ExecutionOptions,
+) -> Result<RuntimeExecutionResult, RuntimeError> {
+    execute_pipeline_spec(pipeline, input, options)
+}
+
 /// Load and execute a pipeline file through the embedded runtime facade.
 pub fn execute_file(request: FileRuntimeRequest) -> Result<RuntimeExecutionResult, RuntimeError> {
     let prepared = prepare_file_runtime_request(request)?;
@@ -382,11 +423,17 @@ pub fn preflight_file(request: FileRuntimeRequest) -> Result<RuntimePreflightRes
     preflight_prepared_file(prepared)
 }
 
+fn validate_runtime_pipeline_spec(spec: &PipelineSpec) -> Result<(), RuntimeError> {
+    Pipeline::validate_durable_spec(spec)
+        .map_err(|source| RuntimeError::InvalidDurableSpec { source })
+}
+
 fn execute_pipeline_spec(
     pipeline_spec: PipelineSpec,
     input_table: Option<RuntimeTable>,
     options: ExecutionOptions,
 ) -> Result<RuntimeExecutionResult, RuntimeError> {
+    validate_runtime_pipeline_spec(&pipeline_spec)?;
     bootstrap_runtime()?;
     validate_steel_runtime_policy(&pipeline_spec, &options)?;
     let steel_evaluations =
@@ -399,12 +446,17 @@ fn execute_pipeline_spec(
     })?;
 
     let backend_pipeline_spec = pipeline_spec_without_enabled_steel_transformations(&pipeline_spec);
-    let mut pipeline = Pipeline::from_durable_spec(&backend_pipeline_spec);
+    let mut pipeline = Pipeline::from_durable_spec(&backend_pipeline_spec)
+        .map_err(|source| RuntimeError::InvalidDurableSpec { source })?;
     let mut execution =
         crate::backend::execute_runtime_pipeline(&mut pipeline, input_table, options)
             .map_err(|error| runtime_execution_error(RuntimeBackend::Polars, error))?;
     if let Some(output) = steel_output {
         execution.output = output;
+    }
+    let input_frame = pipeline.original_df.as_ref();
+    if input_frame.width() > 0 || input_frame.height() > 0 {
+        execution.metadata.input_rows = Some(input_frame.height());
     }
     execution.metadata.steel_transformations = steel_evaluations
         .into_iter()
@@ -418,6 +470,7 @@ fn execute_pipeline_spec(
         output: execution.output,
         metadata: execution.metadata,
         receipt: execution.receipt,
+        provider_receipts: execution.provider_receipts,
         validation,
         validation_report: findings,
     })
@@ -428,10 +481,12 @@ fn preflight_pipeline_spec(
     input_data_provided: bool,
     options: ExecutionOptions,
 ) -> Result<RuntimePreflightResult, RuntimeError> {
+    validate_runtime_pipeline_spec(&pipeline_spec)?;
     bootstrap_runtime()?;
     validate_steel_runtime_policy(&pipeline_spec, &options)?;
     let backend_pipeline_spec = pipeline_spec_without_enabled_steel_transformations(&pipeline_spec);
-    let mut pipeline = Pipeline::from_durable_spec(&backend_pipeline_spec);
+    let mut pipeline = Pipeline::from_durable_spec(&backend_pipeline_spec)
+        .map_err(|source| RuntimeError::InvalidDurableSpec { source })?;
     let selected =
         crate::backend::select_backend_for_pipeline(&pipeline, &options).map_err(|error| {
             RuntimeError::ExecutionFailed {
@@ -531,6 +586,18 @@ fn runtime_execution_error(
                     receipt: Box::new(failure.receipt),
                 }
             }
+            crate::executor::ExecutionFailureReceiptError::FailureWithValidationReport(
+                failure,
+                validation_report,
+            ) => {
+                let failure = *failure;
+                RuntimeError::ExecutionFailedWithValidationReport {
+                    backend,
+                    reason: failure.error,
+                    receipt: Box::new(failure.receipt),
+                    validation_report,
+                }
+            }
             crate::executor::ExecutionFailureReceiptError::ReceiptConstruction(error) => {
                 RuntimeError::ExecutionFailed {
                     backend,
@@ -550,9 +617,10 @@ fn validation_report_from_pipeline(pipeline: &Pipeline) -> ValidationReport {
 }
 
 fn validation_summary_from_findings(findings: &ValidationReport) -> RuntimeValidationSummary {
+    let counts = findings.issue_counts();
     RuntimeValidationSummary {
-        error_count: findings.errors.len(),
-        warning_count: findings.warnings.len(),
+        error_count: counts.errors,
+        warning_count: counts.warnings,
     }
 }
 
@@ -612,6 +680,7 @@ fn validation_failure_with_receipt(
             failed_phase: "validation",
             error: &reason,
             diagnostics: &diagnostics,
+            export_effects: &[],
         },
     ) {
         Ok(failure) => failure,
@@ -643,22 +712,43 @@ fn apply_file_overrides(
     pipeline: &mut Pipeline,
     request: &FileRuntimeRequest,
 ) -> Result<(), RuntimeError> {
+    if request.input_path_override.is_some() && pipeline.io.source_endpoint().is_some() {
+        return Err(validation_failure_with_receipt(
+            pipeline,
+            &request.options,
+            "input path override conflicts with the pipeline's provider source endpoint"
+                .to_string(),
+        ));
+    }
+    if request.output_path_override.is_some() && pipeline.io.sink_endpoint().is_some() {
+        return Err(validation_failure_with_receipt(
+            pipeline,
+            &request.options,
+            "output path override conflicts with the pipeline's provider sink endpoint".to_string(),
+        ));
+    }
     if let Some(input_path) = request.input_path_override.as_ref() {
         apply_input_override(pipeline, input_path)?;
     }
     if let Some(output_path) = request.output_path_override.as_ref() {
-        pipeline.io.output_file = Some(path_to_pipeline_string(output_path)?);
+        pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File(path_to_pipeline_string(output_path)?);
+    }
+    if let Some(rejected_path) = request.rejected_output_override.as_ref() {
+        pipeline.validation.rejected_output = Some(path_to_pipeline_string(rejected_path)?);
+    }
+    if let Some(mode) = request.on_failure_override {
+        pipeline.validation.on_failure = mode;
     }
     Ok(())
 }
 
 fn apply_input_override(pipeline: &mut Pipeline, input_path: &Path) -> Result<(), RuntimeError> {
     let input_path = path_to_pipeline_string(input_path)?;
-    if let Some(first_input) = pipeline.io.input_files.first_mut() {
-        *first_input = input_path;
-    } else {
-        pipeline.io.input_files.push(input_path);
-    }
+    // `--input` names *the* input, so it replaces a declared list rather than its first
+    // entry: with `input_files = ["a.csv", "b.csv"]` and `--input c.csv`, the run read
+    // `c.csv` and `b.csv` and concatenated them, with no message.
+    pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path]);
     Ok(())
 }
 
@@ -675,14 +765,22 @@ fn validate_file_runtime_io_with_receipt(
     options: &ExecutionOptions,
     policy: &RuntimeFilePolicy,
 ) -> Result<(), RuntimeError> {
-    if policy.require_input_file && !has_input_file(pipeline) {
+    if policy.require_input_file
+        && !has_input_file(pipeline)
+        && pipeline.io.source_endpoint().is_none()
+        && pipeline.io.source_endpoints().is_empty()
+    {
         return Err(validation_failure_with_receipt(
             pipeline,
             options,
             RuntimeError::MissingInputFile.to_string(),
         ));
     }
-    if policy.require_output_file && !has_output_file(pipeline) {
+    if policy.require_output_file
+        && !has_output_file(pipeline)
+        && pipeline.io.sink_endpoint().is_none()
+        && pipeline.io.sink_endpoints().is_empty()
+    {
         return Err(validation_failure_with_receipt(
             pipeline,
             options,
@@ -696,11 +794,11 @@ fn validate_file_runtime_io_with_receipt(
 }
 
 fn validate_preserves_tabular_runtime_paths(pipeline: &Pipeline) -> Result<(), String> {
-    for input_file in &pipeline.io.input_files {
+    for input_file in pipeline.io.input_files() {
         seaglass_data_io::file_formats::ensure_tabular_path_supported(input_file)
             .map_err(|error| error.to_string())?;
     }
-    if let Some(output_file) = pipeline.io.output_file.as_ref() {
+    if let Some(output_file) = pipeline.io.output_file() {
         seaglass_data_io::file_formats::ensure_tabular_path_supported(output_file)
             .map_err(|error| error.to_string())?;
     }
@@ -710,7 +808,7 @@ fn validate_preserves_tabular_runtime_paths(pipeline: &Pipeline) -> Result<(), S
 fn has_input_file(pipeline: &Pipeline) -> bool {
     pipeline
         .io
-        .input_files
+        .input_files()
         .iter()
         .any(|input_file| !input_file.trim().is_empty())
 }
@@ -718,8 +816,7 @@ fn has_input_file(pipeline: &Pipeline) -> bool {
 fn has_output_file(pipeline: &Pipeline) -> bool {
     pipeline
         .io
-        .output_file
-        .as_ref()
+        .output_file()
         .is_some_and(|output_file| !output_file.trim().is_empty())
 }
 
@@ -747,7 +844,7 @@ fn resolved_input_load_policy(
     policy
         .input_load_policy
         .clone()
-        .or_else(|| Some(FileLoadPolicy::for_input_files(&pipeline.io.input_files)))
+        .or_else(|| Some(FileLoadPolicy::for_input_files(pipeline.io.input_files())))
 }
 
 #[cfg(test)]
@@ -761,6 +858,27 @@ mod tests {
     const PRESERVES_REJECTION_MONTH: u32 = 7;
     const PRESERVES_REJECTION_DAY: u32 = 19;
     const PRESERVES_REJECTION_ARTIFACT_COUNT: usize = 2;
+
+    #[test]
+    fn the_input_override_replaces_the_declared_file_list() {
+        // With `input_files = ["a.csv", "b.csv"]` and `--input c.csv`, the run replaced only
+        // the first entry and concatenated `c.csv` with `b.csv`, with no message.
+        let mut pipeline = Pipeline::new();
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![
+            "a.csv".to_string(),
+            "b.csv".to_string(),
+        ]);
+
+        apply_input_override(&mut pipeline, std::path::Path::new("c.csv"))
+            .expect("a relative override path is accepted");
+
+        match &pipeline.io.input {
+            seaglass_kernel::pipeline::InputEndpoint::Files(files) => {
+                assert_eq!(files, &["c.csv".to_string()]);
+            }
+            other => panic!("expected a file list, got {other:?}"),
+        }
+    }
 
     #[test]
     fn validation_failure_preserves_reason_when_receipt_timestamp_missing() {
@@ -801,8 +919,10 @@ mod tests {
     #[test]
     fn runtime_preserves_gate_records_unsupported_facts_before_path_checks() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec!["missing-source.pr".to_string()];
-        pipeline.io.output_file = Some("missing-sink.prb".to_string());
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["missing-source.pr".to_string()]);
+        pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File("missing-sink.prb".to_string());
         let mut options = ExecutionOptions {
             execution_timestamp: Some(
                 Utc.with_ymd_and_hms(
@@ -930,10 +1050,110 @@ mod tests {
         assert!(matches!(error, RuntimeError::SteelUnsupportedPolicy { .. }));
     }
 
+    #[test]
+    fn direct_spec_entrypoints_reject_invalid_version() {
+        use seaglass_types::parsed::ParseError;
+
+        let mut spec = passthrough_pipeline_spec();
+        spec.version = "invalid".to_string();
+        for result in [
+            execute_in_memory(InMemoryRuntimeRequest {
+                pipeline: spec.clone(),
+                input: one_row_table(),
+                options: ExecutionOptions::default(),
+            })
+            .map(|_| ()),
+            preflight_in_memory(InMemoryRuntimeRequest {
+                pipeline: spec,
+                input: one_row_table(),
+                options: ExecutionOptions::default(),
+            })
+            .map(|_| ()),
+        ] {
+            assert!(
+                matches!(
+                    result,
+                    Err(RuntimeError::InvalidDurableSpec {
+                        source: ParseError::InvalidFormat { field: "version", value }
+                    }) if value == "invalid"
+                ),
+                "expected typed error for invalid version"
+            );
+        }
+    }
+
+    #[test]
+    fn pipeline_wire_rejects_inline_endpoint_credentials() {
+        let authority = "postgres://user:password@host/db";
+        for (field, endpoint_name, param_name, param_value, secret) in [
+            (
+                "source_endpoint",
+                "incoming",
+                "dsn_ref",
+                authority,
+                authority,
+            ),
+            (
+                "source_endpoint",
+                "incoming",
+                "dsn_ref",
+                "violet-anvil",
+                "violet-anvil",
+            ),
+            (
+                "sink_endpoint",
+                "outgoing",
+                "api_token",
+                "violet-anvil",
+                "violet-anvil",
+            ),
+            ("sink_endpoint", authority, "partition", "today", authority),
+            (
+                "source_endpoint",
+                "incoming",
+                "tag",
+                "Bearer violet-anvil",
+                "violet-anvil",
+            ),
+            (
+                "source_endpoint",
+                "incoming",
+                "tag",
+                "cOoKiE: session=violet-anvil",
+                "violet-anvil",
+            ),
+        ] {
+            let mut wire = serde_json::to_value(passthrough_pipeline_spec())
+                .expect("valid pipeline should serialize");
+            let io = wire["io"].as_object_mut().expect("pipeline io object");
+            if field == "source_endpoint" {
+                io.remove("input_files");
+            } else {
+                io.remove("output_file");
+            }
+            io.insert(
+                field.to_string(),
+                serde_json::json!({
+                    "provider": "plugin:warehouse",
+                    "endpoint": endpoint_name,
+                    "params": std::collections::BTreeMap::from([(param_name, param_value)]),
+                }),
+            );
+            let reason = serde_json::from_value::<PipelineSpec>(wire)
+                .expect_err("invalid provider request must fail at the wire boundary")
+                .to_string();
+            assert!(reason.contains("inline credential"), "{reason}");
+            assert!(!reason.contains(secret), "{reason}");
+        }
+    }
+
     fn passthrough_pipeline_spec() -> PipelineSpec {
         const TEST_CREATED_AT: &str = "2026-01-01T00:00:00Z";
 
-        let node = NodeSpec::new("node-1", "passthrough");
+        let node = NodeSpec::new(
+            ("node-1").try_into().expect("valid fixture ID"),
+            "passthrough",
+        );
         let mut pipeline = PipelineSpec::new(TEST_CREATED_AT.to_string());
         pipeline.pipeline = vec![node];
         pipeline
@@ -941,16 +1161,16 @@ mod tests {
 
     fn one_row_table() -> RuntimeTable {
         const TEST_VALUE: i64 = 1;
-        RuntimeTable::new(vec![
-            RuntimeColumn::integers("value", [TEST_VALUE]).unwrap(),
-        ])
-        .unwrap()
+        RuntimeTable::new(vec![RuntimeColumn::integers("value", [TEST_VALUE]).unwrap()]).unwrap()
     }
 
     fn steel_pipeline_spec(type_name: &str) -> PipelineSpec {
         const TEST_CREATED_AT: &str = "2026-01-01T00:00:00Z";
 
-        let mut node = NodeSpec::new("node-1", "steel node");
+        let mut node = NodeSpec::new(
+            ("node-1").try_into().expect("valid fixture ID"),
+            "steel node",
+        );
         node.transformations.push(TransformationSpec {
             type_name: type_name.to_string(),
             column: "value".to_string(),

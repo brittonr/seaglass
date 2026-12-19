@@ -1,5 +1,7 @@
 static TEMP_WORKSPACE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+const INPUT_FIXTURE: &str = "examples/audit-receipts/input.csv";
+const PIPELINE_FIXTURE: &str = "examples/audit-receipts/pipeline.ncl";
 const EXECUTION_TIMESTAMP: &str = "2026-05-05T00:00:00Z";
 const SUCCESS_MESSAGE: &str = "dogfood cache regression passed: fresh-miss warm-hit invalidation disabled-cache skip-unchanged";
 
@@ -15,6 +17,12 @@ pub enum Error {
     #[error("failed to remove temporary directory {path}: {source}")]
     RemoveTempDir {
         path: std::path::PathBuf,
+        source: std::io::Error,
+    },
+    #[error("failed to copy {from} to {to}: {source}")]
+    CopyFixture {
+        from: std::path::PathBuf,
+        to: std::path::PathBuf,
         source: std::io::Error,
     },
     #[error("failed to remove {path}: {source}")]
@@ -55,9 +63,10 @@ pub enum Error {
         expected: bool,
         actual: bool,
     },
-    #[error("receipt {path} expected schema_version=1, got {actual}")]
+    #[error("receipt {path} expected schema_version={expected}, got {actual}")]
     SchemaVersion {
         path: std::path::PathBuf,
+        expected: u64,
         actual: u64,
     },
     #[error("receipt {path} missing non-empty pipeline_digest.hex")]
@@ -115,19 +124,19 @@ struct PipelineDigest {
 
 pub fn run(repo_root: &std::path::Path, args: &[String]) -> Result<Report> {
     debug_assert!(!repo_root.as_os_str().is_empty());
+    debug_assert!(!INPUT_FIXTURE.is_empty());
 
     if !args.is_empty() {
         return Err(Error::Usage);
     }
 
     let workspace = files::TempWorkspace::create()?;
-    for (name, content) in [
-        ("input.csv", crate::dogfood::CLI_INPUT),
-        ("pipeline.ncl", crate::dogfood::CLI_PIPELINE),
-    ] {
-        let path = workspace.path.join(name);
-        std::fs::write(&path, content).map_err(|source| Error::WriteFile { path, source })?;
-    }
+    files::copy_fixture(repo_root, INPUT_FIXTURE, &workspace.path.join("input.csv"))?;
+    files::copy_fixture(
+        repo_root,
+        PIPELINE_FIXTURE,
+        &workspace.path.join("pipeline.ncl"),
+    )?;
 
     cases::replay_case(repo_root, &workspace.path)?;
     cases::disabled_case(repo_root, &workspace.path)?;

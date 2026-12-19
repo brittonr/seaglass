@@ -10,7 +10,7 @@ impl CsvDelimiterDetector {
     pub fn detect(content: &str) -> char {
         let first_line = content.lines().next().unwrap_or("");
 
-        if first_line.is_empty() {
+        if content.is_empty() {
             return ','; // Default to comma
         }
 
@@ -19,7 +19,7 @@ impl CsvDelimiterDetector {
         let mut best_separator_char = ',';
 
         for &separator_char in &Self::DELIMITERS {
-            let count = first_line.chars().filter(|&c| c == separator_char).count();
+            let count = unquoted_separator_count(first_line, separator_char);
             if count > max_count {
                 max_count = count;
                 best_separator_char = separator_char;
@@ -53,7 +53,7 @@ impl CsvDelimiterDetector {
             let mut consistent_count = None;
 
             for line in &lines {
-                let count = line.chars().filter(|&c| c == separator_char).count();
+                let count = unquoted_separator_count(line, separator_char);
 
                 // Award points for having delimiters
                 if count > 0 {
@@ -95,15 +95,33 @@ impl CsvDelimiterDetector {
         }
 
         // Check if delimiter usage is consistent across lines
-        let first_count = lines[0].chars().filter(|&c| c == delimiter).count();
+        let first_count = unquoted_separator_count(lines[0], delimiter);
 
         if first_count == 0 {
             return false; // Delimiter not found
         }
 
         lines.iter().skip(1).all(|line| {
-            let count = line.chars().filter(|&c| c == delimiter).count();
+            let count = unquoted_separator_count(line, delimiter);
             count == first_count || count == 0 // Allow empty lines
         })
+    }
+}
+
+/// Count separators that fall outside double-quoted fields.
+///
+/// Quoted fields legitimately contain other delimiter candidates, so counting
+/// raw characters ranks those candidates above the real separator. Field
+/// boundaries come from the shared CSV record helper so detection and reading
+/// agree on quoting. Non-ASCII separators keep the plain character scan because
+/// that helper is byte-oriented.
+fn unquoted_separator_count(line: &str, separator: char) -> usize {
+    match u8::try_from(separator) {
+        Ok(separator_byte) if separator_byte.is_ascii() => {
+            crate::delimited::records::fields(line, separator_byte, Some(b'"'))
+                .count()
+                .saturating_sub(1)
+        }
+        _ => line.chars().filter(|&c| c == separator).count(),
     }
 }

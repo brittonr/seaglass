@@ -20,18 +20,26 @@ path = "src/runner.rs"
 [dependencies]
 # Core functionality
 seaglass-command-model = { path = "../seaglass-command-model" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-kernel = { path = "../seaglass-kernel" }
 seaglass-pipeline-io = { path = "../seaglass-pipeline-io" }
 seaglass-preserves = { path = "../seaglass-preserves" }
 seaglass-platform = { path = "../seaglass-platform" }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
 seaglass-runtime = { path = "../seaglass-runtime" }
+seaglass-sql = { path = "../seaglass-sql" }
 seaglass-sample-data-provider = { path = "../seaglass-sample-data-provider" }
 seaglass-types = { path = "../seaglass-types" }
 seaglass-validation-io = { path = "../seaglass-validation-io" }
+seaglass-connector-local-file = { path = "../seaglass-connector-local-file" }
+seaglass-transform-registry = { path = "../seaglass-transform-registry", default-features = false }
+seaglass-plugin-host = { path = "../seaglass-plugin-host" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
 seaglass-config-nickel = { path = "../seaglass-config-nickel", features = ["registry-contracts"] }
 seaglass-transformations = { path = "../seaglass-transformations" }
 seaglass-display-model = { path = "../seaglass-display-model" }
 seaglass-dataframe-display-adapter = { path = "../seaglass-dataframe-display-adapter" }
+seaglass-viewmodel = { path = "../seaglass-viewmodel" }
 
 # CLI framework
 clap = { version = "4.5.38", features = ["derive"] }
@@ -53,6 +61,14 @@ chrono = "0.4"
 [[test]]
 name = "audit_receipt_acceptance"
 path = "tests/audit/receipt/acceptance.rs"
+
+[[test]]
+name = "audit_receipt_examples"
+path = "tests/audit/receipt/examples.rs"
+
+[[test]]
+name = "cli_example_pipelines"
+path = "tests/cli/example/pipelines.rs"
 
 [[test]]
 name = "cli_flags"
@@ -77,6 +93,14 @@ path = "tests/cli/pipeline/e2e.rs"
 [[test]]
 name = "cli_runtime_parity"
 path = "tests/cli/runtime/parity.rs"
+
+[[test]]
+name = "cli_root_examples"
+path = "tests/cli/root/examples.rs"
+
+[[test]]
+name = "cli_true_e2e_duplicate_ids"
+path = "tests/cli/root/duplicate/ids.rs"
 
 [[test]]
 name = "cli_transformations"
@@ -111,11 +135,14 @@ name = "schema_discovery_cli"
 path = "tests/schema/discovery/cli.rs"
 
 [dev-dependencies]
+seaglass-pipeline = { path = "../seaglass-pipeline" }
 seaglass-runtime-fixtures = { path = "../test-support/seaglass-runtime-fixtures" }
 seaglass-content-identity = { path = "../seaglass-content-identity" }
-seaglass-viewmodel = { path = "../seaglass-viewmodel" }
 tempfile = "3.10"
 polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy", "regex", "temporal", "dtype-datetime", "dtype-date", "dtype-struct"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1.1", features = ["fs"] }
 
 [features]
 default = []

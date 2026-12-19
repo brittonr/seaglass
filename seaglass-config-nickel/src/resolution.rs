@@ -1,7 +1,8 @@
 //! Automatic resolution of bundled Nickel stdlib files.
 //!
-//! On native: materializes embedded stdlib to a temp directory (once per
-//! process) and returns the path for Nickel's import resolver.
+//! On native: materializes embedded stdlib to a fresh private temp directory
+//! that is removed when its owner drops, and exposes the path for Nickel's import
+//! resolver.
 //!
 //! On WASM: preprocesses source strings to inline stdlib content in place
 //! of `import "X.ncl"` expressions, since WASM has no filesystem.
@@ -81,86 +82,98 @@ pub fn stdlib_filenames() -> &'static [&'static str] {
 // ---------------------------------------------------------------------------
 
 #[cfg(not(target_arch = "wasm32"))]
-mod native {
-    use super::*;
-    static STDLIB_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    static STDLIB_INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+mod native;
 
-    fn io_error(operation: &str, path: &std::path::Path, error: std::io::Error) -> std::io::Error {
-        std::io::Error::new(
-            error.kind(),
-            format!("{operation} '{}': {error}", path.display()),
-        )
-    }
+/// Prefix of every materialized stdlib directory under the temp root.
+pub const STDLIB_DIR_PREFIX: &str = "seaglass-config-nickel-stdlib-";
 
-    #[cfg_attr(
-        any(dylint, dylint_lib = "tigerstyle"),
-        allow(
-            tigerstyle::ambient_env,
-            reason = "native stdlib materialization shell owns host temporary-directory discovery"
-        )
-    )]
-    fn default_stdlib_dir() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!(
-            "seaglass-config-nickel-stdlib-{}",
-            std::process::id()
-        ))
-    }
+/// Number of seconds in one day (`24 * 60 * 60`).
+const SECONDS_PER_DAY: u64 = 86_400;
 
-    /// Materialize every embedded stdlib file under `dir`.
-    ///
-    /// The caller should only publish/cache `dir` after this function returns
-    /// success; failures include the operation and path that failed.
-    pub fn materialize_stdlib_at(dir: &std::path::Path) -> std::io::Result<()> {
-        std::fs::create_dir_all(dir)
-            .map_err(|error| io_error("create stdlib directory", dir, error))?;
+/// Age after which an ownerless stdlib directory is treated as stale.
+const STALE_STDLIB_DIR_AGE: std::time::Duration = std::time::Duration::from_secs(SECONDS_PER_DAY);
 
-        let bundled_files = embedded_stdlib();
-        for (filename, content) in &bundled_files {
-            let path = dir.join(filename);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|error| io_error("create stdlib parent directory", parent, error))?;
-            }
-            std::fs::write(&path, content)
-                .map_err(|error| io_error("write stdlib file", &path, error))?;
+/// Best-effort sweep of stdlib directories whose owner never dropped.
+///
+/// A killed process (`SIGKILL`, `std::process::abort`, an OOM kill) skips `TempDir`'s
+/// cleanup, and each evaluation materializes one directory, so a repeated test or batch
+/// run can leave thousands behind and fill the temp filesystem. Only entries with the
+/// stdlib prefix and an old modification time are removed; failures are ignored because
+/// the sweep must never fail an evaluation.
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::ambient_env,
+        reason = "the temp root is process configuration owned by this shell boundary"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::ambient_clock,
+        reason = "stale-directory age needs the wall clock; it does not affect evaluation output"
+    )
+)]
+fn sweep_stale_stdlib_dirs() {
+    // One scan per process: every evaluation materializes a directory, and a repeated
+    // scan of a large temp root would cost more than it saves.
+    static SWEPT: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    SWEPT.get_or_init(|| {
+        sweep_stale_stdlib_dirs_in(
+            &std::env::temp_dir(),
+            std::time::SystemTime::now(),
+            STALE_STDLIB_DIR_AGE,
+        );
+    });
+}
+
+/// Functional core: remove `STDLIB_DIR_PREFIX` directories older than `max_age`.
+fn sweep_stale_stdlib_dirs_in(
+    base: &std::path::Path,
+    now: std::time::SystemTime,
+    max_age: std::time::Duration,
+) {
+    debug_assert!(
+        !STDLIB_DIR_PREFIX.is_empty(),
+        "stdlib directory prefix must not be empty"
+    );
+    debug_assert!(
+        !base.as_os_str().is_empty(),
+        "sweep base path must not be empty"
+    );
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with(STDLIB_DIR_PREFIX) {
+            continue;
         }
-
-        Ok(())
-    }
-
-    /// Returns a directory containing the stdlib `.ncl` files.
-    ///
-    /// Lazily initialized — first successful call writes files, subsequent
-    /// calls return the cached path. Failed materialization is not cached.
-    /// Thread-safe via `OnceLock`.
-    pub fn try_stdlib_dir() -> std::io::Result<std::path::PathBuf> {
-        if let Some(dir) = STDLIB_DIR.get() {
-            return Ok(dir.clone());
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_dir() {
+            continue;
         }
-        let _init_guard = STDLIB_INIT.lock().map_err(|error| {
-            std::io::Error::other(format!("lock stdlib materialization: {error}"))
-        })?;
-        if let Some(dir) = STDLIB_DIR.get() {
-            return Ok(dir.clone());
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        let Ok(age) = now.duration_since(modified) else {
+            continue;
+        };
+        if age < max_age {
+            continue;
         }
-        let dir = default_stdlib_dir();
-        materialize_stdlib_at(&dir)?;
-
-        match STDLIB_DIR.set(dir.clone()) {
-            Ok(()) => Ok(dir),
-            Err(existing) => Ok(existing),
-        }
-    }
-
-    /// Compatibility wrapper for callers that import `stdlib_dir` directly.
-    pub fn stdlib_dir() -> std::io::Result<std::path::PathBuf> {
-        try_stdlib_dir()
+        // Best effort: another process may be removing it, or the entry may be busy.
+        let _swept = std::fs::remove_dir_all(entry.path());
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{materialize_stdlib_at, stdlib_dir, try_stdlib_dir};
+pub use native::{materialize_stdlib_at, try_stdlib_dir, StdlibDir};
 
 // ---------------------------------------------------------------------------
 // WASM: preprocess import statements by inlining stdlib content
@@ -265,3 +278,6 @@ fn replace_imports_skip_comments(input: ImportReplacement<'_>) -> String {
 
     result
 }
+
+#[cfg(test)]
+mod tests;

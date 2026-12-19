@@ -87,7 +87,6 @@ impl RuleCollectionService {
     }
 
     /// Add rules to a collection.
-    /// Tiger Style: Pre-allocate capacity for potential additions.
     pub fn add_rules_to_collection_at(
         &mut self,
         collection_id: &str,
@@ -103,7 +102,6 @@ impl RuleCollectionService {
             .get_mut(collection_id)
             .ok_or_else(|| RuleCollectionError::CollectionNotFound(collection_id.to_string()))?;
 
-        // Tiger Style: Reserve capacity for maximum possible additions to avoid reallocations.
         collection.rules.reserve(rules.len());
         collection.rule_order.reserve(rules.len());
 

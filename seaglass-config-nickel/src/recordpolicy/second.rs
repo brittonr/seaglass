@@ -107,6 +107,14 @@ fn validate_transformation_params(
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
 fn param_rule_for_transform(transformation_type: &str) -> ParamRule {
     match transformation_type {
+        TRANSFORM_SUBSTRING => ParamRule {
+            required: SUBSTRING_REQUIRED_PARAMS,
+            allowed: SUBSTRING_ALLOWED_PARAMS,
+        },
+        TRANSFORM_ADD_DAYS => ParamRule {
+            required: ADD_DAYS_REQUIRED_PARAMS,
+            allowed: ADD_DAYS_REQUIRED_PARAMS,
+        },
         TRANSFORM_SPLIT => ParamRule {
             required: SPLIT_REQUIRED_PARAMS,
             allowed: SPLIT_ALLOWED_PARAMS,
@@ -119,9 +127,17 @@ fn param_rule_for_transform(transformation_type: &str) -> ParamRule {
             required: VALUE_MAP_REQUIRED_PARAMS,
             allowed: VALUE_MAP_ALLOWED_PARAMS,
         },
+        TRANSFORM_FILL_NULL => ParamRule {
+            required: FILL_NULL_REQUIRED_PARAMS,
+            allowed: FILL_NULL_REQUIRED_PARAMS,
+        },
         TRANSFORM_PARSE_DATE | TRANSFORM_FORMAT_DATE => ParamRule {
             required: DATE_REQUIRED_PARAMS,
             allowed: DATE_ALLOWED_PARAMS,
+        },
+        TRANSFORM_RENAME_COLUMN => ParamRule {
+            required: RENAME_REQUIRED_PARAMS,
+            allowed: RENAME_REQUIRED_PARAMS,
         },
         TRANSFORM_CONCATENATE => ParamRule {
             required: NO_PARAM_NAMES,
@@ -229,8 +245,7 @@ fn validate_regex_validation_rule(
     if !matches!(rule.rule.as_deref(), Some(VALIDATION_RULE_REGEX)) {
         return;
     }
-    if matches!(rule.pattern.as_ref(), Some(TextFact::String(pattern)) if !pattern.trim().is_empty())
-    {
+    if matches!(rule.pattern.as_ref(), Some(TextFact::String(_))) {
         return;
     }
     let field = rule.field.as_deref().unwrap_or(FIELD_FIELD);

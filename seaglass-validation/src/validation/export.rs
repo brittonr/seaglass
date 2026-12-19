@@ -111,7 +111,7 @@ impl ValidationExportService {
         &self,
         rules: &[crate::advanced::AdvancedValidationRule],
     ) -> Result<String, ValidationExportError> {
-        seaglass_nickel::to_nickel(&rules)
+        seaglass_nickel_eval::to_nickel(&rules)
             .map_err(|e| ValidationExportError::Serialization(e.to_string()))
     }
 

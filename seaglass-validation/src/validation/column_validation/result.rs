@@ -27,7 +27,6 @@ impl ValidationResult {
             message.len()
         );
 
-        // Tiger Style: Avoid cloning by moving the string into the first usage and sharing reference
         let error_message = message.clone(); // Only clone once for the errors vec
         Self {
             is_valid: false,
@@ -63,18 +62,15 @@ impl ValidationResult {
             "Errors collection exceeds maximum"
         );
 
-        // Tiger Style: Check bounds before adding to prevent unbounded growth
         if self.errors.len() >= MAX_VALIDATION_ERRORS {
             self.is_valid = false;
             return true;
         }
 
-        // Tiger Style: Clone once and reuse reference to avoid double clone
         let error_message = message.clone();
         self.errors.push(error_message);
         self.is_valid = false;
 
-        // Tiger Style: Check issues bound
         if self.issues.len() < MAX_VALIDATION_ISSUES {
             self.issues.push(ValidationIssue {
                 severity: seaglass_ui_model::Severity::Error,
@@ -94,7 +90,6 @@ impl ValidationResult {
     }
 
     // Overloaded version for compatibility
-    /// Tiger Style: Pre-allocate and avoid redundant clones in loops.
     pub fn add_error_with_context(
         &mut self,
         message: String,
@@ -116,14 +111,11 @@ impl ValidationResult {
         self.errors.push(message.clone());
         self.is_valid = false;
 
-        // Tiger Style: Reserve capacity to avoid reallocations during loop.
         self.issues.reserve(columns.len());
         self.affected_nodes.reserve(nodes.len());
 
-        // Tiger Style: Use Cow and Arc to minimize clones - share the affected_columns Vec
         let shared_columns = std::sync::Arc::new(columns.clone());
 
-        // Tiger Style: Clone message only once instead of in every loop iteration
         let shared_message = &message;
 
         for col in &columns {
@@ -132,13 +124,11 @@ impl ValidationResult {
                 message: shared_message.clone(),
                 column: Some(col.clone()),
                 node_id: None,
-                // Tiger Style: Convert Arc back to Vec for compatibility - still saves clones in loop
                 affected_columns: (*shared_columns).clone(),
                 affected_transformations: Vec::with_capacity(4),
             });
         }
 
-        // Tiger Style: Extend is more efficient than repeated push for known-size collections.
         self.affected_nodes.extend(nodes);
 
         debug_assert!(
@@ -155,16 +145,13 @@ impl ValidationResult {
             "Warnings collection exceeds maximum"
         );
 
-        // Tiger Style: Check bounds before adding to prevent unbounded growth
         if self.warnings.len() >= MAX_VALIDATION_WARNINGS {
             return true;
         }
 
-        // Tiger Style: Clone once and reuse reference to avoid double clone
         let warning_message = message.clone();
         self.warnings.push(warning_message);
 
-        // Tiger Style: Check issues bound
         if self.issues.len() < MAX_VALIDATION_ISSUES {
             self.issues.push(ValidationIssue {
                 severity: seaglass_ui_model::Severity::Warning,
@@ -184,7 +171,6 @@ impl ValidationResult {
     }
 
     // Overloaded version for compatibility
-    /// Tiger Style: Pre-allocate and avoid redundant clones in loops.
     pub fn add_warning_with_context(
         &mut self,
         message: String,
@@ -205,14 +191,11 @@ impl ValidationResult {
 
         self.warnings.push(message.clone());
 
-        // Tiger Style: Reserve capacity to avoid reallocations during loop.
         self.issues.reserve(columns.len());
         self.affected_nodes.reserve(nodes.len());
 
-        // Tiger Style: Use Arc to minimize clones - share the affected_columns Vec
         let shared_columns = std::sync::Arc::new(columns.clone());
 
-        // Tiger Style: Clone message only once instead of in every loop iteration
         let shared_message = &message;
 
         for col in &columns {
@@ -221,13 +204,11 @@ impl ValidationResult {
                 message: shared_message.clone(),
                 column: Some(col.clone()),
                 node_id: None,
-                // Tiger Style: Convert Arc back to Vec for compatibility - still saves clones in loop
                 affected_columns: (*shared_columns).clone(),
                 affected_transformations: Vec::with_capacity(4),
             });
         }
 
-        // Tiger Style: Extend is more efficient than repeated push for known-size collections.
         self.affected_nodes.extend(nodes);
 
         debug_assert!(

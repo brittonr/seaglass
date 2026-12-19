@@ -66,20 +66,20 @@ impl TransformationDefinition for RegexReplaceTransformation {
                     parameter: "replacement".to_string(),
                 })?;
 
-        // Validate regex input without hidden process state.
-        seaglass_types::regex_cache::compile_regex_pattern(pattern).map_err(|e| {
+        let regex_source = resolve_regex_pattern(pattern).map_err(|reason| {
             SchemaError::InvalidParameterValue {
                 parameter: "pattern".to_string(),
                 value: pattern.clone(),
-                reason: format!("Invalid regex: {e}"),
+                reason,
             }
         })?;
 
-        // Use str().replace_all for regex replacement
-        Ok(col(&args.column).str().replace_all(
-            lit(pattern.clone()),
+        // `literal = false`: match the regex and expand `$1`/`${name}` capture references
+        // in `replacement`.
+        Ok(crate::implementations::text::common::text_source(&args.column).str().replace_all(
+            lit(regex_source),
             lit(replacement.clone()),
-            true,
+            false,
         ))
     }
 
@@ -87,6 +87,7 @@ impl TransformationDefinition for RegexReplaceTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_params(params, &["pattern", "replacement"])?;
         // Check required parameters
         for param in &["pattern", "replacement"] {
             if !params.contains_key(*param) {
@@ -94,14 +95,13 @@ impl TransformationDefinition for RegexReplaceTransformation {
             }
         }
 
-        // Validate regex input without hidden process state.
         if let Some(pattern) = params.get("pattern") {
-            if let Err(e) = seaglass_types::regex_cache::compile_regex_pattern(pattern) {
-                return Err(ParamValidationError::InvalidParameter {
+            resolve_regex_pattern(pattern).map_err(|message| {
+                ParamValidationError::InvalidParameter {
                     parameter: "pattern".to_string(),
-                    message: format!("Invalid regex: {e}"),
-                });
-            }
+                    message,
+                }
+            })?;
         }
 
         Ok(())

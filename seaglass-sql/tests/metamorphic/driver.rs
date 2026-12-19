@@ -14,6 +14,9 @@ pub struct QueryPlan {
     pub order_by: Option<&'static str>,
     /// (left, right, on-condition) for join shapes.
     pub join: Option<(&'static str, &'static str, String)>,
+    /// Seed of the plan's EET rewrites (random `p`, `p'`, `e'`, and rule
+    /// choices); generated at test time.
+    pub eet_seed: u64,
 }
 
 impl QueryPlan {
@@ -82,6 +85,16 @@ impl QueryPlan {
 pub struct CaseSummary {
     pub applied_count: usize,
     pub family_counts: Vec<(&'static str, usize)>,
+    pub eet_rule_counts: std::collections::BTreeMap<EetRule, usize>,
+    pub skipped: Vec<RewriteSkip>,
+}
+
+/// A rewrite the run could not decide: the translator refused it, or EET
+/// could not type the plan. Skips are reported and never count as applied.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RewriteSkip {
+    pub family: &'static str,
+    pub reason: String,
 }
 
 /// Register the deterministic in-memory fixtures used by every plan.
@@ -159,6 +172,61 @@ pub fn run_metamorphic_case(
     engine: &mut seaglass_sql::engine::WasmEngine,
     plan: &QueryPlan,
 ) -> Result<CaseSummary, String> {
+    run_metamorphic_case_with(engine, plan, EetMutation::None)
+}
+
+/// One rewritten query and, for EET, the rules that produced it.
+struct PendingRewrite {
+    sql: String,
+    eet_rules: std::collections::BTreeMap<EetRule, usize>,
+}
+
+/// Rewrites of `entry` for `plan`; EET runs several independently seeded
+/// variants and records the plans it cannot type as skips.
+fn pending_rewrites(
+    entry: RewriteEntry,
+    plan: &QueryPlan,
+    sql: &str,
+    eet_mutation: EetMutation,
+    skipped: &mut Vec<RewriteSkip>,
+) -> Vec<PendingRewrite> {
+    if entry.family != Family::ExpressionEquivalence {
+        return apply_rewrite(entry, plan, sql)
+            .map(|sql| PendingRewrite {
+                sql,
+                eet_rules: std::collections::BTreeMap::new(),
+            })
+            .into_iter()
+            .collect();
+    }
+    let bounds = EetBounds::default();
+    let mut rewrites = Vec::new();
+    for seed in eet_variant_seeds(plan.eet_seed) {
+        match plan.to_sql_expression_equivalent(seed, &bounds, eet_mutation) {
+            Ok(rewrite) => rewrites.push(PendingRewrite {
+                sql: rewrite.sql,
+                eet_rules: rewrite.rules,
+            }),
+            Err(EetInapplicable::Shape) => {}
+            Err(EetInapplicable::Unsupported(reason)) => {
+                skipped.push(RewriteSkip {
+                    family: entry.family.name(),
+                    reason,
+                });
+                break;
+            }
+        }
+    }
+    rewrites
+}
+
+/// `run_metamorphic_case` with a seeded EET mistranslation rendered into
+/// the EET rewrites.
+pub fn run_metamorphic_case_with(
+    engine: &mut seaglass_sql::engine::WasmEngine,
+    plan: &QueryPlan,
+    eet_mutation: EetMutation,
+) -> Result<CaseSummary, String> {
     let sql = plan.to_sql();
     let original_rows = execute_lines(engine, &sql)?;
 
@@ -167,38 +235,81 @@ pub fn run_metamorphic_case(
         .iter()
         .map(|family| (family.name(), 0usize))
         .collect();
+    let mut eet_rule_counts = std::collections::BTreeMap::new();
+    let mut skipped = Vec::new();
 
     for entry in catalog() {
         // Join-only rewrites do not apply to single-table plans and vice versa.
-        let Some(rewritten) = apply_rewrite(entry, plan, &sql) else {
-            continue;
-        };
-        applied_count += 1;
-        if let Some(total) = family_counts
-            .iter_mut()
-            .find(|(name, _)| *name == entry.family.name())
-        {
-            total.1 += 1;
-        }
-
-        let rewritten_rows = execute_lines(engine, &rewritten)?;
-        // Only the rewritten side is un-permuted; the original keeps its
-        // natural column order.
-        let left = original_rows.clone();
-        let right = permute_rows(rewritten_rows.clone(), entry.column_permutation());
-        if !seaglass_sql::oracle_support::line_multisets_match(&left, &right) {
-            return Err(format!(
-                "family {}: original {:?} vs rewritten {:?} diverged\noriginal SQL: {sql}\nrewritten SQL: {rewritten}",
-                entry.family.name(),
-                original_rows,
-                rewritten_rows
-            ));
+        for rewrite in pending_rewrites(entry, plan, &sql, eet_mutation, &mut skipped) {
+            let rewritten = rewrite.sql;
+            let rewritten_rows = match execute_classified_lines(engine, &rewritten) {
+                Ok(rows) => rows,
+                Err(RewriteQueryError::Unsupported(reason)) => {
+                    skipped.push(RewriteSkip {
+                        family: entry.family.name(),
+                        reason,
+                    });
+                    continue;
+                }
+                Err(RewriteQueryError::Failed(message)) => {
+                    return Err(format!(
+                        "family {}: rewritten query failed: {message}\noriginal SQL: {sql}",
+                        entry.family.name()
+                    ))
+                }
+            };
+            // Only the rewritten side is un-permuted; the original keeps its
+            // natural column order.
+            let left = original_rows.clone();
+            let right = permute_rows(rewritten_rows.clone(), entry.column_permutation());
+            if !seaglass_sql::oracle_support::line_multisets_match(&left, &right) {
+                return Err(format!(
+                    "family {}: original {:?} vs rewritten {:?} diverged\noriginal SQL: {sql}\nrewritten SQL: {rewritten}",
+                    entry.family.name(),
+                    original_rows,
+                    rewritten_rows
+                ));
+            }
+            applied_count += 1;
+            if let Some(total) = family_counts
+                .iter_mut()
+                .find(|(name, _)| *name == entry.family.name())
+            {
+                total.1 += 1;
+            }
+            for (rule, count) in rewrite.eet_rules {
+                let total = eet_rule_counts.entry(rule).or_insert(0usize);
+                *total = total.saturating_add(count);
+            }
         }
     }
     Ok(CaseSummary {
         applied_count,
         family_counts,
+        eet_rule_counts,
+        skipped,
     })
+}
+
+/// Reconciliation invariant: every EET rule of Table 2 must have fired in a
+/// rewrite that executed and matched.
+pub fn reconcile_eet_rules_exercised(summaries: &[CaseSummary]) -> Result<(), String> {
+    let never: Vec<&str> = EetRule::ALL
+        .iter()
+        .filter(|rule| {
+            summaries.iter().all(|summary| {
+                summary.eet_rule_counts.get(rule).copied().unwrap_or(0usize) == 0usize
+            })
+        })
+        .map(|rule| rule.name())
+        .collect();
+    if never.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "reconciliation failed: EET rules never exercised: {}",
+        never.join(", ")
+    ))
 }
 
 /// Reconciliation invariant: every catalog family must have been exercised.
@@ -243,6 +354,10 @@ pub fn apply_rewrite(entry: RewriteEntry, plan: &QueryPlan, sql: &str) -> Option
                 None
             }
         }
+        Family::ExpressionEquivalence => plan
+            .to_sql_expression_equivalent(plan.eet_seed, &EetBounds::default(), EetMutation::None)
+            .ok()
+            .map(|rewrite| rewrite.sql),
         _ => {
             if plan.has_join() {
                 return None;
@@ -252,22 +367,48 @@ pub fn apply_rewrite(entry: RewriteEntry, plan: &QueryPlan, sql: &str) -> Option
     }
 }
 
-fn execute_lines(
+/// Why a rewritten query did not produce rows.
+#[derive(Debug)]
+pub enum RewriteQueryError {
+    /// The translator refused a construct it does not support; the rewrite
+    /// is reported as skipped, never as applied.
+    Unsupported(String),
+    /// Any other failure, which fails the run.
+    Failed(String),
+}
+
+fn execute_classified_lines(
     engine: &mut seaglass_sql::engine::WasmEngine,
     sql: &str,
-) -> Result<Vec<String>, String> {
-    let dataframe = engine
-        .execute_sql(sql)
-        .map_err(|error| format!("execute {sql:?}: {error}"))?;
+) -> Result<Vec<String>, RewriteQueryError> {
+    use seaglass_sql::error::ExpressionError;
+    let dataframe = engine.execute_sql(sql).map_err(|error| match error {
+        ExpressionError::UnsupportedOperation(_)
+        | ExpressionError::UnsupportedType(_)
+        | ExpressionError::FeatureNotSupported(_) => {
+            RewriteQueryError::Unsupported(format!("{sql:?}: {error}"))
+        }
+        other => RewriteQueryError::Failed(format!("execute {sql:?}: {other}")),
+    })?;
     let mut lines = Vec::with_capacity(dataframe.height());
     for row_index in 0..dataframe.height() {
-        let row = dataframe
-            .get_row(row_index)
-            .map_err(|error| format!("extract row {row_index}: {error}"))?;
+        let row = dataframe.get_row(row_index).map_err(|error| {
+            RewriteQueryError::Failed(format!("extract row {row_index}: {error}"))
+        })?;
         let cells: Vec<String> = row.0.iter().map(render_cell).collect();
         lines.push(cells.join(" | "));
     }
     Ok(lines)
+}
+
+fn execute_lines(
+    engine: &mut seaglass_sql::engine::WasmEngine,
+    sql: &str,
+) -> Result<Vec<String>, String> {
+    execute_classified_lines(engine, sql).map_err(|error| match error {
+        RewriteQueryError::Unsupported(message) => format!("unsupported: {message}"),
+        RewriteQueryError::Failed(message) => message,
+    })
 }
 
 fn render_cell(value: &polars::prelude::AnyValue) -> String {
@@ -306,6 +447,7 @@ pub fn deterministic_surface() -> Vec<QueryPlan> {
             predicate: Some("budget > 300 AND id <= 3".to_string()),
             order_by: Some("budget"),
             join: None,
+            eet_seed: 0x4545_5401u64,
         },
         QueryPlan {
             table: FIXTURE_EMP,
@@ -313,6 +455,7 @@ pub fn deterministic_surface() -> Vec<QueryPlan> {
             predicate: Some("salary >= 100".to_string()),
             order_by: Some("salary"),
             join: None,
+            eet_seed: 0x4545_5402u64,
         },
         QueryPlan {
             table: FIXTURE_EMP,
@@ -320,6 +463,7 @@ pub fn deterministic_surface() -> Vec<QueryPlan> {
             predicate: Some("active = true OR salary > 130".to_string()),
             order_by: None,
             join: None,
+            eet_seed: 0x4545_5403u64,
         },
         QueryPlan {
             table: FIXTURE_EMP,
@@ -327,6 +471,7 @@ pub fn deterministic_surface() -> Vec<QueryPlan> {
             predicate: None,
             order_by: Some("salary"),
             join: Some((FIXTURE_EMP, FIXTURE_DEPT, "1 = 1".to_string())),
+            eet_seed: 0x4545_5404u64,
         },
     ]
 }
@@ -354,19 +499,22 @@ pub fn generated_query_strategy() -> impl proptest::strategy::Strategy<Value = Q
     ];
     let order_by = proptest::option::of(proptest::sample::select(ORDERABLE_COLUMNS.to_vec()));
     let proj_start = 0usize..SINGLE_TABLE_PROJECTIONS.len();
-    (predicate, order_by, proj_start).prop_map(|(predicate, order_by, proj_start)| {
-        let second = (proj_start + 1usize) % SINGLE_TABLE_PROJECTIONS.len();
-        QueryPlan {
-            table: FIXTURE_EMP,
-            projections: vec![
-                SINGLE_TABLE_PROJECTIONS[proj_start],
-                SINGLE_TABLE_PROJECTIONS[second],
-            ],
-            predicate: predicate.map(str::to_string),
-            order_by,
-            join: None,
-        }
-    })
+    (predicate, order_by, proj_start, any::<u64>()).prop_map(
+        |(predicate, order_by, proj_start, eet_seed)| {
+            let second = (proj_start + 1usize) % SINGLE_TABLE_PROJECTIONS.len();
+            QueryPlan {
+                table: FIXTURE_EMP,
+                projections: vec![
+                    SINGLE_TABLE_PROJECTIONS[proj_start],
+                    SINGLE_TABLE_PROJECTIONS[second],
+                ],
+                predicate: predicate.map(str::to_string),
+                order_by,
+                join: None,
+                eet_seed,
+            }
+        },
+    )
 }
 
 /// Deterministic receipt payload recorded per run.
@@ -376,16 +524,21 @@ pub struct ReceiptData {
     pub generated_query_count: usize,
     pub applied_rewrite_count: usize,
     pub family_counts: Vec<(&'static str, usize)>,
+    pub eet_rule_counts: Vec<(&'static str, usize)>,
+    pub skipped_counts: Vec<(&'static str, usize)>,
+}
+
+fn counts_object(counts: &[(&'static str, usize)]) -> serde_json::Map<String, serde_json::Value> {
+    counts
+        .iter()
+        .map(|(name, count)| ((*name).to_string(), serde_json::json!(count)))
+        .collect()
 }
 
 /// Render the deterministic JSON receipt. Contains no timestamps so two runs
 /// under the same seed produce byte-identical receipts.
 pub fn render_receipt(data: &ReceiptData) -> String {
-    let families: serde_json::Map<String, serde_json::Value> = data
-        .family_counts
-        .iter()
-        .map(|(name, count)| ((*name).to_string(), serde_json::json!(count)))
-        .collect();
+    let families = counts_object(&data.family_counts);
     serde_json::json!({
         "schema": RECEIPT_SCHEMA,
         "seed": data.seed,
@@ -393,6 +546,8 @@ pub fn render_receipt(data: &ReceiptData) -> String {
         "generated_query_count": data.generated_query_count,
         "applied_rewrite_count": data.applied_rewrite_count,
         "families": families,
+        "eet_rules": counts_object(&data.eet_rule_counts),
+        "skipped": counts_object(&data.skipped_counts),
     })
     .to_string()
 }

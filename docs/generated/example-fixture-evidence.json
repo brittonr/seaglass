@@ -1,0 +1,1390 @@
+{
+  "schema": "seaglass.proof-fixture-manifest.v1",
+  "source_manifest": "docs/example-fixture-coverage.ncl",
+  "entries": [
+    {
+      "id": "examples/audit-receipts/bad-pipeline.ncl",
+      "pipeline_path": "examples/audit-receipts/bad-pipeline.ncl",
+      "oracle": "expected-runtime-failure",
+      "pipeline_identity": "73a4f40f47ffbb3cb200986624b26197017fbfb4af34c13cc8fe8777dd85f0a0",
+      "inputs": [
+        {
+          "path": "examples/audit-receipts/input.csv",
+          "digest": "319a6a25a3b30e2a9bea49b6382b918fccb0c07e28391d7058c793edc2bfd871",
+          "owners": [
+            "examples/audit-receipts/bad-pipeline.ncl",
+            "examples/audit-receipts/pipeline.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 4,
+      "required_nodes": [
+        "uppercase_missing_name"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": "missing_name"
+    },
+    {
+      "id": "examples/audit-receipts/pipeline.ncl",
+      "pipeline_path": "examples/audit-receipts/pipeline.ncl",
+      "oracle": "output-exact",
+      "pipeline_identity": "9ed51e644f2822d0456e3f62edc7fa20e07336460fa5bd9c740f6377dc5eb3f4",
+      "inputs": [
+        {
+          "path": "examples/audit-receipts/input.csv",
+          "digest": "319a6a25a3b30e2a9bea49b6382b918fccb0c07e28391d7058c793edc2bfd871",
+          "owners": [
+            "examples/audit-receipts/bad-pipeline.ncl",
+            "examples/audit-receipts/pipeline.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "uppercase_name"
+      ],
+      "validations": [],
+      "expected_output": {
+        "path": "examples/audit-receipts/expected-output.csv",
+        "digest": "417818f84f51253991de6649d9614bf365001b54da3e56f5295786e1af8a5d02"
+      },
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/composable_pipeline.ncl",
+      "pipeline_path": "examples/composable_pipeline.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "2d59937578c2cd6cbba0c8bafd3cdba949653dfa5fa16f29678744e347a42c25",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1",
+        "node_2"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/computed_column_pipeline.ncl",
+      "pipeline_path": "examples/computed_column_pipeline.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "8349c0cb3a627ff7e8dccded9b7006a04e4bedc30b8aea118c4bebb364efac5f",
+      "inputs": [
+        {
+          "path": "data/computed_test_input.csv",
+          "digest": "12240e395faf1e41b0ec593d3e686bbc0e95e4f396b57d5c123fd39a77058f93",
+          "owners": [
+            "examples/computed_column_pipeline.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/customer_data.ncl",
+      "pipeline_path": "examples/customer_data.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "e7bea4c367df699197d9ea99a76bf343e52e6b25478185b316a4e9ca50c3719a",
+      "inputs": [
+        {
+          "path": "data/customers.csv",
+          "digest": "a30e2e13a3e85d45a008c2135537e0ed5f1a3559ac8a6626f13cf658b1164e7c",
+          "owners": [
+            "examples/customer_data.ncl",
+            "examples/pipelines/sort_demo.ncl",
+            "examples/validation_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/example_pipeline.ncl",
+      "pipeline_path": "examples/example_pipeline.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "5285a27406498e5ae323bf48da829b29c2977117e7e5a04df757a17a0ab0aad1",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/getting-started/customer-cleanup/pipeline.ncl",
+      "pipeline_path": "examples/getting-started/customer-cleanup/pipeline.ncl",
+      "oracle": "output-exact",
+      "pipeline_identity": "a56d4848d7f5647abfc39c78ed746239ccae5a5473beec9ea4bff33dd7cca24e",
+      "inputs": [
+        {
+          "path": "examples/getting-started/customer-cleanup/input.csv",
+          "digest": "9d92fd48f910133575346312f51380e8aa94ca64a3e4c8c2b6767cea343948c5",
+          "owners": [
+            "examples/getting-started/customer-cleanup/pipeline.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "cleanup_customer_fields"
+      ],
+      "validations": [],
+      "expected_output": {
+        "path": "examples/getting-started/customer-cleanup/expected-output.csv",
+        "digest": "7dfe12c69de74f8104ce23de78f06af6cb1e78c08ee3cfafe482fe0920d860da"
+      },
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/join_pipeline.ncl",
+      "pipeline_path": "examples/join_pipeline.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "ee4f414fdfc65b16187d0a01a325d4e25bcfd72ea847713e5604e78eb396f26f",
+      "inputs": [
+        {
+          "path": "data/sample_employees.csv",
+          "digest": "999b71506028ffb8d9b7c054f6c9e90612077dd942974b450fb830ba4a4909af",
+          "owners": [
+            "examples/join_pipeline.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_all",
+        "node_high_salary",
+        "node_join"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/parameterized.ncl",
+      "pipeline_path": "examples/parameterized.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "c4d2a7b31340a67025782a67abe61409c08da2f6d192a257f8634324087fff73",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1",
+        "node_2"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/aggregate_transformation.ncl",
+      "pipeline_path": "examples/pipelines/aggregate_transformation.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "b0aae36d8706c75d32231968c15e3eff90737c448a1fc841817c99d5ba6dd585",
+      "inputs": [
+        {
+          "path": "data/sales_report.csv",
+          "digest": "36328314ec405c9fd7890fbc17503bbb0dfbf8bd8400da284847587ae3c992ba",
+          "owners": [
+            "examples/pipelines/aggregate_transformation.ncl",
+            "examples/pipelines/excel_processing.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "aggregate_sales_by_category"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/concatenate_demo.ncl",
+      "pipeline_path": "examples/pipelines/concatenate_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "ee4f32e4a4524608a288932064f83a4a978d8e9be2935846bd028271ca31e420",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "concatenate_names"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/conditional_transformations.ncl",
+      "pipeline_path": "examples/pipelines/conditional_transformations.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "e360786f66afe32d01599bd072236ec76adc6a4484ff77d41574d83661f4d3f4",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/cross_column_validation.ncl",
+      "pipeline_path": "examples/pipelines/cross_column_validation.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "69bf8e739cd9dfa1f743df950143db39dd35a9b790b4808f7673207b222a37f1",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "validate_and_clean"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/csv_delimiter_demo.ncl",
+      "pipeline_path": "examples/pipelines/csv_delimiter_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "8911deb06c8ab656e9baac4403ae359ef4998d250c6207dafd04d9245fd76cbf",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "clean_data"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/csv_to_parquet.ncl",
+      "pipeline_path": "examples/pipelines/csv_to_parquet.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "69fc09cd85a7fd73963f02a5dfcac6f27cd905404c2e8b0c6c3b62b7d6aa5e80",
+      "inputs": [
+        {
+          "path": "data/large_dataset.csv",
+          "digest": "ae810ace5306505a2dcce05e3f418a23bbb7a5a314c5812d7a1fa3d8e66825bb",
+          "owners": [
+            "examples/pipelines/csv_to_parquet.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_optimize_types",
+        "node_prepare_data"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/data_cleaning.ncl",
+      "pipeline_path": "examples/pipelines/data_cleaning.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "8d2da34df32568b0afc5ea36fba8f1506030cdd76a708f8a4edc9644c24a7698",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "standardize_case",
+        "trim_whitespace",
+        "validate_and_filter"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/data_migration_delimiters.ncl",
+      "pipeline_path": "examples/pipelines/data_migration_delimiters.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "7262eee78f4cae7edf42b3229ac0a2f5cd56637f270f6ae0c2bb1d7f5dbff677",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "source_data"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/deduplicate_demo.ncl",
+      "pipeline_path": "examples/pipelines/deduplicate_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "da9809dabd9c6cf4eb85f13efedb4384f5877d0e7238bc81a8895688e2a767f3",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "deduplicate_by_email"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/excel_processing.ncl",
+      "pipeline_path": "examples/pipelines/excel_processing.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "f65ff9288d6957dd1c4ae0902be48e1aeccb9422ede1bf894da1b87068865204",
+      "inputs": [
+        {
+          "path": "data/sales_report.csv",
+          "digest": "36328314ec405c9fd7890fbc17503bbb0dfbf8bd8400da284847587ae3c992ba",
+          "owners": [
+            "examples/pipelines/aggregate_transformation.ncl",
+            "examples/pipelines/excel_processing.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/export_demo.ncl",
+      "pipeline_path": "examples/pipelines/export_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "14cccba8793fe8d0241e4855b27d17e652afa4461c04f0b5b55ddffc88d03d50",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "data_cleaning",
+        "data_transformation"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/fill_null_demo.ncl",
+      "pipeline_path": "examples/pipelines/fill_null_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "a7e0a74cc2699df75f3c854536ec02221db2bf16b1e3eb1660a4192ca3eda8dc",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "fill_defaults"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/hf_customer_email_normalize.ncl",
+      "pipeline_path": "examples/pipelines/hf_customer_email_normalize.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "7240d064d41bf45b2f8fb25b09d921b4e1dec8b292e1a2d05e9e0c1e5cbcdbee",
+      "inputs": [
+        {
+          "path": "examples/data/hf-sources/sql-eval/customers.csv",
+          "digest": "d865ceaffc1dad69ffb51d7f91b4fac129ecd88ad5cdf7b0ba4e524b7d433585",
+          "owners": [
+            "examples/pipelines/hf_customer_email_normalize.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "normalize_email"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/hf_pii_quality_filter_demo.ncl",
+      "pipeline_path": "examples/pipelines/hf_pii_quality_filter_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "62c03e9ebc9f3e587a170d044c15b183dd1588f663fa4495038886672933bb7f",
+      "inputs": [
+        {
+          "path": "examples/data/hf-sources/pii-finance/english-train-200.parquet",
+          "digest": "ced7c63c7e98ad9807c3528e2c4dc87c18b04c683eef7ec65804c45811c5b1d9",
+          "owners": [
+            "examples/pipelines/hf_pii_quality_filter_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "keep_high_quality",
+        "normalize_document_type"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/indexed_transformations_demo.ncl",
+      "pipeline_path": "examples/pipelines/indexed_transformations_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "51676dddaa82f13e9a552a14e1bbba877b7ab109ff61ce0cf22006992c07f72e",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "complex_transform"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/international_csv_formats.ncl",
+      "pipeline_path": "examples/pipelines/international_csv_formats.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "031941a86bd99e7ec91dd6d597de26086e335713c91180612db740734c64c717",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "normalize_data"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/multi_conditional_demo.ncl",
+      "pipeline_path": "examples/pipelines/multi_conditional_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "6041971cbf2a1f105d43902e8c555cf1fed22c25afab8aa0cd1baf961a3f0690",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "customer_classification"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/multi_validation.ncl",
+      "pipeline_path": "examples/pipelines/multi_validation.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "d4c839d9538cc8c5b3bcaeceb283ef123348f0a494d252b52e22948010322f64",
+      "inputs": [
+        {
+          "path": "data/transactions.csv",
+          "digest": "28271b28f9739ce25f0ac644b36ff31ea05a0e757b36e30b7ca65cc847c428ea",
+          "owners": [
+            "examples/pipelines/multi_validation.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "business_rules",
+        "final_prep"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/new_transformations_demo.ncl",
+      "pipeline_path": "examples/pipelines/new_transformations_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "d9163300ffff217b4ca93bebfa0293b7c237a62ac757da6787566b75bb06d0c3",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "string_and_type_ops"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/not_operator_demo.ncl",
+      "pipeline_path": "examples/pipelines/not_operator_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "13d32d99cfbde04629183d017464ea942ce7a8bb029c8e1b8e28588a9d47c3c3",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "categorize_users",
+        "filter_active"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/simple_export_example.ncl",
+      "pipeline_path": "examples/pipelines/simple_export_example.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "34594d923c35a98efa541eed6d80a8fc57373570a52212a04786dc38ccf464dc",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "simple_processing"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/simple_indexed_demo.ncl",
+      "pipeline_path": "examples/pipelines/simple_indexed_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "8224328aa1df492a3b41afa2c1154a7f9e3a1eedf12feb27270d97612754fa30",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "clean_and_transform"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/simple_where_test.ncl",
+      "pipeline_path": "examples/pipelines/simple_where_test.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "11a7b9559cba7cb80c3ce92089aab397005a611a4a615861e03ba6e7ef2a1e98",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/sort_demo.ncl",
+      "pipeline_path": "examples/pipelines/sort_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "4b755bb74454b3647fbb261f2da4efc69206c6b2d5185759890b0d9a67ddfce4",
+      "inputs": [
+        {
+          "path": "data/customers.csv",
+          "digest": "a30e2e13a3e85d45a008c2135537e0ed5f1a3559ac8a6626f13cf658b1164e7c",
+          "owners": [
+            "examples/customer_data.ncl",
+            "examples/pipelines/sort_demo.ncl",
+            "examples/validation_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "sort_by_name"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/tpch_customer_demo.ncl",
+      "pipeline_path": "examples/pipelines/tpch_customer_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "732940b48a8d28a133f2f1a4e645fb19d7cc017555409ff82d9e7aa801e4b119",
+      "inputs": [
+        {
+          "path": "examples/data/tpch/customer_sample.csv",
+          "digest": "e1ac3cce1f39097a0e74ee375c29e155aedb55cda2324b7a853ea511ac518088",
+          "owners": [
+            "examples/pipelines/tpch_customer_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "filter_nation_key_1",
+        "flag_high_balance"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/type_inference_demo.ncl",
+      "pipeline_path": "examples/pipelines/type_inference_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "527cc6aef301c70c26420d2173023fae2a29c090530faa51d4fa189b2a4f201f",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "string_operations"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/validate_columns_demo.ncl",
+      "pipeline_path": "examples/pipelines/validate_columns_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "15fe7da908bf18c6ef26ea8a5cf1403eabcb47a333088a4e4c2fe8c212baaf5a",
+      "inputs": [
+        {
+          "path": "data/validation_test.csv",
+          "digest": "a07c1042485db0ada92595aa78336dc7e2ddd8765498b5ae686f6a61eb13caa1",
+          "owners": [
+            "examples/pipelines/validate_columns_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "clean",
+        "validate"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/validation_modes_example.ncl",
+      "pipeline_path": "examples/pipelines/validation_modes_example.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "69aa8236a8885fa3e11bb90e2e82af10f022b3c433eb23f30b3cc05ce178a5f5",
+      "inputs": [
+        {
+          "path": "data/sample_data.csv",
+          "digest": "0c4f88dae11755ef525b300372f2cf805a2a4f4878c78aff5f9a03a4eabd0937",
+          "owners": [
+            "examples/pipelines/validation_modes_example.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_comprehensive_check",
+        "node_critical_validation",
+        "node_cross_column_validation",
+        "node_final_processing",
+        "node_quality_checks"
+      ],
+      "validations": [
+        {
+          "mode": "warn",
+          "minimum_count": 1
+        }
+      ],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/where_clause_demo.ncl",
+      "pipeline_path": "examples/pipelines/where_clause_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "7bffed7e8414bad681f8c9a8fa49218bfaf3bb557cfbe82d8c5f350dfbb7af29",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "categorize_customers",
+        "filter_active"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/xml_export_example.ncl",
+      "pipeline_path": "examples/pipelines/xml_export_example.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "2b7db759d0423e2efd40eae0ee5e6143d1c8aa3ebe8c3b8a95c1cba1939b984d",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "clean_data"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/pipelines/xml_output_demo.ncl",
+      "pipeline_path": "examples/pipelines/xml_output_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "c97addb8f3de7850b2e013598a964dec149cb8e66edb2686a12a66005c12aadf",
+      "inputs": [
+        {
+          "path": "data/sample_customers.csv",
+          "digest": "cfe8c3a431b95d288f8b332df646c96dc6ba838d2b6954e5393058e7be18eb62",
+          "owners": [
+            "examples/pipelines/concatenate_demo.ncl",
+            "examples/pipelines/conditional_transformations.ncl",
+            "examples/pipelines/csv_delimiter_demo.ncl",
+            "examples/pipelines/data_cleaning.ncl",
+            "examples/pipelines/data_migration_delimiters.ncl",
+            "examples/pipelines/deduplicate_demo.ncl",
+            "examples/pipelines/fill_null_demo.ncl",
+            "examples/pipelines/indexed_transformations_demo.ncl",
+            "examples/pipelines/international_csv_formats.ncl",
+            "examples/pipelines/multi_conditional_demo.ncl",
+            "examples/pipelines/not_operator_demo.ncl",
+            "examples/pipelines/simple_where_test.ncl",
+            "examples/pipelines/where_clause_demo.ncl",
+            "examples/pipelines/xml_export_example.ncl",
+            "examples/pipelines/xml_output_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "prepare_data"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/sql_query_pipeline.ncl",
+      "pipeline_path": "examples/sql_query_pipeline.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "99180463b7673d38623986700083b7f6dcb27d231f750cfdf4b6487fdd646106",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "node_1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/test_new_transformations.ncl",
+      "pipeline_path": "examples/test_new_transformations.ncl",
+      "oracle": "output-exact",
+      "pipeline_identity": "eefcbd89c869273138f58aeb3a644a024100ab87b7b39fb3521861f43bcc3f25",
+      "inputs": [
+        {
+          "path": "data/test_transformations.csv",
+          "digest": "6e44aeff11e052a2c250c4e4e6598fee4c063b176667c0311d1d8549e3eca943",
+          "owners": [
+            "examples/test_new_transformations.ncl",
+            "examples/test_new_transformations_simple.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "date_transforms",
+        "numeric_transforms",
+        "string_transforms"
+      ],
+      "validations": [],
+      "expected_output": {
+        "path": "examples/test_new_transformations.expected-output.csv",
+        "digest": "cc07b1090fc3b7f3475e99c8e2578fd10134b33ed675165712564c5ad91f9ae0"
+      },
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/test_new_transformations_simple.ncl",
+      "pipeline_path": "examples/test_new_transformations_simple.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "3b0b2bcbe6e450c91b8ad5559691a42d878295428f838e262362fee69b4f7f38",
+      "inputs": [
+        {
+          "path": "data/test_transformations.csv",
+          "digest": "6e44aeff11e052a2c250c4e4e6598fee4c063b176667c0311d1d8549e3eca943",
+          "owners": [
+            "examples/test_new_transformations.ncl",
+            "examples/test_new_transformations_simple.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "transforms"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/true-e2e-demo/pipeline.ncl",
+      "pipeline_path": "examples/true-e2e-demo/pipeline.ncl",
+      "oracle": "output-exact",
+      "pipeline_identity": "e67fdce16fc7922bce5410c313197e2df5ca992b893f4c30f93c2b1c6b0f521e",
+      "inputs": [
+        {
+          "path": "examples/true-e2e-demo/input.csv",
+          "digest": "5e463e6aee53365b17b43cd7cf25f18557fa1931098323bd8a57c385f85668ad",
+          "owners": [
+            "examples/true-e2e-demo/pipeline.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "normalize_customer_records",
+        "validate_demo_export_readiness"
+      ],
+      "validations": [],
+      "expected_output": {
+        "path": "examples/true-e2e-demo/expected-output.csv",
+        "digest": "5be96e30423f2576182f904bf199655ad96a2245234cd2ae429421ea8a5e6d46"
+      },
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/validation_demo.ncl",
+      "pipeline_path": "examples/validation_demo.ncl",
+      "oracle": "runtime-smoke",
+      "pipeline_identity": "cd2c1981c80d75853d472b68327136036f88093e27f832081c44c271f2439771",
+      "inputs": [
+        {
+          "path": "data/customers.csv",
+          "digest": "a30e2e13a3e85d45a008c2135537e0ed5f1a3559ac8a6626f13cf658b1164e7c",
+          "owners": [
+            "examples/customer_data.ncl",
+            "examples/pipelines/sort_demo.ncl",
+            "examples/validation_demo.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 0,
+      "required_nodes": [
+        "id_validation",
+        "name_validation",
+        "region_check"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": null
+    },
+    {
+      "id": "examples/validation_with_colors.ncl",
+      "pipeline_path": "examples/validation_with_colors.ncl",
+      "oracle": "expected-runtime-failure",
+      "pipeline_identity": "6fc6a3b6c69bf5e4aeb7a55ebea37884e98e317fa1b0e159dd897180ca8599f0",
+      "inputs": [
+        {
+          "path": "data/sample.csv",
+          "digest": "5cd240c67e24345f1766a93a2a3549dc24edc0d7d009863fbab94419a124fce2",
+          "owners": [
+            "examples/composable_pipeline.ncl",
+            "examples/example_pipeline.ncl",
+            "examples/parameterized.ncl",
+            "examples/pipelines/cross_column_validation.ncl",
+            "examples/pipelines/export_demo.ncl",
+            "examples/pipelines/new_transformations_demo.ncl",
+            "examples/pipelines/simple_export_example.ncl",
+            "examples/pipelines/simple_indexed_demo.ncl",
+            "examples/pipelines/type_inference_demo.ncl",
+            "examples/sql_query_pipeline.ncl",
+            "examples/validation_with_colors.ncl"
+          ]
+        }
+      ],
+      "expected_exit": 4,
+      "required_nodes": [
+        "node_1"
+      ],
+      "validations": [],
+      "expected_output": null,
+      "expected_diagnostic": "RemoveColumn transformation requires parameters"
+    }
+  ]
+}

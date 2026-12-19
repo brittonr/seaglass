@@ -107,29 +107,25 @@ fn validation_spec() -> ValidationSpec {
 
 fn conformance_spec(validations: Vec<ValidationSpec>) -> PipelineSpec {
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations,
-        transformations: vec![uppercase_transform()],
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations,
+    transformations: vec![uppercase_transform()], });
     spec
 }
 
 fn output_mode_spec() -> PipelineSpec {
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![uppercase_transform_with_output_mode(OutputMode::NewColumn)],
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![uppercase_transform_with_output_mode(OutputMode::NewColumn)], });
     spec
 }
 
@@ -138,33 +134,27 @@ fn join_spec() -> PipelineSpec {
     debug_assert!(!RIGHT_NODE_ID.is_empty());
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: LEFT_NODE_ID.to_string(),
-        name: LEFT_NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: Vec::new(),
-    });
-    spec.pipeline.push(NodeSpec {
-        id: RIGHT_NODE_ID.to_string(),
-        name: RIGHT_NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: Vec::new(),
-    });
-    spec.pipeline.push(NodeSpec {
-        id: JOIN_NODE_ID.to_string(),
-        name: JOIN_NODE_NAME.to_string(),
-        input_source: InputSource::Node(LEFT_NODE_ID.to_string()),
-        join_source: Some(InputSource::Node(RIGHT_NODE_ID.to_string())),
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![join_transform()],
-    });
+    spec.pipeline.push(NodeSpec { id: (LEFT_NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: LEFT_NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: Vec::new(), });
+    spec.pipeline.push(NodeSpec { id: (RIGHT_NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: RIGHT_NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: Vec::new(), });
+    spec.pipeline.push(NodeSpec { id: (JOIN_NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: JOIN_NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Node((LEFT_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
+    join_source: Some(InputSource::Node((RIGHT_NODE_ID.to_string()).try_into().expect("valid fixture ID"))),
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![join_transform()], });
     spec
 }
 
@@ -227,6 +217,29 @@ fn expected_names() -> Vec<String> {
         .iter()
         .map(|name| (*name).to_string())
         .collect()
+}
+
+#[test]
+fn execution_metadata_records_input_rows() {
+    let table = names_table();
+    let input_rows = usize::try_from(table.row_count()).expect("fixture rows fit usize");
+    for lazy in [false, true] {
+        let result = must_ok(
+            execute_in_memory(InMemoryRuntimeRequest {
+                pipeline: conformance_spec(Vec::new()),
+                input: names_table(),
+                options: runtime_options(lazy),
+            }),
+            "in-memory execution should report its input size",
+        );
+
+        assert_eq!(
+            result.metadata.input_rows,
+            Some(input_rows),
+            "lazy={lazy} must report the loaded input row count"
+        );
+        assert!(input_rows > 0, "fixture must carry rows");
+    }
 }
 
 #[test]
@@ -337,15 +350,13 @@ fn conformance_fixture_rejects_invalid_duplicate_node_spec() {
     debug_assert!(!NODE_ID.is_empty());
 
     let mut spec = conformance_spec(Vec::new());
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: "duplicate".to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: Vec::new(),
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: "duplicate".to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: Vec::new(), });
 
     let result = execute_in_memory(InMemoryRuntimeRequest {
         pipeline: spec,

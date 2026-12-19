@@ -5,7 +5,7 @@
 )]
 //! Tests for transform composition recipes (stdlib/recipes.ncl).
 
-use seaglass_nickel::evaluator::evaluate_str;
+use seaglass_config_nickel::evaluator::evaluate_str;
 use serde_json::Value;
 use std::fmt::Display;
 

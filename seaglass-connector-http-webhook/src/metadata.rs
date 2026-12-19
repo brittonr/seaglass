@@ -157,7 +157,7 @@ fn http_delivery_fields() -> Vec<seaglass_registry_model::ParameterField> {
 )]
 fn http_sink_declaration(mode: EndpointMode) -> Option<PluginSinkDeclaration> {
     match mode {
-        EndpointMode::Source => None,
+        EndpointMode::Source | EndpointMode::Transform => None,
         EndpointMode::Sink => Some(append_idempotent_plugin_sink_declaration("http-delivery")),
     }
 }

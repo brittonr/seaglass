@@ -3,17 +3,31 @@ license.workspace = true
 name = "seaglass-sample-data-provider"
 version = "0.1.0"
 edition = "2021"
-description = "Bounded deterministic synthetic data generation for Seaglass pipelines"
+description = "Provider-owned sample data facts and adapters for Seaglass demo pipelines"
 
 [lints]
 workspace = true
 
 [dependencies]
+seaglass-config-nickel = { path = "../seaglass-config-nickel", features = ["registry-contracts"] }
+seaglass-constants = { path = "../seaglass-constants" }
+seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
 seaglass-types = { path = "../seaglass-types" }
+seaglass-sql = { path = "../seaglass-sql" }
+sqlparser = "0.39"
 
+polars = { workspace = true, features = ["fmt_no_tty", "strings", "serde", "lazy", "serde-lazy"] }
 serde = { workspace = true }
 chrono = { workspace = true }
 csv = "1.3.0"
-regex = { workspace = true }
 thiserror = { workspace = true }
 
+[features]
+default = []
+no-sample-data = []
+sample-data = []
+
+[dev-dependencies]
+serde_json = { workspace = true }

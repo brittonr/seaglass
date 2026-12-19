@@ -350,7 +350,7 @@ mod registered_catalog_tests {
     fn dynamic_forms_build_executable_registry_contracts() {
         let filter = create("Filter", "", serde_json::json!({"where_clause":"age > 18"})).unwrap();
         assert_eq!(filter.where_clause.as_deref(), Some("age > 18"));
-        crate::execution::execute_transformation_expr(&filter).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&filter).unwrap();
         assert!(matches!(
             create("Filter", "", serde_json::json!({"where_clause":""})),
             Err(TransformationFactoryError::MissingParameter(_))
@@ -361,21 +361,21 @@ mod registered_catalog_tests {
         ));
         let sql = create("SqlQuery", "", serde_json::json!({"query":"SELECT id, name FROM input"})).unwrap();
         assert_eq!(sql.params.as_ref().unwrap()["query"], "SELECT id, name FROM input");
-        crate::execution::execute_transformation_expr(&sql).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&sql).unwrap();
 
         let fill = create("FillNull", "name", serde_json::json!({"value":"A, B = C"})).unwrap();
         assert_eq!(fill.params.as_ref().unwrap()["value"], "A, B = C");
-        crate::execution::execute_transformation_expr(&fill).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&fill).unwrap();
         let datetime = create("ToDateTime", "timestamp", serde_json::json!({
             "format":"%Y-%m-%d %H:%M:%S"
         })).unwrap();
-        crate::execution::execute_transformation_expr(&datetime).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&datetime).unwrap();
 
         let computed = create("ComputedColumn", "", serde_json::json!({
             "expression":"price * quantity", "output_column":"total"
         })).unwrap();
         assert_eq!(computed.output_mode, OutputMode::CustomColumn("total".to_string()));
-        crate::execution::execute_transformation_expr(&computed).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&computed).unwrap();
         let sum = create("Sum", "age", serde_json::json!({"group_by":"city, dept"})).unwrap();
         assert_eq!(sum.params.as_ref().unwrap()["group_by"], "city, dept");
         assert_eq!(sum.column, "age");
@@ -389,18 +389,18 @@ mod registered_catalog_tests {
         })).unwrap();
         assert_eq!(joined.params.as_ref().unwrap()["left_on"], r#"["id"]"#);
         assert_eq!(joined.params.as_ref().unwrap()["right_on"], r#"["other_id"]"#);
-        crate::execution::execute_transformation_expr(&joined).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&joined).unwrap();
 
         let conditional = create("ConditionalReplace", "age", serde_json::json!({
             "condition":"age >= 18", "if_true":"adult", "if_false":"minor"
         })).unwrap();
-        crate::execution::execute_transformation_expr(&conditional).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&conditional).unwrap();
 
         let pad = create("PadRight", "category", serde_json::json!({
             "length":"8", "fill_char":" "
         })).unwrap();
         assert_eq!(pad.params.as_ref().unwrap()["fill_char"], " ");
-        crate::execution::execute_transformation_expr(&pad).unwrap();
+        let _expr = crate::execution::execute_transformation_expr(&pad).unwrap();
     }
 
     #[test]

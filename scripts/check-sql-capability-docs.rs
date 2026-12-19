@@ -20,12 +20,14 @@ const AUDITED_PATHS: &[&str] = &[
     "seaglass-sql/README.md",
     "docs/SEAGLASS_EXPRESSION_LANGUAGE.md",
     "docs/transformations.md",
+    "examples/sql_autocomplete_usage.md",
 ];
 
 const BROAD_REFERENCE_PATHS: &[&str] = &["docs/SEAGLASS_EXPRESSION_LANGUAGE.md"];
 const BROAD_REFERENCE_MARKER: &str = "registry-only/planned examples and is not, by itself, an executable shared-engine support matrix";
 const TOKEN_SCAN_PATHS: &[&str] = &[
     "seaglass-sql/README.md",
+    "examples/sql_autocomplete_usage.md",
 ];
 
 const REGISTRY_ONLY_TOKENS: &[&str] = &[
@@ -45,9 +47,6 @@ const REGISTRY_ONLY_TOKENS: &[&str] = &[
     "TO_DATETIME",
     "TO_BOOLEAN",
     "TRY_CAST",
-    "IS_DATE",
-    "IS_DATETIME",
-    "IS_BOOLEAN",
     "IS_EMAIL",
     "IS_PHONE",
     "IS_URL",

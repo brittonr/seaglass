@@ -3,7 +3,7 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-use seaglass_nickel::templates::{
+use seaglass_config_nickel::templates::{
     generate_template, list_templates, parse_template_name, TemplateKind,
 };
 

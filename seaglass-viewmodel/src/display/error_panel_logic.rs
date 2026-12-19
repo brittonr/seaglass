@@ -45,6 +45,7 @@ pub struct ErrorGroupData {
 /// `now` is passed in so this function stays pure — the caller decides the
 /// timestamp (typically `Local::now()` at the call site).
 pub fn collect_pipeline_errors(pipeline: &Pipeline, now: DateTime<Local>) -> Vec<PipelineError> {
+    // Only sampled errors become panel entries; never reserve for cumulative totals.
     let max_error_count = pipeline
         .pipeline
         .iter()
@@ -68,7 +69,7 @@ pub fn collect_pipeline_errors(pipeline: &Pipeline, now: DateTime<Local>) -> Vec
     for (node_index, node) in pipeline.pipeline.iter().enumerate() {
         if let NodeExecutionState::Error(msg) = &node.execution_state {
             errors.push(PipelineError {
-                node_id: node.id.clone(),
+                node_id: node.id.to_string(),
                 node_name: node.name.clone(),
                 node_index,
                 error_type: ErrorType::Execution,
@@ -86,7 +87,7 @@ pub fn collect_pipeline_errors(pipeline: &Pipeline, now: DateTime<Local>) -> Vec
                 let context = format_validation_context(error);
 
                 errors.push(PipelineError {
-                    node_id: node.id.clone(),
+                    node_id: node.id.to_string(),
                     node_name: node.name.clone(),
                     node_index,
                     error_type: ErrorType::Validation,

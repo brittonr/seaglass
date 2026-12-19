@@ -59,7 +59,7 @@ fn node_data_history_snapshots_store_explicit_width_counts() {
         Ok(dataframe) => dataframe,
         Err(_) => return,
     };
-    let mut node = seaglass_types::pipeline::Node::new("n1", "Node 1");
+    let mut node = seaglass_types::pipeline::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "Node 1");
     node.input_df = Some(dataframe.into_shared());
 
     let mut history =

@@ -39,6 +39,8 @@ pub trait TransformationDefinition: Send + Sync {
     ///
     /// Default implementation delegates to `parse_params` and discards the result.
     /// Override `parse_params` instead of this method for custom validation logic.
+    /// The CLI and runner never call this (the factory, wasm registry, and conditional inner
+    /// params do), so enforce data-protecting bounds in `execute` as well.
     #[cfg_attr(
         any(dylint, dylint_lib = "tigerstyle"),
         allow(

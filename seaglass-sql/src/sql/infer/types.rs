@@ -47,6 +47,9 @@ fn sql_dtype_to_expr_type(dtype: &sqlparser::ast::DataType) -> ExprType {
         | sqlparser::ast::DataType::Int(_)
         | sqlparser::ast::DataType::Integer(_)
         | sqlparser::ast::DataType::BigInt(_)
+        | sqlparser::ast::DataType::UnsignedInt(_)
+        | sqlparser::ast::DataType::UnsignedInteger(_)
+        | sqlparser::ast::DataType::UnsignedBigInt(_)
         | sqlparser::ast::DataType::TinyInt(_) => ExprType::Integer,
         sqlparser::ast::DataType::Float(_)
         | sqlparser::ast::DataType::Double

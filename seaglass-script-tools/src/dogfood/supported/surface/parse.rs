@@ -66,7 +66,7 @@ pub(super) fn backtick_paths(text: &str) -> Vec<String> {
             break;
         };
         let token = &rest[..end];
-        if ["scripts/", "docs/", "examples/", "openspec/"]
+        if ["scripts/", "docs/", "examples/", "openspec/", ".cairn/"]
             .iter()
             .any(|prefix| token.starts_with(prefix))
         {

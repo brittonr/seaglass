@@ -67,11 +67,6 @@ fn read_text(path: &std::path::Path, context: &str) -> String {
     must_ok(std::fs::read_to_string(path), context)
 }
 
-fn assert_contains_any(text: &str, needles: &[&str], context: &str) {
-    let has_expected_text = needles.iter().any(|needle| text.contains(needle));
-    assert!(has_expected_text, "{context}: {text}");
-}
-
 fn run_pipeline_command(
     ncl: &std::path::Path,
     input_csv: &std::path::Path,
@@ -149,8 +144,66 @@ fn run_generate_data_command_with_mode(
             out_csv.utf8_or_abort("convert synthetic output CSV path to UTF-8"),
             "--summary-json",
             summary_json.utf8_or_abort("convert synthetic summary path to UTF-8"),
+            // Each mode rewrites the same fixture paths on purpose.
+            "--overwrite",
         ])
         .output_or_abort("run generate-data CLI command")
+}
+
+fn synthetic_status_literal_pipeline(dir: &std::path::Path, literal: &str) -> std::path::PathBuf {
+    create_named_pipeline(
+        dir,
+        &format!("status-{literal}.ncl"),
+        &PipelineConfig::csv_single(
+            &dir.join("unused-input.csv"),
+            &dir.join("unused-output.csv"),
+            NodeConfig::multi("passthrough", vec![]).with_validations(vec![
+                ValidationBlock::strict(
+                    "status literal",
+                    &format!("status = '{literal}'"),
+                    "status must retain the required literal",
+                ),
+            ]),
+        ),
+    )
+}
+
+fn assert_synthetic_csv_rejection_preserves_outputs(
+    dir: &std::path::Path,
+    pipeline: &std::path::Path,
+    case: &str,
+    mode: &str,
+) {
+    let csv = dir.join(format!("existing-{case}-{mode}.csv"));
+    let summary = dir.join(format!("existing-{case}-{mode}.json"));
+    let prior_csv = "status\npreserved\n";
+    let prior_summary = "{\"preserved\":true}\n";
+    write_text(&csv, prior_csv, "seed preexisting CSV");
+    write_text(&summary, prior_summary, "seed preexisting summary");
+    let rejected = run_generate_data_command_with_mode(pipeline, &csv, &summary, mode);
+    assert_eq!(
+        rejected.status.code(),
+        Some(3),
+        "{case}/{mode} must reject CSV inference mismatch as invalid arguments: {}",
+        String::from_utf8_lossy(&rejected.stderr)
+    );
+    assert_eq!(read_text(&csv, "read preserved CSV"), prior_csv);
+    assert_eq!(read_text(&summary, "read preserved summary"), prior_summary);
+
+    let parent = dir.join(format!("uncreated-{case}-{mode}"));
+    let rejected = run_generate_data_command_with_mode(
+        pipeline,
+        &parent.join("csv/input.csv"),
+        &parent.join("summary/result.json"),
+        mode,
+    );
+    assert_eq!(
+        rejected.status.code(),
+        Some(3),
+        "{case}/{mode} must reject before creating output parents: {}",
+        String::from_utf8_lossy(&rejected.stderr)
+    );
+    assert!(!parent.exists(), "rejection must not create output parents");
 }
 
 fn parse_json(path: &std::path::Path, context: &str) -> serde_json::Value {
@@ -172,6 +225,7 @@ fn assert_synthetic_cli_summary_for_mode(
     assert_eq!(summary["seed"], 20260508_u64);
     assert_eq!(summary["mode"], mode);
     assert_eq!(summary["output_format"], "csv");
+    assert_eq!(summary["csv_formula_policy"], "escape");
     assert_eq!(
         summary["output"],
         output_path.utf8_or_abort("convert generated output path to UTF-8")

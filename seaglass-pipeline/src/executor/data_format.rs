@@ -6,43 +6,35 @@
 use super::ExecutorError;
 use crate::schema::IoConfig;
 use polars::prelude::*;
-use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
-use quick_xml::writer::Writer;
 #[cfg(not(target_arch = "wasm32"))]
-use rust_xlsxwriter::{Workbook, Worksheet};
+use rust_xlsxwriter::Workbook;
+use seaglass_kernel::pipeline::config::ParquetCompression as ConfigParquetCompression;
 use std::fs::{File, OpenOptions};
 use std::io::{Cursor, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::data_loading::{DataFormat, ensure_tabular_boundary_supported};
-use super::output_path_policy::{RelativeOutputPath, validate_default_output_path};
+use super::data_loading::{ensure_tabular_boundary_supported, DataFormat};
+use super::output_path_policy::{validate_default_output_path, RelativeOutputPath};
 use seaglass_data_io::file_formats::{
-    PRESERVES_TABULAR_DATA_IO_UNSUPPORTED_REASON, TabularFileDirection,
-    ensure_tabular_path_supported,
+    ensure_tabular_path_supported, TabularFileDirection,
+    PRESERVES_TABULAR_DATA_IO_UNSUPPORTED_REASON,
 };
 use seaglass_data_io::formats::CsvDelimiter;
+use seaglass_platform_core::download::payload::{CsvFormulaPolicy, Exported};
 #[cfg(target_arch = "wasm32")]
 use tracing::warn;
 
-#[cfg(not(target_arch = "wasm32"))]
-const EXCEL_HEADER_ROW_INDEX: u32 = 0;
-#[cfg(not(target_arch = "wasm32"))]
-const EXCEL_DATA_ROW_OFFSET_COUNT: usize = 1;
 const DEFAULT_NATIVE_SINK_MAX_ROWS: usize = 1_000_000;
 const DEFAULT_NATIVE_SINK_MAX_COLUMNS: usize = 10_000;
 const DEFAULT_NATIVE_SINK_MAX_SCHEMA_FIELDS: usize = DEFAULT_NATIVE_SINK_MAX_COLUMNS;
 const DEFAULT_NATIVE_SINK_MAX_ESTIMATED_BYTES: usize = 200_000_000;
-const DEFAULT_NATIVE_SINK_BYTES_PER_CELL: usize = 64;
 const NATIVE_OUTPUT_TEMP_EXTENSION: &str = "tmp";
 
 static NATIVE_OUTPUT_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Functional core: determine the output file path from IO configuration.
 pub fn determine_output_path(io_config: &IoConfig) -> String {
-    io_config
-        .output_file
-        .clone()
-        .unwrap_or_else(|| "output.csv".to_string())
+    io_config.output_file().unwrap_or("output.csv").to_string()
 }
 
 /// Canonical native file output sink format.
@@ -52,7 +44,10 @@ pub enum NativeFileSinkFormat {
     Parquet,
     Json,
     Xlsx,
+    Xls,
     Xml,
+    /// Arrow IPC (`.arrow`, `.ipc`, `.feather`); native only.
+    Arrow,
 }
 
 impl NativeFileSinkFormat {
@@ -62,11 +57,9 @@ impl NativeFileSinkFormat {
             "parquet" => Ok(Self::Parquet),
             "json" => Ok(Self::Json),
             "excel" | "xlsx" => Ok(Self::Xlsx),
+            "xls" => Ok(Self::Xls),
             "xml" => Ok(Self::Xml),
-            "xls" => Err(ExecutorError::UnsupportedFormat(
-                "legacy .xls export is not supported; write .xlsx Excel workbooks instead"
-                    .to_string(),
-            )),
+            "arrow" | "ipc" | "feather" => Ok(Self::Arrow),
             "yaml" | "yml" | "toml" => Err(ExecutorError::UnsupportedFormat(
                 "format is not part of the CSV/Parquet/Excel/JSON/generated XML tabular source/sink matrix".to_string(),
             )),
@@ -81,8 +74,9 @@ impl NativeFileSinkFormat {
         match self {
             Self::Csv => Some(DataFormat::Csv),
             Self::Parquet => Some(DataFormat::Parquet),
-            Self::Xlsx => Some(DataFormat::Excel),
+            Self::Xlsx | Self::Xls => Some(DataFormat::Excel),
             Self::Json | Self::Xml => None,
+            Self::Arrow => Some(DataFormat::Arrow),
         }
     }
 }
@@ -102,7 +96,7 @@ impl NativeFileSinkShape {
         let row_count = dataframe.height();
         let column_count = dataframe.width();
         let schema_field_count = dataframe.columns().len();
-        let estimated_byte_count = estimate_native_sink_byte_count(row_count, column_count);
+        let estimated_byte_count = dataframe.estimated_size();
         let has_empty_column_name = dataframe
             .columns()
             .iter()
@@ -144,6 +138,8 @@ pub struct DataFrameWriteTarget<'a> {
     pub format: &'a str,
     pub allow_overwrite: bool,
     pub limits: NativeFileSinkLimits,
+    /// Worksheet name for an Excel sink; `None` uses the writer's default sheet.
+    pub sheet_name: Option<&'a str>,
 }
 
 impl<'a> DataFrameWriteTarget<'a> {
@@ -153,6 +149,7 @@ impl<'a> DataFrameWriteTarget<'a> {
             format,
             allow_overwrite: false,
             limits: NativeFileSinkLimits::default(),
+            sheet_name: None,
         }
     }
 
@@ -165,6 +162,11 @@ impl<'a> DataFrameWriteTarget<'a> {
         self.limits = limits;
         self
     }
+
+    pub fn with_sheet_name(mut self, sheet_name: Option<&'a str>) -> Self {
+        self.sheet_name = sheet_name;
+        self
+    }
 }
 
 /// Pure native output sink policy request.
@@ -175,6 +177,7 @@ pub struct NativeFileSinkPolicyRequest<'a> {
     pub allow_overwrite: bool,
     pub limits: NativeFileSinkLimits,
     pub shape: NativeFileSinkShape,
+    pub sheet_name: Option<&'a str>,
 }
 
 impl<'a> NativeFileSinkPolicyRequest<'a> {
@@ -185,6 +188,7 @@ impl<'a> NativeFileSinkPolicyRequest<'a> {
             allow_overwrite: target.allow_overwrite,
             limits: target.limits,
             shape,
+            sheet_name: target.sheet_name,
         }
     }
 }
@@ -195,6 +199,7 @@ pub struct NativeFileSinkPlan<'a> {
     pub file_path: &'a RelativeOutputPath,
     pub format: NativeFileSinkFormat,
     pub allow_overwrite: bool,
+    pub sheet_name: Option<&'a str>,
 }
 
 /// Functional core: plan a native file sink before writer construction or file I/O.
@@ -208,12 +213,61 @@ pub fn plan_native_file_sink(
     }
     ensure_tabular_path_supported(request.file_path.as_path().to_string_lossy().as_ref())
         .map_err(|error| ExecutorError::UnsupportedFormat(error.to_string()))?;
-    let format = NativeFileSinkFormat::from_requested(request.format)?;
+    let format = if request.format.trim().eq_ignore_ascii_case("excel")
+        && request
+            .file_path
+            .as_path()
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("xls"))
+    {
+        NativeFileSinkFormat::Xls
+    } else {
+        NativeFileSinkFormat::from_requested(request.format)?
+    };
+    if matches!(
+        format,
+        NativeFileSinkFormat::Xls | NativeFileSinkFormat::Xlsx
+    ) {
+        let expected = if format == NativeFileSinkFormat::Xls {
+            "xls"
+        } else {
+            "xlsx"
+        };
+        let actual = request
+            .file_path
+            .as_path()
+            .extension()
+            .and_then(|extension| extension.to_str());
+        if !actual.is_some_and(|extension| extension.eq_ignore_ascii_case(expected)) {
+            return Err(ExecutorError::UnsupportedFormat(format!(
+                "Excel {expected} sink requires a .{expected} output path"
+            )));
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if format == NativeFileSinkFormat::Xls {
+        let cells = request
+            .shape
+            .row_count
+            .saturating_add(1)
+            .saturating_mul(request.shape.column_count);
+        if request.shape.row_count >= seaglass_data_io::sink::MAX_XLS_ROWS
+            || request.shape.column_count > seaglass_data_io::sink::MAX_XLS_COLUMNS
+            || cells > seaglass_data_io::sink::MAX_XLS_CELLS
+            || request.shape.estimated_byte_count > seaglass_data_io::sink::MAX_XLS_INPUT_BUDGET
+        {
+            return Err(ExecutorError::Configuration(
+                "BIFF8 workbook exceeds native .xls dimensions or byte budget".to_string(),
+            ));
+        }
+    }
     validate_native_sink_shape(request.shape, request.limits)?;
     Ok(NativeFileSinkPlan {
         file_path: request.file_path,
         format,
         allow_overwrite: request.allow_overwrite,
+        sheet_name: request.sheet_name,
     })
 }
 
@@ -229,14 +283,15 @@ fn validate_native_sink_shape(
     limits: NativeFileSinkLimits,
 ) -> Result<(), ExecutorError> {
     if shape.has_empty_column_name {
-        return Err(ExecutorError::Configuration(
-            "native file sink schema contains an empty column name".to_string(),
-        ));
+        return Err(ExecutorError::Configuration(format!(
+            "native file sink schema contains an empty column name ({})",
+            super::errors::EMPTY_COLUMN_NAME_HINT
+        )));
     }
     if shape.row_count > limits.max_rows {
-        return Err(ExecutorError::MemoryBudgetExceeded {
-            requested_bytes: saturating_usize_to_u64(shape.row_count),
-            limit_bytes: saturating_usize_to_u64(limits.max_rows),
+        return Err(ExecutorError::OutputRowLimitExceeded {
+            rows: saturating_usize_to_u64(shape.row_count),
+            limit: saturating_usize_to_u64(limits.max_rows),
         });
     }
     if shape.column_count > limits.max_columns {
@@ -260,12 +315,6 @@ fn validate_native_sink_shape(
     Ok(())
 }
 
-const fn estimate_native_sink_byte_count(row_count: usize, column_count: usize) -> usize {
-    row_count
-        .saturating_mul(column_count)
-        .saturating_mul(DEFAULT_NATIVE_SINK_BYTES_PER_CELL)
-}
-
 fn saturating_usize_to_u64(value: usize) -> u64 {
     match u64::try_from(value) {
         Ok(converted) => converted,
@@ -277,28 +326,83 @@ fn saturating_usize_to_u64(value: usize) -> u64 {
 pub fn save_output(
     df: &mut DataFrame,
     pipeline: &crate::schema::Pipeline,
-) -> Result<(), ExecutorError> {
-    save_output_with_overwrite(df, pipeline, false)
+) -> Result<Exported<()>, ExecutorError> {
+    save_output_with_overwrite(df, pipeline, false, NativeFileSinkLimits::default())
+}
+
+/// Imperative shell: write the rejected-rows frame, choosing the format from its extension.
+pub fn write_rejected_rows(
+    df: &mut DataFrame,
+    path: &str,
+    allow_overwrite: bool,
+) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError> {
+    debug_assert!(!path.is_empty(), "rejected-rows path must not be empty");
+    let relative = RelativeOutputPath::try_from(path)?;
+    let extension = path
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let format = match extension.as_str() {
+        "csv" => "csv",
+        "json" => "json",
+        "parquet" => "parquet",
+        "arrow" | "ipc" | "feather" => "arrow",
+        "xlsx" | "xls" => "excel",
+        _ => {
+            return Err(ExecutorError::UnsupportedFormat(format!(
+                "rejected-rows output '{path}' needs a .csv, .json, .parquet, .arrow, .ipc, .feather, .xlsx, or .xls extension"
+            )))
+        }
+    };
+    let target = DataFrameWriteTarget::new(&relative, format)
+        .with_overwrite(allow_overwrite)
+        .with_limits(NativeFileSinkLimits::default());
+    let shape = NativeFileSinkShape::from_dataframe(df);
+    let plan = plan_native_file_sink(NativeFileSinkPolicyRequest::new(target, shape))?;
+    write_planned_dataframe_to_file(df, plan)
 }
 
 pub(crate) fn save_output_with_overwrite(
     df: &mut DataFrame,
     pipeline: &crate::schema::Pipeline,
     allow_overwrite: bool,
-) -> Result<(), ExecutorError> {
+    limits: NativeFileSinkLimits,
+) -> Result<Exported<()>, ExecutorError> {
     let output_path = determine_output_path(&pipeline.io);
     let relative_output_path = RelativeOutputPath::try_from(output_path)?;
     let target =
         DataFrameWriteTarget::new(&relative_output_path, pipeline.io.output_format.as_str())
-            .with_overwrite(allow_overwrite);
-    write_dataframe_to_file(df, target)
+            .with_overwrite(allow_overwrite)
+            .with_limits(limits)
+            .with_sheet_name(pipeline.io.excel_sheet_name.as_deref());
+    let shape = NativeFileSinkShape::from_dataframe(df);
+    let plan = plan_native_file_sink(NativeFileSinkPolicyRequest::new(target, shape))?;
+    if plan.format == NativeFileSinkFormat::Csv {
+        let delimiter = super::data_loading::pipeline_csv_delimiter(&pipeline.io.delimiter)?;
+        ensure_tabular_boundary_supported(&DataFormat::Csv, TabularFileDirection::Sink)?;
+        write_csv_file_with_delimiter_and_overwrite(
+            df,
+            plan.file_path,
+            seaglass_data_io::formats::CsvDelimiter::Custom(char::from(delimiter)),
+            plan.allow_overwrite,
+        )?;
+        return Ok(Exported::csv((), CsvFormulaPolicy::Escape));
+    }
+    let compression = pipeline
+        .io
+        .parquet_options
+        .map_or(ConfigParquetCompression::Snappy, |options| {
+            options.compression
+        });
+    write_planned_dataframe_to_file_with_compression(df, plan, compression)
 }
 
 /// Imperative shell: write DataFrame to file based on format.
 pub fn write_dataframe_to_file(
     df: &mut DataFrame,
     target: DataFrameWriteTarget<'_>,
-) -> Result<(), ExecutorError> {
+) -> Result<Exported<()>, ExecutorError> {
     let shape = NativeFileSinkShape::from_dataframe(df);
     let plan = plan_native_file_sink(NativeFileSinkPolicyRequest::new(target, shape))?;
     write_planned_dataframe_to_file(df, plan)
@@ -308,7 +412,15 @@ pub fn write_dataframe_to_file(
 pub fn write_planned_dataframe_to_file(
     df: &mut DataFrame,
     plan: NativeFileSinkPlan<'_>,
-) -> Result<(), ExecutorError> {
+) -> Result<Exported<()>, ExecutorError> {
+    write_planned_dataframe_to_file_with_compression(df, plan, ConfigParquetCompression::Snappy)
+}
+
+fn write_planned_dataframe_to_file_with_compression(
+    df: &mut DataFrame,
+    plan: NativeFileSinkPlan<'_>,
+    compression: ConfigParquetCompression,
+) -> Result<Exported<()>, ExecutorError> {
     ensure_output_format_supported(plan.format)?;
     validate_default_output_path(plan.file_path, plan.allow_overwrite)?;
 
@@ -317,18 +429,31 @@ pub fn write_planned_dataframe_to_file(
             write_csv_file_with_overwrite(df, plan.file_path, plan.allow_overwrite)
         }
         NativeFileSinkFormat::Parquet => {
-            write_parquet_file_with_overwrite(df, plan.file_path, plan.allow_overwrite)
+            write_parquet_file_with_codec(df, plan.file_path, plan.allow_overwrite, compression)
         }
         NativeFileSinkFormat::Json => {
             write_json_file_with_overwrite(df, plan.file_path, plan.allow_overwrite)
         }
-        NativeFileSinkFormat::Xlsx => {
-            write_excel_file_with_overwrite(df, plan.file_path, plan.allow_overwrite)
+        NativeFileSinkFormat::Xlsx => write_excel_file_with_overwrite(
+            df,
+            plan.file_path,
+            plan.allow_overwrite,
+            plan.sheet_name,
+        ),
+        NativeFileSinkFormat::Xls => {
+            write_xls_file_with_overwrite(df, plan.file_path, plan.allow_overwrite, plan.sheet_name)
         }
         NativeFileSinkFormat::Xml => {
             write_xml_file_with_overwrite(df, plan.file_path, plan.allow_overwrite)
         }
-    }
+        NativeFileSinkFormat::Arrow => {
+            write_arrow_file_with_overwrite(df, plan.file_path, plan.allow_overwrite)
+        }
+    }?;
+    Ok(match plan.format {
+        NativeFileSinkFormat::Csv => Exported::csv((), CsvFormulaPolicy::Escape),
+        _ => Exported::other(()),
+    })
 }
 
 fn ensure_output_format_supported(format: NativeFileSinkFormat) -> Result<(), ExecutorError> {
@@ -359,6 +484,15 @@ fn atomic_default_output_file(
     write: impl FnOnce(&mut File) -> Result<(), ExecutorError>,
 ) -> Result<(), ExecutorError> {
     let resolved_target = validate_default_output_path(target, allow_overwrite)?;
+    // A directory can never be a published file. With `--overwrite` the policy check above
+    // admits it (the staged writer treats a directory temp path as an I/O failure), and the
+    // rename then reports a bare `Is a directory (os error 21)`.
+    if resolved_target.is_dir() {
+        return Err(ExecutorError::OutputPathRejected {
+            path: target.as_path().to_path_buf(),
+            reason: "output path is a directory".to_string(),
+        });
+    }
     let temp_target = temporary_native_output_path(target)?;
     if temp_target.as_path().exists() {
         std::fs::remove_file(temp_target.as_path()).map_err(ExecutorError::from)?;
@@ -384,12 +518,27 @@ fn atomic_default_output_file(
         return Err(error);
     }
 
-    std::fs::rename(&resolved_temp, &resolved_target).map_err(ExecutorError::from)
+    // A preflight existence check alone races another writer. The staged file
+    // and target share a directory, so linking publishes atomically without
+    // replacing a target created after validation.
+    let publish = if allow_overwrite {
+        std::fs::rename(&resolved_temp, &resolved_target)
+    } else {
+        std::fs::hard_link(&resolved_temp, &resolved_target)
+    };
+    if !allow_overwrite || publish.is_err() {
+        std::fs::remove_file(&resolved_temp).map_err(ExecutorError::from)?;
+    }
+    publish.map_err(ExecutorError::from)
 }
 
 /// Imperative shell: write DataFrame as CSV format.
-pub fn write_csv_file(df: &mut DataFrame, path: &RelativeOutputPath) -> Result<(), ExecutorError> {
-    write_csv_file_with_overwrite(df, path, false)
+pub fn write_csv_file(
+    df: &mut DataFrame,
+    path: &RelativeOutputPath,
+) -> Result<Exported<()>, ExecutorError> {
+    write_csv_file_with_overwrite(df, path, false)?;
+    Ok(Exported::csv((), CsvFormulaPolicy::Escape))
 }
 
 pub(crate) fn write_csv_file_with_overwrite(
@@ -408,13 +557,14 @@ pub(crate) fn write_csv_file_with_delimiter_and_overwrite(
 ) -> Result<(), ExecutorError> {
     // RT-3: neutralize spreadsheet formula leaders in string cells before
     // serialization. Numeric columns stay unchanged.
-    let mut write_df = seaglass_data_io::csv_formula::apply_csv_formula_policy(
+    let mut write_df = seaglass_dataframe_model::csv_formula::apply_csv_formula_policy(
         df,
-        seaglass_data_io::csv_formula::CsvFormulaPolicy::Escape,
+        seaglass_platform_core::download::payload::CsvFormulaPolicy::Escape,
     )
     .map_err(|error| {
         ExecutorError::DataLoading(format!("Failed to apply CSV formula policy: {error}"))
     })?;
+    reject_nested_columns(&write_df, "CSV")?;
     atomic_default_output_file(path, allow_overwrite, |file| {
         CsvWriter::new(file)
             .with_separator(delimiter.as_byte())
@@ -422,6 +572,37 @@ pub(crate) fn write_csv_file_with_delimiter_and_overwrite(
             .finish(&mut write_df)
             .map_err(|e| ExecutorError::DataLoading(format!("Failed to write CSV: {e}")))
     })
+}
+
+/// Functional core: flat text/spreadsheet sinks cannot store nested columns.
+///
+/// Polars reports only `CSV format does not support nested data`, which does not say which
+/// column or where it came from (a `Split` without `index` turns its column into a list), and
+/// the Excel sink used to stringify such a column, so a read-back returned text instead of a
+/// list.
+fn reject_nested_columns(df: &DataFrame, format: &str) -> Result<(), ExecutorError> {
+    let nested: Vec<&str> = df
+        .columns()
+        .iter()
+        .filter(|column| {
+            matches!(
+                column.dtype(),
+                DataType::List(_) | DataType::Array(_, _) | DataType::Struct(_)
+            )
+        })
+        .map(|column| column.name().as_str())
+        .collect();
+    if nested.is_empty() {
+        return Ok(());
+    }
+    let names = nested
+        .iter()
+        .map(|name| format!("'{name}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(ExecutorError::UnsupportedFormat(format!(
+        "{format} output cannot store nested data: column(s) {names} hold list/struct values; set `index` on a `Split` or write parquet"
+    )))
 }
 
 /// Imperative shell: write DataFrame as Parquet format.
@@ -437,19 +618,67 @@ pub(crate) fn write_parquet_file_with_overwrite(
     path: &RelativeOutputPath,
     allow_overwrite: bool,
 ) -> Result<(), ExecutorError> {
+    write_parquet_file_with_codec(df, path, allow_overwrite, ConfigParquetCompression::Snappy)
+}
+
+fn write_parquet_file_with_codec(
+    df: &mut DataFrame,
+    path: &RelativeOutputPath,
+    allow_overwrite: bool,
+    compression: ConfigParquetCompression,
+) -> Result<(), ExecutorError> {
+    let codec = match compression {
+        ConfigParquetCompression::Snappy => ParquetCompression::Snappy,
+        ConfigParquetCompression::Uncompressed => ParquetCompression::Uncompressed,
+    };
     atomic_default_output_file(path, allow_overwrite, |file| {
         ParquetWriter::new(file)
-            .with_compression(ParquetCompression::Snappy)
+            .with_compression(codec)
             .finish(df)
             .map(|_| ())
             .map_err(|e| ExecutorError::DataLoading(format!("Failed to write Parquet: {e}")))
     })
 }
 
-/// Imperative shell: write DataFrame as JSON format.
-///
-/// Writes a JSON array (`[{...}, {...}]`) — valid JSON that any parser can read.
-/// For newline-delimited JSON (NDJSON/JSONL), use the streaming writer.
+/// Compatibility shell: write a DataFrame as an uncompressed Arrow IPC file.
+pub fn write_arrow_file(
+    df: &mut DataFrame,
+    path: &RelativeOutputPath,
+    overwrite: bool,
+) -> Result<(), ExecutorError> {
+    write_arrow_file_with_overwrite(df, path, overwrite)
+}
+
+/// Imperative shell: write a DataFrame as an uncompressed Arrow IPC file.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_arrow_file_with_overwrite(
+    df: &mut DataFrame,
+    path: &RelativeOutputPath,
+    allow_overwrite: bool,
+) -> Result<(), ExecutorError> {
+    debug_assert!(df.width() > 0 || df.height() == 0);
+    atomic_default_output_file(path, allow_overwrite, |file| {
+        IpcWriter::new(file)
+            .finish(df)
+            .map(|_| ())
+            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write Arrow IPC: {e}")))
+    })
+}
+
+/// The web build has no IPC codec support, so it refuses before creating a file.
+#[cfg(target_arch = "wasm32")]
+fn write_arrow_file_with_overwrite(
+    _df: &mut DataFrame,
+    _path: &RelativeOutputPath,
+    _allow_overwrite: bool,
+) -> Result<(), ExecutorError> {
+    Err(ExecutorError::UnsupportedFormat(
+        "Arrow IPC files are not written in the web build; use parquet or csv".to_string(),
+    ))
+}
+
+/// Imperative shell: write a DataFrame as a JSON array/// Imperative shell: write a DataFrame as a JSON array for `.json`, or one
+/// object per line for explicit `.jsonl` / `.ndjson` output paths.
 pub fn write_json_file(df: &mut DataFrame, path: &RelativeOutputPath) -> Result<(), ExecutorError> {
     write_json_file_with_overwrite(df, path, false)
 }
@@ -459,12 +688,49 @@ pub(crate) fn write_json_file_with_overwrite(
     path: &RelativeOutputPath,
     allow_overwrite: bool,
 ) -> Result<(), ExecutorError> {
+    let json_format = path
+        .as_path()
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| {
+            extension.eq_ignore_ascii_case("jsonl") || extension.eq_ignore_ascii_case("ndjson")
+        })
+        .map_or(JsonFormat::Json, |_| JsonFormat::JsonLines);
     atomic_default_output_file(path, allow_overwrite, |file| {
         JsonWriter::new(file)
-            .with_json_format(JsonFormat::Json)
+            .with_json_format(json_format)
             .finish(df)
             .map_err(|e| ExecutorError::DataLoading(format!("Failed to write JSON: {e}")))
     })
+}
+
+/// Write genuine, bounded BIFF8 output via the data-I/O encoder and the same
+/// relative-path authority and exclusive staged publish as other native sinks.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_xls_file_with_overwrite(
+    df: &DataFrame,
+    path: &RelativeOutputPath,
+    allow_overwrite: bool,
+    sheet_name: Option<&str>,
+) -> Result<(), ExecutorError> {
+    let bytes = seaglass_data_io::sink::encode_biff8_dataframe(df, sheet_name)
+        .map_err(|error| ExecutorError::DataLoading(error.to_string()))?;
+    atomic_default_output_file(path, allow_overwrite, |file| {
+        file.write_all(&bytes)
+            .map_err(|error| ExecutorError::IoError(error.to_string()))
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn write_xls_file_with_overwrite(
+    _df: &DataFrame,
+    _path: &RelativeOutputPath,
+    _allow_overwrite: bool,
+    _sheet_name: Option<&str>,
+) -> Result<(), ExecutorError> {
+    Err(ExecutorError::UnsupportedFormat(
+        "BIFF8 export is native-only".to_string(),
+    ))
 }
 
 /// Imperative shell: write DataFrame as native Excel XLSX format.
@@ -473,7 +739,7 @@ pub fn write_excel_file(
     df: &mut DataFrame,
     path: &RelativeOutputPath,
 ) -> Result<(), ExecutorError> {
-    write_excel_file_with_overwrite(df, path, false)
+    write_excel_file_with_overwrite(df, path, false, None)
 }
 
 /// Imperative shell: write DataFrame as native Excel XLSX format with an explicit overwrite policy.
@@ -482,12 +748,26 @@ pub fn write_excel_file_with_overwrite(
     df: &mut DataFrame,
     path: &RelativeOutputPath,
     allow_overwrite: bool,
+    sheet_name: Option<&str>,
 ) -> Result<(), ExecutorError> {
     ensure_native_excel_sink_path_is_xlsx(path)?;
+    reject_nested_columns(df, "Excel")?;
     let mut workbook = Workbook::new();
-    let worksheet = workbook.add_worksheet();
+    let worksheet = match sheet_name.filter(|name| !name.is_empty()) {
+        Some(name) => {
+            seaglass_data_io::sink::validate_worksheet_name(name).map_err(|reason| {
+                ExecutorError::Configuration(format!("Invalid Excel sheet name: {reason}"))
+            })?;
+            workbook.add_worksheet().set_name(name).map_err(|error| {
+                ExecutorError::Configuration(format!("Invalid Excel sheet name: {error}"))
+            })?
+        }
+        None => workbook.add_worksheet(),
+    };
 
-    write_dataframe_to_worksheet(df, worksheet)?;
+    seaglass_data_io::sink::write_dataframe_to_worksheet(df, worksheet).map_err(|error| {
+        ExecutorError::DataLoading(format!("Failed to write Excel file: {error}"))
+    })?;
 
     let bytes = workbook
         .save_to_buffer()
@@ -506,7 +786,7 @@ fn ensure_native_excel_sink_path_is_xlsx(path: &RelativeOutputPath) -> Result<()
         .map(str::to_ascii_lowercase);
     if extension.as_deref() != Some("xlsx") {
         return Err(ExecutorError::UnsupportedFormat(
-            "only native .xlsx Excel sinks are supported; legacy .xls and macro-enabled .xlsm workbooks remain unsupported".to_string(),
+            "native XLSX writer requires a .xlsx path; use BIFF8 writer for .xls".to_string(),
         ));
     }
     Ok(())
@@ -518,7 +798,7 @@ pub fn write_excel_file(
     df: &mut DataFrame,
     path: &RelativeOutputPath,
 ) -> Result<(), ExecutorError> {
-    write_excel_file_with_overwrite(df, path, false)
+    write_excel_file_with_overwrite(df, path, false, None)
 }
 
 /// Imperative shell: write DataFrame as CSV fallback for WASM with overwrite policy.
@@ -527,143 +807,10 @@ pub fn write_excel_file_with_overwrite(
     df: &mut DataFrame,
     path: &RelativeOutputPath,
     allow_overwrite: bool,
+    _sheet_name: Option<&str>,
 ) -> Result<(), ExecutorError> {
     warn!("Native Excel writing not available in WASM. Saving as CSV format.");
     write_csv_file_with_overwrite(df, path, allow_overwrite)
-}
-
-/// Write a single cell value to an Excel worksheet.
-///
-/// Converts Polars AnyValue to the appropriate Excel type.
-#[cfg(not(target_arch = "wasm32"))]
-fn write_cell_value(
-    worksheet: &mut Worksheet,
-    row: u32,
-    column: u16,
-    value: AnyValue,
-) -> Result<(), ExecutorError> {
-    match value {
-        AnyValue::Null => Ok(()),
-        AnyValue::Boolean(b) => worksheet
-            .write_boolean(row, column, b)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write boolean: {e}"))),
-        AnyValue::Int8(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::Int16(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::Int32(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::Int64(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::UInt8(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::UInt16(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::UInt32(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::UInt64(i) => worksheet
-            .write_number(row, column, i as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::Float32(f) => worksheet
-            .write_number(row, column, f as f64)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::Float64(f) => worksheet
-            .write_number(row, column, f)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write number: {e}"))),
-        AnyValue::String(s) => worksheet
-            .write_string(row, column, s)
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write string: {e}"))),
-        AnyValue::Date(d) => worksheet
-            .write_string(row, column, d.to_string())
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write date: {e}"))),
-        AnyValue::Datetime(dt, _, _) => worksheet
-            .write_string(row, column, dt.to_string())
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write datetime: {e}"))),
-        _ => worksheet
-            .write_string(row, column, value.to_string())
-            .map(|_| ())
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write value: {e}"))),
-    }
-}
-
-/// Write DataFrame data to an Excel worksheet.
-#[cfg(not(target_arch = "wasm32"))]
-fn write_dataframe_to_worksheet(
-    df: &mut DataFrame,
-    worksheet: &mut Worksheet,
-) -> Result<(), ExecutorError> {
-    let columns = df.columns();
-    let row_count = df.height();
-    debug_assert_eq!(
-        columns.len(),
-        df.width(),
-        "DataFrame width must match columns"
-    );
-    debug_assert!(
-        u32::try_from(row_count.saturating_add(EXCEL_DATA_ROW_OFFSET_COUNT)).is_ok(),
-        "Excel row index must fit rust_xlsxwriter row type"
-    );
-
-    // Write headers
-    for (column_index, column) in columns.iter().enumerate() {
-        let worksheet_column_index = u16::try_from(column_index).map_err(|_| {
-            ExecutorError::DataLoading("Excel column index exceeds supported range".to_string())
-        })?;
-        worksheet
-            .write_string(
-                EXCEL_HEADER_ROW_INDEX,
-                worksheet_column_index,
-                column.name().as_str(),
-            )
-            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write header: {e}")))?;
-    }
-
-    // Write data rows
-    for row_index in 0..row_count {
-        let worksheet_row_index =
-            u32::try_from(row_index.saturating_add(EXCEL_DATA_ROW_OFFSET_COUNT)).map_err(|_| {
-                ExecutorError::DataLoading("Excel row index exceeds supported range".to_string())
-            })?;
-
-        for (column_index, column) in columns.iter().enumerate() {
-            let worksheet_column_index = u16::try_from(column_index).map_err(|_| {
-                ExecutorError::DataLoading("Excel column index exceeds supported range".to_string())
-            })?;
-            let cell_value = column.get(row_index).map_err(|e| {
-                ExecutorError::DataLoading(format!("Failed to get cell value: {e}"))
-            })?;
-
-            write_cell_value(
-                worksheet,
-                worksheet_row_index,
-                worksheet_column_index,
-                cell_value,
-            )?;
-        }
-    }
-
-    Ok(())
 }
 
 /// Functional core: convert a DataFrame to a JSON array string (in-memory, no file I/O).
@@ -682,188 +829,43 @@ pub fn dataframe_to_json(df: &mut DataFrame) -> Result<String, ExecutorError> {
         .map_err(|e| ExecutorError::DataLoading(format!("Failed to convert bytes to string: {e}")))
 }
 
-/// Functional core: convert a DataFrame to CSV string (in-memory, no file I/O).
-pub fn dataframe_to_csv(df: &mut DataFrame) -> Result<String, ExecutorError> {
+/// Functional core: convert a DataFrame to a CSV export (in-memory, no file I/O).
+pub fn dataframe_to_csv(df: &mut DataFrame) -> Result<Exported<String>, ExecutorError> {
     dataframe_to_csv_with_delimiter(df, CsvDelimiter::Comma)
 }
 
-/// Functional core: convert a DataFrame to CSV string with an explicit delimiter.
+/// Functional core: convert a DataFrame to a CSV export with an explicit delimiter.
 pub fn dataframe_to_csv_with_delimiter(
     df: &mut DataFrame,
     delimiter: CsvDelimiter,
-) -> Result<String, ExecutorError> {
+) -> Result<Exported<String>, ExecutorError> {
+    let mut write_df = seaglass_dataframe_model::csv_formula::apply_csv_formula_policy(
+        df,
+        seaglass_platform_core::download::payload::CsvFormulaPolicy::Escape,
+    )
+    .map_err(|error| {
+        ExecutorError::DataLoading(format!("Failed to apply CSV formula policy: {error}"))
+    })?;
+    reject_nested_columns(&write_df, "CSV")?;
     let mut buffer = Cursor::new(Vec::new());
 
     CsvWriter::new(&mut buffer)
         .with_separator(delimiter.as_byte())
         .include_header(true)
-        .finish(df)
+        .finish(&mut write_df)
         .map_err(|e| ExecutorError::DataLoading(format!("Failed to convert to CSV: {e}")))?;
 
     let data = buffer.into_inner();
     String::from_utf8(data)
+        .map(|content| Exported::csv(content, CsvFormulaPolicy::Escape))
         .map_err(|e| ExecutorError::DataLoading(format!("Failed to convert bytes to string: {e}")))
 }
 
 /// Functional core: convert a DataFrame to XML string (in-memory, no file I/O).
+/// Uses the shared generated-dataset schema, escaping, and XML 1.0 character validation.
 pub fn dataframe_to_xml(df: &mut DataFrame) -> Result<String, ExecutorError> {
-    let columns = df.columns();
-    let row_count = df.height();
-    debug_assert_eq!(
-        columns.len(),
-        df.width(),
-        "DataFrame width must match columns"
-    );
-    debug_assert!(
-        columns
-            .iter()
-            .all(|column| !column.name().as_str().trim().is_empty()),
-        "XML column element names must not be empty"
-    );
-
-    let buffer = Cursor::new(Vec::new());
-    let mut writer = Writer::new(buffer);
-
-    writer
-        .write_event(Event::Start(BytesStart::new("dataset")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write XML start: {e}")))?;
-
-    write_xml_metadata_to_writer(&mut writer, df)?;
-
-    write_xml_data_to_writer(&mut writer, columns, row_count)?;
-
-    writer
-        .write_event(Event::End(BytesEnd::new("dataset")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write dataset end: {e}")))?;
-
-    let buffer = writer.into_inner();
-    let data = buffer.into_inner();
-    String::from_utf8(data).map_err(|e| {
-        ExecutorError::DataLoading(format!("Failed to convert XML bytes to string: {e}"))
-    })
-}
-
-fn write_xml_data_to_writer<W: std::io::Write>(
-    writer: &mut Writer<W>,
-    columns: &[Column],
-    row_count: usize,
-) -> Result<(), ExecutorError> {
-    debug_assert!(
-        columns
-            .iter()
-            .all(|column| !column.name().as_str().trim().is_empty()),
-        "XML data column names must not be empty"
-    );
-    debug_assert!(
-        columns.iter().all(|column| column.len() == row_count),
-        "XML row count must match every column length"
-    );
-
-    writer
-        .write_event(Event::Start(BytesStart::new("data")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write data start: {e}")))?;
-
-    for row_index in 0..row_count {
-        write_xml_row_to_writer(writer, columns, row_index)?;
-    }
-
-    writer
-        .write_event(Event::End(BytesEnd::new("data")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write data end: {e}")))?;
-
-    Ok(())
-}
-
-fn write_xml_row_to_writer<W: std::io::Write>(
-    writer: &mut Writer<W>,
-    columns: &[Column],
-    row_index: usize,
-) -> Result<(), ExecutorError> {
-    debug_assert!(
-        columns
-            .iter()
-            .all(|column| !column.name().as_str().trim().is_empty()),
-        "XML row column names must not be empty"
-    );
-    debug_assert!(
-        columns.iter().all(|column| row_index < column.len()),
-        "XML row index must be valid for every column"
-    );
-
-    writer
-        .write_event(Event::Start(BytesStart::new("row")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write row start: {e}")))?;
-
-    for column in columns {
-        write_xml_cell_to_writer(writer, column, row_index)?;
-    }
-
-    writer
-        .write_event(Event::End(BytesEnd::new("row")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write row end: {e}")))?;
-
-    Ok(())
-}
-
-fn write_xml_cell_to_writer<W: std::io::Write>(
-    writer: &mut Writer<W>,
-    column: &Column,
-    row_index: usize,
-) -> Result<(), ExecutorError> {
-    let column_name = column.name();
-    debug_assert!(
-        !column_name.as_str().trim().is_empty(),
-        "XML cell column name must not be empty"
-    );
-    debug_assert!(
-        row_index < column.len(),
-        "XML cell row index must be in bounds"
-    );
-
-    let cell_value = column
-        .get(row_index)
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to get cell value: {e}")))?;
-
-    match cell_value {
-        AnyValue::Null => {
-            let mut elem = BytesStart::new(column_name as &str);
-            elem.push_attribute(("null", "true"));
-            writer
-                .write_event(Event::Empty(elem))
-                .map_err(|e| ExecutorError::DataLoading(format!("Failed to write null value: {e}")))
-        }
-        _ => write_xml_text_cell_to_writer(writer, column_name as &str, cell_value),
-    }
-}
-
-fn write_xml_text_cell_to_writer<W: std::io::Write>(
-    writer: &mut Writer<W>,
-    column_name: &str,
-    cell_value: AnyValue,
-) -> Result<(), ExecutorError> {
-    debug_assert!(
-        !column_name.trim().is_empty(),
-        "XML text cell name must not be empty"
-    );
-    debug_assert!(
-        !matches!(cell_value, AnyValue::Null),
-        "XML text cell helper requires non-null values"
-    );
-
-    writer
-        .write_event(Event::Start(BytesStart::new(column_name)))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write column start: {e}")))?;
-
-    let value_str = format_xml_value(cell_value);
-    writer
-        .write_event(Event::Text(BytesText::new(&value_str)))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write value: {e}")))?;
-
-    writer
-        .write_event(Event::End(BytesEnd::new(column_name)))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write column end: {e}")))?;
-
-    Ok(())
+    seaglass_data_io::markup::dataframe_to_generated_xml(df)
+        .map_err(|error| ExecutorError::DataLoading(format!("Failed to serialize XML: {error}")))
 }
 
 /// Imperative shell: write DataFrame as XML format.
@@ -883,114 +885,54 @@ fn write_xml_file_with_overwrite(
     })
 }
 
-/// Functional core: write XML metadata section to a writer (in-memory, no file I/O).
-fn write_xml_metadata_to_writer<W: std::io::Write>(
-    writer: &mut Writer<W>,
-    df: &DataFrame,
-) -> Result<(), ExecutorError> {
-    let columns = df.columns();
-    let column_count = df.width();
-    let row_count = df.height();
-    debug_assert_eq!(
-        column_count,
-        columns.len(),
-        "DataFrame width must match columns"
-    );
-    debug_assert!(
-        columns
-            .iter()
-            .all(|column| !column.name().as_str().trim().is_empty()),
-        "XML metadata column names must not be empty"
-    );
-
-    writer
-        .write_event(Event::Start(BytesStart::new("metadata")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write metadata start: {e}")))?;
-
-    writer
-        .write_event(Event::Start(BytesStart::new("column_count")))
-        .map_err(|e| {
-            ExecutorError::DataLoading(format!("Failed to write column_count start: {e}"))
-        })?;
-    writer
-        .write_event(Event::Text(BytesText::new(&column_count.to_string())))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write column count: {e}")))?;
-    writer
-        .write_event(Event::End(BytesEnd::new("column_count")))
-        .map_err(|e| {
-            ExecutorError::DataLoading(format!("Failed to write column_count end: {e}"))
-        })?;
-
-    writer
-        .write_event(Event::Start(BytesStart::new("row_count")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write row_count start: {e}")))?;
-    writer
-        .write_event(Event::Text(BytesText::new(&row_count.to_string())))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write row count: {e}")))?;
-    writer
-        .write_event(Event::End(BytesEnd::new("row_count")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write row_count end: {e}")))?;
-
-    writer
-        .write_event(Event::Start(BytesStart::new("schema")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write schema start: {e}")))?;
-
-    for column in columns {
-        let mut elem = BytesStart::new("column");
-        elem.push_attribute(("name", column.name().as_str()));
-        elem.push_attribute(("type", column.dtype().to_string().as_str()));
-        writer.write_event(Event::Empty(elem)).map_err(|e| {
-            ExecutorError::DataLoading(format!("Failed to write column schema: {e}"))
-        })?;
-    }
-
-    writer
-        .write_event(Event::End(BytesEnd::new("schema")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write schema end: {e}")))?;
-
-    writer
-        .write_event(Event::End(BytesEnd::new("metadata")))
-        .map_err(|e| ExecutorError::DataLoading(format!("Failed to write metadata end: {e}")))?;
-
-    Ok(())
-}
-
-/// Functional core: format a Polars AnyValue for XML output.
-pub fn format_xml_value(value: AnyValue) -> String {
-    match value {
-        AnyValue::Null => String::new(),
-        AnyValue::Boolean(b) => b.to_string(),
-        AnyValue::Int8(i) => i.to_string(),
-        AnyValue::Int16(i) => i.to_string(),
-        AnyValue::Int32(i) => i.to_string(),
-        AnyValue::Int64(i) => i.to_string(),
-        AnyValue::UInt8(i) => i.to_string(),
-        AnyValue::UInt16(i) => i.to_string(),
-        AnyValue::UInt32(i) => i.to_string(),
-        AnyValue::UInt64(i) => i.to_string(),
-        AnyValue::Float32(f) => f.to_string(),
-        AnyValue::Float64(f) => f.to_string(),
-        AnyValue::String(s) => escape_xml_text(s),
-        AnyValue::Date(d) => d.to_string(),
-        AnyValue::Datetime(dt, _, _) => dt.to_string(),
-        _ => value.to_string(),
-    }
-}
-
-/// Functional core: escape special XML characters in text.
-pub fn escape_xml_text(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use seaglass_data_io::json::read_json_to_dataframe;
     use std::fs;
+
+    #[test]
+    fn in_memory_csv_escapes_decoded_formula_cells_without_mutating_input() {
+        let mut dataframe = df!(
+            "text" => ["\t=HYPERLINK(\"https://example.invalid\",\"click\")", "\r+SUM(1,2)", "benign"],
+            "amount" => [-7_i32, 2_i32, 3_i32]
+        )
+        .expect("fixture");
+        let csv = dataframe_to_csv_with_delimiter(&mut dataframe, CsvDelimiter::Semicolon)
+            .expect("CSV should serialize");
+        assert_eq!(csv.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
+        let decoded = CsvReadOptions::default()
+            .with_parse_options(CsvParseOptions::default().with_separator(b';'))
+            .into_reader_with_file_handle(Cursor::new(csv.content.into_bytes()))
+            .finish()
+            .expect("CSV should decode");
+        let text = decoded
+            .column("text")
+            .expect("text")
+            .str()
+            .expect("string values");
+        assert_eq!(
+            text.get(0),
+            Some("'\t=HYPERLINK(\"https://example.invalid\",\"click\")")
+        );
+        assert_eq!(text.get(1), Some("'\r+SUM(1,2)"));
+        assert_eq!(text.get(2), Some("benign"));
+        let numeric = decoded
+            .column("amount")
+            .expect("amount")
+            .i64()
+            .expect("integer values");
+        assert_eq!(numeric.get(0), Some(-7));
+        assert_eq!(
+            dataframe
+                .column("text")
+                .expect("input text")
+                .str()
+                .expect("input strings")
+                .get(0),
+            Some("\t=HYPERLINK(\"https://example.invalid\",\"click\")")
+        );
+    }
 
     const POLICY_TEST_ROWS: usize = 2;
     const POLICY_TEST_COLUMNS: usize = 1;
@@ -998,11 +940,54 @@ mod tests {
     const POLICY_TEST_ESTIMATED_BYTES: usize = 128;
     const OVERSIZE_REQUEST_ROWS: usize = 3;
     const OVERSIZE_LIMIT_ROWS: usize = 2;
+    const OVERSIZE_REQUEST_ROWS_U64: u64 = 3;
+    const OVERSIZE_LIMIT_ROWS_U64: u64 = 2;
 
     fn relative_test_output(name: &str) -> RelativeOutputPath {
         fs::create_dir_all("target/tmp").expect("target tmp dir should exist");
         RelativeOutputPath::try_from(format!("target/tmp/{name}-{}", std::process::id()))
             .expect("relative test path should parse")
+    }
+
+    #[test]
+    fn configured_native_parquet_sink_writes_selected_footer_codec() {
+        use polars_parquet::parquet::compression::Compression;
+        use polars_parquet::parquet::read::read_metadata;
+
+        fs::create_dir_all("target/tmp").unwrap();
+        let dir = tempfile::Builder::new().tempdir_in("target/tmp").unwrap();
+        let current_dir = std::env::current_dir().unwrap();
+        for (option, codec, name) in [
+            (None, Compression::Snappy, "default.parquet"),
+            (
+                Some(seaglass_types::pipeline::config::ParquetOptions {
+                    compression: ConfigParquetCompression::Uncompressed,
+                }),
+                Compression::Uncompressed,
+                "plain.parquet",
+            ),
+        ] {
+            let path = dir.path().join(name);
+            let mut pipeline = crate::schema::Pipeline::new();
+            pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(
+                path.strip_prefix(&current_dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+            pipeline.io.parquet_options = option;
+            let mut df = df!("name" => ["Ada", "Grace"], "age" => [35_i32, 42]).unwrap();
+            let exported = save_output(&mut df, &pipeline).unwrap();
+            assert_eq!(exported.csv_formula_policy, None);
+            let metadata = read_metadata(&mut File::open(&path).unwrap()).unwrap();
+            assert_eq!(metadata.num_rows, 2);
+            for group in &metadata.row_groups {
+                for column in group.parquet_columns() {
+                    assert_eq!(column.compression(), codec);
+                }
+            }
+        }
     }
 
     #[test]
@@ -1067,7 +1052,13 @@ mod tests {
             validate_native_file_sink_request(NativeFileSinkPolicyRequest::new(target, shape))
                 .expect_err("oversize request should fail before writer construction");
 
-        assert!(matches!(error, ExecutorError::MemoryBudgetExceeded { .. }));
+        assert!(matches!(
+            error,
+            ExecutorError::OutputRowLimitExceeded {
+                rows: OVERSIZE_REQUEST_ROWS_U64,
+                limit: OVERSIZE_LIMIT_ROWS_U64
+            }
+        ));
         assert!(
             !path.as_path().exists(),
             "policy rejection must not create output"
@@ -1099,24 +1090,222 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn legacy_excel_sink_boundary_rejects_before_output_file_creation() {
-        let path = RelativeOutputPath::try_from("pipeline-excel-sink-unsupported.xls".to_string())
-            .expect("relative test path should parse");
-        let target = DataFrameWriteTarget::new(&path, "xls");
-        let mut df = DataFrame::default();
+    fn native_biff8_sink_round_trips_and_failed_overwrite_preserves_target() {
+        use calamine::{Data, Reader, Xls};
+        fs::create_dir_all("target/tmp").unwrap();
+        let directory = tempfile::Builder::new().tempdir_in("target/tmp").unwrap();
+        let relative_directory = directory
+            .path()
+            .strip_prefix(std::env::current_dir().unwrap())
+            .expect("test directory should be beneath the working directory");
+        let path = RelativeOutputPath::try_from(
+            relative_directory
+                .join("result.xls")
+                .to_string_lossy()
+                .into_owned(),
+        )
+        .unwrap();
+        let target = DataFrameWriteTarget::new(&path, "excel");
+        let mut dataframe = df!("name" => ["alice", "+SUM(1,2)"], "count" => [3_i32, 4]).unwrap();
+        write_dataframe_to_file(&mut dataframe, target).unwrap();
 
-        let error = write_dataframe_to_file(&mut df, target)
-            .expect_err("legacy Excel sink should reject before writing");
+        let saved = fs::read(path.as_path()).unwrap();
+        assert!(saved.starts_with(&seaglass_data_io::spreadsheet::XLS_COMPOUND_FILE_SIGNATURE));
+        let mut workbook = Xls::new(Cursor::new(&saved)).unwrap();
+        let range = workbook.worksheet_range("Data").unwrap();
+        assert_eq!(range.get((1, 0)), Some(&Data::String("alice".to_string())));
+        let count = match range.get((1, 1)) {
+            Some(Data::Int(value)) => Some(*value as f64),
+            Some(Data::Float(value)) => Some(*value),
+            _ => None,
+        };
+        assert_eq!(count, Some(3.0));
+        assert_eq!(
+            range.get((2, 0)),
+            Some(&Data::String("'+SUM(1,2)".to_string()))
+        );
 
+        let mut nested = DataFrame::new(
+            1,
+            vec![Series::new("tags".into(), [Series::new("".into(), [1_i32])]).into()],
+        )
+        .unwrap();
+        let error = write_dataframe_to_file(
+            &mut nested,
+            DataFrameWriteTarget::new(&path, "xls").with_overwrite(true),
+        )
+        .unwrap_err();
+        assert!(matches!(error, ExecutorError::DataLoading(_)));
+        assert_eq!(fs::read(path.as_path()).unwrap(), saved);
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    /// A scratch directory beneath the working directory and an `.xlsx` path in it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn scratch_workbook() -> (tempfile::TempDir, RelativeOutputPath) {
+        fs::create_dir_all("target/tmp").unwrap();
+        let directory = tempfile::Builder::new().tempdir_in("target/tmp").unwrap();
+        let relative_directory = directory
+            .path()
+            .strip_prefix(std::env::current_dir().unwrap())
+            .expect("test directory should be beneath the working directory");
+        let path = RelativeOutputPath::try_from(
+            relative_directory
+                .join("result.xlsx")
+                .to_string_lossy()
+                .into_owned(),
+        )
+        .unwrap();
+        (directory, path)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn xlsx_sink_rejects_integers_beyond_the_exact_range_and_preserves_the_target() {
+        let (directory, path) = scratch_workbook();
+        let mut exact = df!("id" => [9_007_199_254_740_991_i64, -9_007_199_254_740_991]).unwrap();
+        write_dataframe_to_file(&mut exact, DataFrameWriteTarget::new(&path, "excel")).unwrap();
+        let saved = fs::read(path.as_path()).unwrap();
+
+        for mut inexact in [
+            df!("id" => [1_i64, 9_007_199_254_740_993]).unwrap(),
+            df!("id" => [u64::MAX]).unwrap(),
+        ] {
+            let error = write_dataframe_to_file(
+                &mut inexact,
+                DataFrameWriteTarget::new(&path, "excel").with_overwrite(true),
+            )
+            .unwrap_err();
+
+            let message = error.to_string();
+            assert!(matches!(error, ExecutorError::DataLoading(_)), "{message}");
+            assert!(message.contains("column 'id'"), "{message}");
+            assert!(message.contains("exactly"), "{message}");
+            assert_eq!(fs::read(path.as_path()).unwrap(), saved);
+            assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn xlsx_sink_writes_scalar_backed_strings_as_plain_text() {
+        use calamine::{Data, Reader};
+        let (_directory, path) = scratch_workbook();
+        let mut frame = df!("id" => [1_i32, 2]).unwrap();
+        frame
+            .with_column(Column::new_scalar(
+                "label".into(),
+                Scalar::new(DataType::String, AnyValue::StringOwned("constant".into())),
+                frame.height(),
+            ))
+            .unwrap();
+
+        write_dataframe_to_file(&mut frame, DataFrameWriteTarget::new(&path, "excel")).unwrap();
+
+        let mut workbook = calamine::open_workbook_auto(path.as_path()).unwrap();
+        let range = workbook.worksheet_range("Sheet1").unwrap();
+        for row in [1, 2] {
+            assert_eq!(
+                range.get((row, 1)),
+                Some(&Data::String("constant".to_string()))
+            );
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn xlsx_sink_names_the_worksheet_and_rejects_invalid_names() {
+        use calamine::Reader;
+        let (_directory, path) = scratch_workbook();
+        let mut frame = df!("id" => [1_i32, 2]).unwrap();
+
+        write_dataframe_to_file(
+            &mut frame,
+            DataFrameWriteTarget::new(&path, "excel").with_sheet_name(Some("Report")),
+        )
+        .unwrap();
+
+        let mut workbook = calamine::open_workbook_auto(path.as_path()).unwrap();
+        assert_eq!(workbook.sheet_names(), vec!["Report".to_string()]);
+        assert!(workbook.worksheet_range("Report").is_ok());
+
+        // An empty name means "default sheet", so it is not an error.
+        write_dataframe_to_file(
+            &mut frame,
+            DataFrameWriteTarget::new(&path, "excel")
+                .with_overwrite(true)
+                .with_sheet_name(Some("")),
+        )
+        .unwrap();
+        let workbook = calamine::open_workbook_auto(path.as_path()).unwrap();
+        assert_eq!(workbook.sheet_names(), vec!["Sheet1".to_string()]);
+
+        for invalid in ["x".repeat(32), "bad[name]".to_string(), "a:b".to_string()] {
+            let error = write_dataframe_to_file(
+                &mut frame,
+                DataFrameWriteTarget::new(&path, "excel")
+                    .with_overwrite(true)
+                    .with_sheet_name(Some(invalid.as_str())),
+            )
+            .unwrap_err();
+            let message = error.to_string();
+            assert!(
+                matches!(error, ExecutorError::Configuration(_)),
+                "{message}"
+            );
+            assert!(message.contains("Invalid Excel sheet name"), "{message}");
+        }
+    }
+
+    #[test]
+    fn csv_output_names_nested_columns_instead_of_a_generic_writer_error() {
+        let mut nested = DataFrame::new(
+            1,
+            vec![
+                Series::new("id".into(), [1_i32]).into(),
+                Series::new("parts".into(), [Series::new("".into(), ["a", "b"])]).into(),
+            ],
+        )
+        .expect("nested frame should build");
+
+        let error = dataframe_to_csv_with_delimiter(&mut nested, CsvDelimiter::Comma)
+            .expect_err("CSV cannot store a list column");
+        let message = error.to_string();
         assert!(
-            matches!(error, ExecutorError::UnsupportedFormat(ref message) if message.contains("legacy .xls export is not supported") || message.contains("only native .xlsx Excel sinks are supported")),
-            "unexpected error: {error}"
+            message.contains("CSV output cannot store nested data"),
+            "{message}"
         );
+        assert!(message.contains("'parts'"), "{message}");
+        assert!(!message.contains("'id'"), "{message}");
+        assert!(message.contains("set `index` on a `Split`"), "{message}");
+    }
+
+    #[test]
+    fn excel_output_names_nested_columns_instead_of_stringifying_them() {
+        let mut nested = DataFrame::new(
+            1,
+            vec![
+                Series::new("id".into(), [1_i32]).into(),
+                Series::new("parts".into(), [Series::new("".into(), ["a", "b"])]).into(),
+            ],
+        )
+        .expect("nested frame should build");
+        let path =
+            RelativeOutputPath::try_from(format!("target/tmp/nested-{}.xlsx", std::process::id()))
+                .expect("relative test path should parse");
+
+        let error = write_excel_file_with_overwrite(&mut nested, &path, true, None)
+            .expect_err("Excel cannot store a list column");
+        let message = error.to_string();
         assert!(
-            !path.as_path().exists(),
-            "unsupported sink must not create an output file"
+            message.contains("Excel output cannot store nested data"),
+            "{message}"
         );
+        assert!(message.contains("'parts'"), "{message}");
+        assert!(message.contains("set `index` on a `Split`"), "{message}");
+        assert!(!path.as_path().exists(), "no workbook is published");
     }
 
     #[test]
@@ -1187,7 +1376,8 @@ mod tests {
         }
         .unwrap();
 
-        write_dataframe_to_file(&mut df, target).expect("JSON sink should write");
+        let exported = write_dataframe_to_file(&mut df, target).expect("JSON sink should write");
+        assert_eq!(exported.csv_formula_policy, None);
 
         let output = fs::read(path.as_path()).expect("JSON sink output should be readable");
         let parsed = read_json_to_dataframe(&output).expect("JSON sink output should parse back");
@@ -1208,13 +1398,19 @@ mod tests {
         let path = relative_test_output("sink-overwrite-success.csv");
         fs::write(path.as_path(), b"previous").expect("existing output should be seeded");
         let target = DataFrameWriteTarget::new(&path, "csv").with_overwrite(true);
-        let mut df = df!("name" => ["alice"]).expect("dataframe should build");
+        let mut df = df!("name" => ["=SUM(1,2)"]).expect("dataframe should build");
 
-        write_dataframe_to_file(&mut df, target).expect("explicit overwrite should write");
+        let exported =
+            write_dataframe_to_file(&mut df, target).expect("explicit overwrite should write");
+        assert_eq!(exported.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
 
         let written = fs::read_to_string(path.as_path()).expect("output should be readable");
-        assert!(written.contains("name"));
-        assert!(written.contains("alice"));
+        let rows = csv::Reader::from_reader(written.as_bytes())
+            .records()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("CSV output should parse");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(&rows[0][0], "'=SUM(1,2)");
         assert!(!written.contains("previous"));
         fs::remove_file(path.as_path()).expect("test output should be removed");
     }

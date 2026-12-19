@@ -175,10 +175,17 @@ impl GraphModel {
         if let (Some(source_connector), Some(target_connector)) =
             (source_connector, target_connector)
         {
+            // The graph keeps one edge per input, so repeating this connection (or one onto an
+            // input another edge already feeds) is refused as a duplicate or occupied target.
+            let input_connected = self
+                .graph
+                .edges()
+                .iter()
+                .any(|edge| edge.target == target_connector);
             let add_edge_result = self.graph.add_edge(source_connector, target_connector);
             assert!(
-                add_edge_result.is_ok(),
-                "state-machine edge between first two nodes should be accepted"
+                add_edge_result.is_ok() || input_connected,
+                "state-machine edge between first two nodes should be accepted while its input is vacant: {add_edge_result:?}"
             );
         }
     }

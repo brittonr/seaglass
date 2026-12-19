@@ -6,8 +6,7 @@
 const NICKEL_BUFFER_CAPACITY: usize = 2048;
 const CSV_DELIMITER: &str = ",";
 const CSV_LINE_ENDING: &str = "\n";
-const DEFAULT_VALIDATION_INDEX: u32 = 0;
-const ORIGINAL_INPUT_SOURCE: &str = "Original";
+const ORIGINAL_INPUT_SOURCE: &str = "original";
 const FILTER_ROW_COLUMN: &str = "_row";
 const NEW_COLUMN_OUTPUT_MODE: &str = "\"newcolumn\"";
 const TEST_AUTHOR: &str = "test";

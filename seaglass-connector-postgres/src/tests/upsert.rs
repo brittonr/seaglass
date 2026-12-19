@@ -103,12 +103,11 @@ fn postgres_insert_statement_uses_bounded_on_conflict_sql() -> Result<(), String
         .approved_write_shape(&params)
         .map_err(|error| error.to_string())?;
     validate_postgres_conflict_shape(&write, &rows).map_err(|error| error.to_string())?;
-    let (sql, binds) =
-        postgres_insert_statement("\"public\".\"people\"", &rows.schema, &rows.rows[0], &write)
-            .map_err(|error| error.to_string())?;
+    let sql = postgres_insert_statement("\"public\".\"people\"", &rows.schema, &write)
+        .map_err(|error| error.to_string())?;
     assert!(sql.contains("ON CONFLICT (\"id\") DO UPDATE SET"));
     assert!(sql.contains("\"email\" = EXCLUDED.\"email\""));
-    assert_eq!(binds.len(), 3);
+    assert!(sql.contains("VALUES ($1::bigint, $2::text, $3::boolean)"));
     Ok(())
 }
 

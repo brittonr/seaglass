@@ -17,7 +17,7 @@ const REQUIRED_PROFILES: &[&str] = &[
 ];
 
 const REQUIRED_RULES: &[&str] = &[
-    "supported_requires_executable_gate",
+    "supported_requires_executable_gate_or_archived_evidence",
     "unsupported_profiles_must_fail_closed",
     "blocked_profiles_must_not_pass_as_promotion_evidence",
     "public_production_must_not_be_inferred_from_dogfood",

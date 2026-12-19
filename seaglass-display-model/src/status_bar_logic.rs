@@ -128,7 +128,7 @@ mod tests {
         let mut pipeline = Pipeline::default();
         pipeline
             .pipeline
-            .push(seaglass_types::pipeline::Node::new("existing", "Existing"));
+            .push(seaglass_types::pipeline::Node::new(("existing").try_into().expect("valid fixture ID"), "Existing"));
 
         let data = compute_status_bar(&pipeline, Some("missing"));
 

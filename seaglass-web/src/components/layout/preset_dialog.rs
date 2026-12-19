@@ -6,7 +6,7 @@
 
 use crate::services::flexible_docking_service::FlexibleDockingService;
 use dioxus::prelude::*;
-use seaglass_ui::components::button::{Button, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonVariant};
 use seaglass_ui::primitives::{DialogSize, TerminalDialog};
 
 use super::layout_presets::save_preset;

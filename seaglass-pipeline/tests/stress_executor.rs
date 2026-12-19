@@ -182,6 +182,7 @@ fn stress_execution_options(track_memory: bool) -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -305,11 +306,11 @@ fn build_10_step_pipeline() -> Pipeline {
     for (index, (type_name, column, params)) in ten_step_transform_specs().into_iter().enumerate() {
         let node_id = format!("{NODE_PREFIX}{index}");
         let step_label = format!("{STEP_PREFIX}{index}");
-        let mut node = Node::new(&node_id, &step_label);
+        let mut node = Node::new(node_id.as_str().try_into().expect("valid fixture ID"), &step_label);
         node.input_source = if index == 0 {
             InputSource::Original
         } else {
-            InputSource::Node(format!("{NODE_PREFIX}{}", index.saturating_sub(1)))
+            InputSource::Node((format!("{NODE_PREFIX}{}", index.saturating_sub(1))).try_into().expect("valid fixture ID"))
         };
         node.transformations = vec![make_transform(TransformSpec {
             type_name,

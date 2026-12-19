@@ -154,13 +154,18 @@ pub fn load_pipeline_file(
     })?;
 
     if format == PipelineFormat::Nickel {
-        let loaded = if import_paths.is_empty() {
-            seaglass_config_nickel::evaluate_pipeline_file(path)
-        } else {
-            seaglass_config_nickel::evaluate_pipeline_file_with_paths(path, import_paths)
-        };
+        let source = std::fs::read_to_string(path).map_err(|source| PipelineFileLoadError::Read {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let source = source.strip_prefix('\u{feff}').unwrap_or(&source);
         let mut pipeline: seaglass_types::pipeline::Pipeline =
-            loaded.map_err(|error| PipelineFileLoadError::Load {
+            seaglass_config_nickel::evaluate_pipeline_strict_source_at_path(
+                source,
+                path,
+                import_paths,
+            )
+            .map_err(|error| PipelineFileLoadError::Load {
                 path: path.to_path_buf(),
                 reason: error.to_string(),
             })?;
@@ -173,9 +178,12 @@ pub fn load_pipeline_file(
         source,
     })?;
     crate::interchange::deserialize_pipeline(&bytes, format).map_err(|error| {
+        // `PipelineFormatError` names its own failure class (`Data loading failed: ...` or
+        // `Invalid durable pipeline field: ...`), so prefixing it again printed
+        // "Data loading failed: Data loading failed: ...".
         PipelineFileLoadError::Load {
             path: path.to_path_buf(),
-            reason: format!("Data loading failed: {error}"),
+            reason: error.to_string(),
         }
     })
 }
@@ -232,8 +240,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("temporary pipeline directory");
         let path = dir.path().join("pipeline.json");
         let mut pipeline = seaglass_types::pipeline::Pipeline::new();
-        pipeline.io.input_files = vec!["input-not-on-disk.csv".to_string()];
-        pipeline.io.output_file = Some("output-not-created.csv".to_string());
+        pipeline.io.input = seaglass_types::pipeline::InputEndpoint::Files(vec![
+            "input-not-on-disk.csv".to_string(),
+        ]);
+        pipeline.io.output =
+            seaglass_types::pipeline::OutputEndpoint::File("output-not-created.csv".to_string());
         let bytes = crate::interchange::serialize_pipeline(
             &pipeline,
             crate::interchange::PipelineFormat::Json,
@@ -243,9 +254,344 @@ mod tests {
 
         let loaded = load_pipeline_file(&path, &[]).expect("load without runtime validation");
 
-        assert_eq!(loaded.io.input_files, pipeline.io.input_files);
-        assert_eq!(loaded.io.output_file, pipeline.io.output_file);
+        assert_eq!(loaded.io.input, pipeline.io.input);
+        assert_eq!(loaded.io.output, pipeline.io.output);
         assert!(!dir.path().join("output-not-created.csv").exists());
+    }
+
+    #[cfg(feature = "nickel-codec")]
+    #[test]
+    fn authored_nickel_imports_reject_unmodeled_fields_across_text_bytes_and_files() {
+        let bad = r#"{ version = "0.1.0", pipeline = [
+            { id = "node-a", name = "A", legacy_field = "silently lost before" }
+        ] }"#;
+        let format = crate::interchange::PipelineFormat::Nickel;
+        let text_error = pipeline_from_str(bad, format)
+            .expect_err("text import must reject unknown node fields");
+        let bytes_error = pipeline_from_bytes(bad.as_bytes(), format)
+            .expect_err("byte import must reject unknown node fields");
+        let temp = tempfile::tempdir().expect("isolated pipeline file");
+        let path = temp.path().join("authored.ncl");
+        std::fs::write(&path, bad).expect("write authored source");
+        let file_error = load_pipeline_file(&path, &[])
+            .expect_err("file import must reject unknown node fields");
+        for error in [
+            text_error.to_string(),
+            bytes_error.to_string(),
+            file_error.to_string(),
+        ] {
+            assert!(error.contains("legacy_field"), "{error}");
+        }
+    }
+
+    #[cfg(feature = "nickel-codec")]
+    #[test]
+    fn authored_nickel_imports_preserve_metadata_and_parquet_options() {
+        let valid = r#"{
+          version = "0.1.0",
+          metadata = { name = "Authored", version = "9.8.7" },
+          io = { output_format = "parquet", parquet_options = { compression = "uncompressed" } },
+          pipeline = [{ id = "node-a", name = "A" }],
+        }"#;
+        let pipeline = pipeline_from_nickel(valid).expect("valid authored Nickel should project");
+        assert_eq!(pipeline.metadata.name, "Authored");
+        assert_eq!(pipeline.metadata.version, "9.8.7");
+        assert_eq!(
+            pipeline
+                .io
+                .parquet_options
+                .expect("authored parquet options")
+                .compression,
+            seaglass_types::pipeline::config::ParquetCompression::Uncompressed
+        );
+        for bad in [
+            r#"{ version = "0.1.0", io = { parquet_options = { compression = "gzip" } }, pipeline = [] }"#,
+            r#"{ version = "0.1.0", io = { parquet_options = { magic = 1 } }, pipeline = [] }"#,
+        ] {
+            let error =
+                pipeline_from_nickel(bad).expect_err("unsupported Parquet option must fail");
+            assert!(error.to_string().contains("parquet_options"), "{error}");
+        }
+    }
+
+    #[cfg(feature = "nickel-codec")]
+    #[test]
+    fn nickel_exports_roundtrip_absent_optionals_and_default_metadata() {
+        use crate::interchange::PipelineNickelCodec;
+
+        let empty = seaglass_types::pipeline::Pipeline::new();
+        let source = pipeline_to_nickel(&empty).expect("serialize default pipeline to Nickel");
+        let restored = pipeline_from_nickel(&source)
+            .expect("default pipeline should satisfy authored contract");
+        assert_eq!(restored.metadata, empty.metadata);
+
+        let authored = pipeline_from_nickel(
+            r#"{
+          version = "0.1.0",
+          metadata = { name = "Roundtrip", version = "9.8.7" },
+          io = { output_format = "parquet", parquet_options = { compression = "snappy" } },
+          pipeline = [{ id = "node-a", name = "A" }],
+        }"#,
+        )
+        .expect("valid authored pipeline");
+        let codec = crate::configuration::NickelPipelineCodec;
+        for encoded in [
+            codec.encode(&authored).expect("encode plain Nickel"),
+            codec
+                .encode_styled(&authored)
+                .expect("encode styled Nickel"),
+        ] {
+            let decoded = pipeline_from_nickel(&encoded)
+                .unwrap_or_else(|error| panic!("Nickel export must reimport: {error}\n{encoded}"));
+            assert_eq!(decoded.durable_spec(), authored.durable_spec());
+        }
+    }
+
+    #[cfg(feature = "nickel-codec")]
+    #[test]
+    fn nickel_exports_escape_raw_control_characters() {
+        use crate::interchange::PipelineNickelCodec;
+
+        let mut pipeline = pipeline_from_nickel(
+            r#"{ version = "0.1.0", pipeline = [{ id = "node-a", name = "A" }] }"#,
+        )
+        .expect("valid minimal pipeline");
+        pipeline.pipeline[0].name = "N\u{0}\u{7}\u{1b}\t\r\nX".to_string();
+        let codec = crate::configuration::NickelPipelineCodec;
+
+        for encoded in [
+            codec.encode(&pipeline).expect("encode plain Nickel"),
+            codec
+                .encode_styled(&pipeline)
+                .expect("encode styled Nickel"),
+        ] {
+            let raw_controls: Vec<u32> = encoded
+                .chars()
+                .filter(|character| character.is_control() && *character != '\n')
+                .map(u32::from)
+                .collect();
+            assert!(
+                raw_controls.is_empty(),
+                "raw controls {raw_controls:?} reached the export: {encoded:?}"
+            );
+            let restored = pipeline_from_nickel(&encoded)
+                .unwrap_or_else(|error| panic!("control-escaped Nickel must reload: {error}"));
+            assert_eq!(restored.pipeline[0].name, pipeline.pipeline[0].name);
+        }
+    }
+
+    #[cfg(feature = "nickel-codec")]
+    #[test]
+    fn nickel_exports_canonical_input_sources_and_enforces_unmatched_graph() {
+        use crate::interchange::PipelineNickelCodec;
+        use seaglass_types::pipeline::InputSource;
+
+        let mut pipeline = pipeline_from_nickel(
+            r#"{
+          version = "0.1.0",
+          pipeline = [
+            { id = "node-root", name = "Root", transformations = [
+              { "type" = "ConditionalSplit", column = "*", description = "Split adults",
+                index = 0, params = { where_clause = "age >= 18" } }
+            ] },
+            { id = "node-file", name = "File", input_source = "file" },
+            { id = "node-child", name = "Child", input_source = "node-root" },
+            { id = "node-unmatched", name = "Unmatched", input_source = "node-root:unmatched" },
+            { id = "node-join-original", name = "Join Original", input_source = "node-child",
+              join_source = "original", transformations = [
+                { "type" = "Join", column = "*", description = "Cross join", index = 0,
+                  params = { join_type = "cross" } }
+              ] },
+            { id = "node-join-file", name = "Join File", input_source = "node-child",
+              join_source = "file", transformations = [
+                { "type" = "Join", column = "*", description = "Cross join", index = 0,
+                  params = { join_type = "cross" } }
+              ] },
+            { id = "node-join-node", name = "Join Node", input_source = "node-child",
+              join_source = "node-file", transformations = [
+                { "type" = "Join", column = "*", description = "Cross join", index = 0,
+                  params = { join_type = "cross" } }
+              ] },
+            { id = "node-join-unmatched", name = "Join Unmatched", input_source = "node-file",
+              join_source = "node-root:unmatched", transformations = [
+                { "type" = "Join", column = "*", description = "Cross join", index = 0,
+                  params = { join_type = "cross" } }
+              ] },
+          ],
+        }"#,
+        )
+        .expect("authored dependency and split sources should load");
+        assert_eq!(pipeline.pipeline[0].input_source, InputSource::Original);
+        assert_eq!(pipeline.pipeline[1].input_source, InputSource::File);
+        assert_eq!(
+            pipeline.pipeline[2].input_source,
+            InputSource::Node("node-root".try_into().expect("valid fixture ID"))
+        );
+        assert_eq!(
+            pipeline.pipeline[3].input_source,
+            InputSource::NodeUnmatched("node-root".try_into().expect("valid fixture ID"))
+        );
+        assert_eq!(
+            pipeline.pipeline[4].join_source,
+            Some(InputSource::Original)
+        );
+        assert_eq!(pipeline.pipeline[5].join_source, Some(InputSource::File));
+        assert_eq!(
+            pipeline.pipeline[6].join_source,
+            Some(InputSource::Node(
+                "node-file".try_into().expect("valid fixture ID")
+            ))
+        );
+        assert_eq!(
+            pipeline.pipeline[7].join_source,
+            Some(InputSource::NodeUnmatched(
+                "node-root".try_into().expect("valid fixture ID")
+            ))
+        );
+
+        let codec = crate::configuration::NickelPipelineCodec;
+        for encoded in [
+            codec
+                .encode(&pipeline)
+                .expect("encode plain source references"),
+            codec
+                .encode_styled(&pipeline)
+                .expect("encode styled source references"),
+        ] {
+            let restored = pipeline_from_nickel(&encoded).unwrap_or_else(|error| {
+                panic!("canonical sources must reimport: {error}\n{encoded}")
+            });
+            assert_eq!(restored.durable_spec(), pipeline.durable_spec());
+        }
+        let encoded = codec
+            .encode_styled(&pipeline)
+            .expect("encode browser export");
+        let bytes_restored = pipeline_from_bytes(
+            encoded.as_bytes(),
+            crate::interchange::PipelineFormat::Nickel,
+        )
+        .expect("browser byte import must preserve authored references");
+        assert_eq!(bytes_restored.durable_spec(), pipeline.durable_spec());
+        let temp = tempfile::tempdir().expect("isolated authored file");
+        let file = temp.path().join("with-sources.ncl");
+        std::fs::write(&file, &encoded).expect("write exported pipeline");
+        let file_restored =
+            load_pipeline_file(&file, &[]).expect("authored file import must preserve references");
+        assert_eq!(file_restored.durable_spec(), pipeline.durable_spec());
+
+        pipeline.pipeline[0].transformations.clear();
+        let invalid = codec
+            .encode(&pipeline)
+            .expect("export authored-invalid typed graph");
+        let error = pipeline_from_nickel(&invalid)
+            .expect_err("unmatched dependency without split must fail strict import");
+        assert!(error.to_string().contains("ConditionalSplit"), "{error}");
+    }
+
+    #[cfg(feature = "nickel-codec")]
+    #[test]
+    fn nickel_typed_sources_roundtrip_reserved_ids_and_reject_unknown_tags() {
+        use crate::interchange::PipelineNickelCodec;
+        use seaglass_types::pipeline::InputSource;
+
+        let authored = r#"{
+          version = "0.1.0",
+          pipeline = [
+            { id = "original", name = "Reserved original", transformations = [
+                { "type" = "ConditionalSplit", column = "*", description = "Split",
+                  index = 0, params = { where_clause = "age >= 18" } }
+            ] },
+            { id = "file", name = "Reserved file", input_source = { Node = "original" } },
+            { id = "join", name = "Join", input_source = { NodeUnmatched = "original" },
+              join_source = { Node = "file" }, transformations = [
+                { "type" = "Join", column = "*", description = "Cross join", index = 0,
+                  params = { join_type = "cross" } }
+            ] },
+          ],
+        }"#;
+        let pipeline =
+            pipeline_from_nickel(authored).expect("tagged reserved references are unambiguous");
+        assert_eq!(
+            pipeline.pipeline[1].input_source,
+            InputSource::Node("original".try_into().expect("valid fixture ID"))
+        );
+        assert_eq!(
+            pipeline.pipeline[2].input_source,
+            InputSource::NodeUnmatched("original".try_into().expect("valid fixture ID"))
+        );
+        assert_eq!(
+            pipeline.pipeline[2].join_source,
+            Some(InputSource::Node(
+                "file".try_into().expect("valid fixture ID")
+            ))
+        );
+        let codec = crate::configuration::NickelPipelineCodec;
+        for encoded in [
+            codec.encode(&pipeline).unwrap(),
+            codec.encode_styled(&pipeline).unwrap(),
+        ] {
+            let restored = pipeline_from_nickel(&encoded).unwrap_or_else(|error| {
+                panic!("tagged Nickel export should reload: {error}\n{encoded}")
+            });
+            assert_eq!(restored.durable_spec(), pipeline.durable_spec());
+        }
+        for bad in [
+            authored.replace("Node = \"original\"", "Unknown = \"original\""),
+            authored.replace("Node = \"original\"", "Node = \"\""),
+            authored.replace(
+                "Node = \"original\"",
+                "Node = \"original\", File = \"file\"",
+            ),
+        ] {
+            assert!(
+                pipeline_from_nickel(&bad).is_err(),
+                "invalid tagged input must fail: {bad}"
+            );
+        }
+    }
+
+    #[cfg(feature = "nickel-codec")]
+    #[test]
+    fn nickel_exports_empty_optional_row_operation_columns_without_accepting_authored_empties() {
+        let mut pipeline = pipeline_from_nickel(
+            r#"{
+          version = "0.1.0",
+          pipeline = [
+            { id = "node-source", name = "Source" },
+            { id = "node-join", name = "Join", input_source = "node-source",
+              join_source = "file", transformations = [
+                { "type" = "Join", column = "*", description = "Cross join",
+                  index = 0, params = { join_type = "cross" } }
+              ], validations = [
+                { name = "check", error_message = "row failed", index = 0 }
+              ] },
+          ],
+        }"#,
+        )
+        .expect("authored Join and validation should load");
+        pipeline.pipeline[1].transformations[0].column.clear();
+        pipeline.pipeline[1].validations[0].column = Some(String::new());
+        let encoded = pipeline_to_nickel(&pipeline).expect("export row operation without column");
+        let restored = pipeline_from_nickel(&encoded).unwrap_or_else(|error| {
+            panic!("row operation export must reimport: {error}\n{encoded}")
+        });
+        assert_eq!(restored.pipeline[1].transformations[0].column, "");
+        assert_eq!(restored.pipeline[1].validations[0].column, None);
+        assert_eq!(
+            restored.pipeline[1].join_source,
+            pipeline.pipeline[1].join_source
+        );
+
+        let authored_empty = r#"{
+          version = "0.1.0",
+          pipeline = [{ id = "node-source", name = "Source", transformations = [
+            { "type" = "Join", column = "", description = "invalid",
+              index = 0, params = { join_type = "cross" } }
+          ] }],
+        }"#;
+        let error = pipeline_from_nickel(authored_empty)
+            .expect_err("an explicitly empty authored column must still fail strict validation");
+        assert!(error.to_string().contains("column"), "{error}");
     }
 
     #[test]

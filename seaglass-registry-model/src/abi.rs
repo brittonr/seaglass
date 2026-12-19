@@ -6,6 +6,7 @@
 //! backend handles.
 
 mod parts {
+    pub use seaglass_process_port_wire::*;
     include!("abi/core.rs");
     include!("abi/contract.rs");
     include!("abi/kind.rs");
@@ -29,7 +30,9 @@ mod parts {
     include!("abi/wire.rs");
     include!("abi/convert.rs");
     include!("abi/preserves.rs");
+    include!("abi/process/port.rs");
     include!("abi/checks.rs");
 }
 
 pub use parts::*;
+pub use seaglass_kernel::pipeline::{ProviderEndpointRequest, ProviderEndpointSpec};

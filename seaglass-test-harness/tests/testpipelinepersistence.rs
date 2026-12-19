@@ -13,6 +13,7 @@
 
 mod common;
 
+const DATA_LOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const ACTIVE_TRANSFORM_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 const ACTIVE_TRANSFORM_AFTER_ADD_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 const SEEDED_PIPELINE_LOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -64,7 +65,7 @@ fn interaction_save_pipeline() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_workflow_data(&ctx.harness).await?;
+                        ctx.harness.wait_for_text("50 rows", DATA_LOAD_WAIT).await?;
 
                         ctx.step("add transformation");
                         seaglass_test_harness::test_setup::select_transformation(
@@ -105,6 +106,8 @@ fn interaction_save_pipeline() {
 
 // ── Load pipeline roundtrip ─────────────────────────────────────
 
+// On a `Persistence Test` timeout, check the failure's local-storage.json for a missing
+// `global_radio_data` seed or an unexpected default `sg_doc_project_document` (boot autosave race).
 #[test]
 #[ignore = "requires OMP Eval browser rail"]
 fn interaction_load_pipeline_roundtrip() {
@@ -160,7 +163,7 @@ fn interaction_export_pipeline() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_workflow_data(&ctx.harness).await?;
+                        ctx.harness.wait_for_text("50 rows", DATA_LOAD_WAIT).await?;
 
                         ctx.step("export as Nickel");
                         seaglass_test_harness::test_setup::click_menu_item(

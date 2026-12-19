@@ -11,5 +11,5 @@ pub fn publish(
             debug_assert!(receipt.parent_synchronized);
             debug_assert_eq!(receipt.payload_bytes, bytes.len());
         })
-        .map_err(std::io::Error::other)
+        .map_err(|error| std::io::Error::new(error.kind, error))
 }

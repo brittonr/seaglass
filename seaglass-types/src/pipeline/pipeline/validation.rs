@@ -75,17 +75,20 @@ impl PipelineValidator {
         node_id: &str,
         get_node_by_id: impl Fn(&str) -> Option<&'a Node>,
     ) -> Vec<String> {
-        // Tiger Style: Pre-allocate; chain length bounded by graph depth
+        // Pre-allocate; chain length bounded by graph depth
         let mut chain = Vec::with_capacity(16);
         let mut current_id = node_id;
 
         while let Some(node) = get_node_by_id(current_id) {
             match &node.input_source {
-                InputSource::Original | InputSource::File => {
-                    break;
-                }
+                InputSource::Original | InputSource::File => break,
                 InputSource::Node(input_id) | InputSource::NodeUnmatched(input_id) => {
-                    chain.push(input_id.clone());
+                    // Imported pipelines may already contain a cycle. Do not
+                    // include the starting node or duplicate an ancestor.
+                    if input_id.as_str() == node_id || chain.iter().any(|id| id == input_id.as_str()) {
+                        break;
+                    }
+                    chain.push(input_id.to_string());
                     current_id = input_id;
                 }
             }
@@ -100,6 +103,50 @@ impl PipelineValidator {
         nodes
             .iter()
             .filter(|node| matches!(&node.input_source, InputSource::Node(id) if id == node_id))
+
             .collect()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pipeline::{NodeId, Pipeline};
+
+    #[test]
+    fn public_dependency_chain_stops_at_imported_matched_and_unmatched_cycles() {
+        let mut first = Node::new(NodeId::try_from("node_a").expect("valid fixture ID"), "A");
+        let mut second = Node::new(NodeId::try_from("node_b").expect("valid fixture ID"), "B");
+        let mut third = Node::new(NodeId::try_from("node_c").expect("valid fixture ID"), "C");
+        first.input_source = InputSource::Node(NodeId::try_from("node_b").expect("valid fixture ID"));
+        second.input_source = InputSource::NodeUnmatched(NodeId::try_from("node_a").expect("valid fixture ID"));
+        third.input_source = InputSource::Node(NodeId::try_from("node_a").expect("valid fixture ID"));
+        let pipeline = Pipeline::with_nodes(vec![first, second, third]);
+
+        assert_eq!(pipeline.get_dependency_chain("node_a"), vec!["node_b"]);
+        assert_eq!(pipeline.get_dependency_chain("node_b"), vec!["node_a"]);
+        assert_eq!(
+            pipeline.get_dependency_chain("node_c"),
+            vec!["node_b", "node_a"]
+        );
+    }
+
+    #[test]
+    fn public_dependency_chain_keeps_order_for_valid_and_missing_ancestors() {
+        let first = Node::new(NodeId::try_from("node_a").expect("valid fixture ID"), "A");
+        let mut second = Node::new(NodeId::try_from("node_b").expect("valid fixture ID"), "B");
+        let mut third = Node::new(NodeId::try_from("node_c").expect("valid fixture ID"), "C");
+        second.input_source = InputSource::NodeUnmatched(NodeId::try_from("node_a").expect("valid fixture ID"));
+        third.input_source = InputSource::Node(NodeId::try_from("node_b").expect("valid fixture ID"));
+        let mut dangling = Node::new(NodeId::try_from("node_d").expect("valid fixture ID"), "D");
+        dangling.input_source = InputSource::Node(NodeId::try_from("node_missing").expect("valid fixture ID"));
+        let pipeline = Pipeline::with_nodes(vec![first, second, third, dangling]);
+        assert_eq!(
+            pipeline.get_dependency_chain("node_c"),
+            vec!["node_a", "node_b"]
+        );
+        assert_eq!(
+            pipeline.get_dependency_chain("node_d"),
+            vec!["node_missing"]
+        );
     }
 }

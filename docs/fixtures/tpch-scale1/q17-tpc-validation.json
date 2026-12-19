@@ -1,0 +1,37 @@
+{
+  "schema": "seaglass.tpch-q17-validation-reference.v1",
+  "document": {
+    "title": "TPC Benchmark™ H (Decision Support) Standard Specification",
+    "revision": "2.17.2",
+    "date": "21 April 2017",
+    "copyright": "© 1993–2017 Transaction Processing Performance Council",
+    "attribution": "Copied by permission of the Transaction Processing Performance Council for dissemination of TPC material.",
+    "url": "https://www.tpc.org/tpc_documents_current_versions/pdf/tpc-h_v2.17.2.pdf",
+    "sha256": "4671013fab77e71b708c3048594e538957bc9d597299d91828b107d5fc43b581",
+    "printed_page": 57,
+    "qualification_section": "2.4.17.4",
+    "output_section": "2.4.17.5",
+    "output_heading": "Sample Output"
+  },
+  "parameters": {
+    "brand": "Brand#23",
+    "container": "MED BOX"
+  },
+  "fixture": {
+    "path": "q17-tpc-validation.out",
+    "bytes": 21,
+    "algorithm": "blake3-256",
+    "canonicalization": "raw-bytes",
+    "digest": "b2dbb3ef16b6f91cedd40920b420ab8f9f97bf81fefa4a60afc5553b1762d00f",
+    "normalization": "The printed AVG_YEARLY heading is lowercased to match the SQL alias; the 348406.05 value is unchanged."
+  },
+  "pinned_data": {
+    "source": "kunishou/tpch_tables_scale_1",
+    "revision": "9c4692152388c198138a865af044a1b3e86e07db",
+    "manifest": "manifest.json",
+    "upstream_answer": "answers/q17.out",
+    "upstream_answer_digest": "b771386f2b3214b1642d7671df2070dd1666067f2177f1eab3260d47a640c7de",
+    "upstream_answer_value": "348406.02",
+    "note": "The HF answer artifact is retained unchanged for audit; its value conflicts with TPC qualification output on the pinned data."
+  }
+}

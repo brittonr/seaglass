@@ -52,18 +52,29 @@ impl TransformationDefinition for SplitTransformation {
             "Split",
         )?;
 
-        let index = args
-            .params
-            .get(super::common::PARAM_INDEX)
-            .and_then(|i| i.parse::<usize>().ok());
+        // Polkars' `str.split` with an empty literal returns each input unchanged, so an empty
+        // delimiter looked like a successful step that split nothing.
+        if split_separator.is_empty() {
+            return Err(SchemaError::InvalidParameterValue {
+                parameter: super::common::PARAM_DELIMITER.to_string(),
+                value: split_separator.clone(),
+                reason: "Split: must not be empty; there is no literal text to split on"
+                    .to_string(),
+            });
+        }
+
+        let index = crate::errors::TransformationErrorUtils::parse_optional_nonnegative_integer(
+            &args.params,
+            super::common::PARAM_INDEX,
+        )?;
 
         match index {
-            Some(split_index) => Ok(col(&args.column)
+            Some(split_index) => Ok(crate::implementations::text::common::text_source(&args.column)
                 .str()
                 .split(lit(split_separator.clone()))
                 .list()
-                .get(lit(split_index as i64), true)),
-            None => Ok(col(&args.column).str().split(lit(split_separator.clone()))),
+                .get(lit(i64::from(split_index)), true)),
+            None => Ok(crate::implementations::text::common::text_source(&args.column).str().split(lit(split_separator.clone()))),
         }
     }
 
@@ -71,11 +82,21 @@ impl TransformationDefinition for SplitTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::common::reject_unknown_text_params(
+            params,
+            &[super::common::PARAM_DELIMITER, super::common::PARAM_INDEX],
+        )?;
         // Check required parameters
-        if !params.contains_key(super::common::PARAM_DELIMITER) {
+        let Some(delimiter) = params.get(super::common::PARAM_DELIMITER) else {
             return Err(ParamValidationError::MissingParameter(
                 super::common::PARAM_DELIMITER.to_string(),
             ));
+        };
+        if delimiter.is_empty() {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: super::common::PARAM_DELIMITER.to_string(),
+                message: "must not be empty".to_string(),
+            });
         }
 
         // Validate index parameter if present

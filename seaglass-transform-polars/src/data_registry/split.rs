@@ -56,7 +56,10 @@ impl TransformationDefinition for ConditionalSplitTransformation {
             output_modes: vec![seaglass_registry_model::RegistryOutputMode::Filter],
             examples: vec![seaglass_registry_model::Example {
                 input: "status: active/inactive rows".to_string(),
-                params: HashMap::new(),
+                params: HashMap::from([(
+                    "condition".to_string(),
+                    "status = 'active'".to_string(),
+                )]),
                 output: "Matched rows to primary output, unmatched to secondary".to_string(),
                 description: Some(
                     "Example: where_clause = \"status = 'active'\" splits active from inactive"
@@ -105,18 +108,63 @@ impl TransformationDefinition for ConditionalSplitTransformation {
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), seaglass_types::errors::ParamValidationError> {
-        // where_clause comes from TransformationArgs, not params
+        use seaglass_types::errors::ParamValidationError;
+        reject_unknown_split_params(params)?;
+        let condition = params
+            .get("condition")
+            .filter(|text| !text.trim().is_empty());
+        let alias = params
+            .get("where_clause")
+            .filter(|text| !text.trim().is_empty());
+        if condition.is_some() && alias.is_some() {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: "where_clause".to_string(),
+                message: "cannot be combined with 'condition'; set only one of them".to_string(),
+            });
+        }
+        if condition.is_none() && alias.is_none() {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: "condition".to_string(),
+                message: "is required (params.condition, or params.where_clause from T.conditional_split)"
+                    .to_string(),
+            });
+        }
         Ok(())
     }
 }
+
+fn reject_unknown_split_params(
+    params: &HashMap<String, String>,
+) -> Result<(), seaglass_types::errors::ParamValidationError> {
+    let allowed = [
+        "condition",
+        "where_clause",
+        "label_matched",
+        "label_unmatched",
+    ];
+    if let Some(key) = params
+        .keys()
+        .find(|key| !allowed.contains(&key.as_str()))
+    {
+        return Err(seaglass_types::errors::ParamValidationError::InvalidParameter {
+            parameter: key.clone(),
+            message: "unknown parameter".to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Name of the single-column frame holding the evaluated split condition.
+const SPLIT_MASK_COLUMN: &str = "__split_mask__";
 
 /// Pure function: split a DataFrame into matched and unmatched based on a boolean mask.
 ///
 /// Returns `(matched, unmatched)`. The union of both equals the input:
 /// `matched.height() + unmatched.height() == df.height()`.
-/// Null evaluations go to unmatched.
+/// Null evaluations go to unmatched. The condition is evaluated once; both
+/// outputs keep the input columns, dtypes, and relative row order.
 pub fn apply_conditional_split(
     df: &DataFrame,
     condition_expr: Expr,
@@ -125,12 +173,10 @@ pub fn apply_conditional_split(
         return Ok((df.clone(), df.clone()));
     }
 
-    let lazy = df.clone().lazy();
-
-    // Evaluate the condition to get a boolean mask
-    let mask_df = lazy
+    let mask_df = df
         .clone()
-        .select([condition_expr.clone().alias("__split_mask__")])
+        .lazy()
+        .select([condition_expr.alias(SPLIT_MASK_COLUMN)])
         .collect_in_memory()
         .map_err(|e| {
             seaglass_types::errors::SchemaError::ExpressionParseError(format!(
@@ -138,7 +184,7 @@ pub fn apply_conditional_split(
             ))
         })?;
 
-    let mask_series = mask_df.column("__split_mask__").map_err(|e| {
+    let mask_series = mask_df.column(SPLIT_MASK_COLUMN).map_err(|e| {
         seaglass_types::errors::SchemaError::ExpressionParseError(format!(
             "Failed to extract split mask: {e}"
         ))
@@ -157,30 +203,13 @@ pub fn apply_conditional_split(
         ))
     })?;
 
-    // Unmatched: rows where mask is false or null
-    // Invert via lazy expression to avoid missing `apply_generic`
-    let inverted_df = lazy
-        .select([condition_expr
-            .not()
-            .fill_null(lit(true))
-            .alias("__split_inv__")])
-        .collect_in_memory()
-        .map_err(|e| {
-            seaglass_types::errors::SchemaError::ExpressionParseError(format!(
-                "Failed to invert split mask: {e}"
-            ))
-        })?;
-    let inv_series = inverted_df.column("__split_inv__").map_err(|e| {
+    // Unmatched: rows where mask is false or null — `NOT mask` with nulls as true
+    let inv_mask = (!mask).fill_null_with_values(true).map_err(|e| {
         seaglass_types::errors::SchemaError::ExpressionParseError(format!(
-            "Failed to extract inverted mask: {e}"
+            "Failed to invert split mask: {e}"
         ))
     })?;
-    let inv_mask = inv_series.bool().map_err(|e| {
-        seaglass_types::errors::SchemaError::ExpressionParseError(format!(
-            "Inverted mask not boolean: {e}"
-        ))
-    })?;
-    let unmatched = df.filter(inv_mask).map_err(|e| {
+    let unmatched = df.filter(&inv_mask).map_err(|e| {
         seaglass_types::errors::SchemaError::ExpressionParseError(format!(
             "Failed to filter unmatched rows: {e}"
         ))

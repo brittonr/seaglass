@@ -6,8 +6,15 @@ pub(super) fn validate() -> clap::Command {
                 .short('p')
                 .long("pipeline")
                 .value_name("FILE")
-                .help("Pipeline definition file (.ncl) [required]")
+                .help("Pipeline definition file (.ncl, .json, .sg, .pr, .prb) [required]")
                 .required(true),
+        )
+        .arg(
+            clap::Arg::new("lib-path")
+                .long("lib-path")
+                .value_name("DIR")
+                .help("Directory for Nickel import resolution (repeatable; SEAGLASS_LIB_PATH adds colon-separated directories)")
+                .action(clap::ArgAction::Append),
         )
         .arg(
             clap::Arg::new("verbose")
@@ -23,6 +30,12 @@ pub(super) fn validate() -> clap::Command {
                 .help("Enable debug mode with detailed execution information")
                 .action(clap::ArgAction::SetTrue),
         )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit a JSON validation summary on success instead of the text report")
+                .action(clap::ArgAction::SetTrue),
+        )
 }
 
 pub(super) fn list() -> clap::Command {
@@ -33,8 +46,48 @@ pub(super) fn list() -> clap::Command {
             "List all available transformations grouped by category.\n\n\
              Shows transformation names, descriptions, and required/optional parameters.\n\n\
              Examples:\n  \
-             cli list-transformations\n  \
-             cli list",
+             seaglass-cli list-transformations\n  \
+             seaglass-cli list\n  \
+             seaglass-cli list-transformations --json\n  \
+             seaglass-cli list-transformations date      # names or descriptions containing 'date'",
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit JSON objects instead of the grouped text listing")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            clap::Arg::new("filter")
+                .help("Show only transformations whose name or description contains this text (case-insensitive)")
+                .value_name("TEXT"),
+        )
+}
+
+pub(super) fn sql_functions() -> clap::Command {
+    clap::Command::new("list-sql-functions")
+        .visible_alias("sql-functions")
+        .about("List the SQL function catalog for SqlQuery and validation expressions")
+        .long_about(
+            "List SQL functions with their argument counts and descriptions, sorted by name.\n\n\
+             The catalog is the one SQL autocomplete uses; a few entries run only in specific\n\
+             adapters, and the engine refuses those with a message naming the function.\n\
+             docs/sql-capability-inventory.md describes exact semantics.\n\n\
+             Examples:\n  \
+             seaglass-cli list-sql-functions\n  \
+             seaglass-cli list-sql-functions date      # names or descriptions containing 'date'
+  seaglass-cli list-sql-functions --json    # machine-readable catalog",
+        )
+        .arg(
+            clap::Arg::new("filter")
+                .help("Show only functions whose name or description contains this text (case-insensitive)")
+                .value_name("TEXT"),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit JSON objects instead of the aligned table")
+                .action(clap::ArgAction::SetTrue),
         )
 }
 
@@ -43,13 +96,18 @@ pub(super) fn contracts() -> clap::Command {
         .about("Show parameter contracts for registered transformations")
         .long_about(
             "Display the expected parameters for each transformation type.\n\n\
-             With --nickel, outputs a Nickel record suitable for use as a contract file.\n\
-             With a transformation name, shows just that transformation's contract.\n\n\
+             With --nickel, outputs a Nickel record of contracts keyed by transformation type.\n\
+             With a transformation name, shows just that transformation's contract.\n\
+             Apply a contract to a transformation record to check its params where the\n\
+             record is written, as in\n\
+             `{ \"type\" = \"Round\", column = \"price\", params = { decimals = \"1\" } } | C.Round`.\n\n\
              Examples:\n  \
-             cli contracts                    # Show all params (human-readable)\n  \
-             cli contracts RegexReplace       # Show one transformation\n  \
-             cli contracts --nickel           # Output as Nickel contract file\n  \
-             cli contracts --nickel > t.ncl   # Save to file",
+             seaglass-cli contracts                    # Show all params (human-readable)\n  \
+             seaglass-cli contracts RegexReplace       # Show one transformation\n  \
+             seaglass-cli contracts --nickel           # Output as Nickel contract file\n  \
+             seaglass-cli contracts --nickel > transformation_contracts.ncl   # Save, then import\n  \
+             seaglass-cli contracts --json             # Machine-readable parameter contracts\n  \
+             seaglass-cli contracts Round --json       # One machine-readable contract",
         )
         .arg(
             clap::Arg::new("transformation")
@@ -60,6 +118,12 @@ pub(super) fn contracts() -> clap::Command {
             clap::Arg::new("nickel")
                 .long("nickel")
                 .help("Output as a Nickel contract record (machine-readable)")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit parameter contracts as JSON")
                 .action(clap::ArgAction::SetTrue),
         )
 }
@@ -75,9 +139,9 @@ pub(super) fn schema() -> clap::Command {
              required. Schema selectors read a DiscoveryTableSchema JSON file. Other selectors \
              match catalog string fields.\n\n\
              Examples:\n  \
-             cli schema-discovery --catalog catalog.json --input-schema input-schema.json\n  \
-             cli schema-discovery --catalog catalog.pr --validation-report-type quality-report\n  \
-             cli schema-discovery --catalog catalog.prb --pipeline-artifact-fingerprint blake3:pipeline",
+             seaglass-cli schema-discovery --catalog catalog.json --input-schema input-schema.json\n  \
+             seaglass-cli schema-discovery --catalog catalog.pr --validation-report-type quality-report\n  \
+             seaglass-cli schema-discovery --catalog catalog.prb --pipeline-artifact-fingerprint blake3:pipeline",
         )
         .arg(
             clap::Arg::new("catalog")
@@ -129,9 +193,12 @@ pub(super) fn new() -> clap::Command {
              composed      - Reusable node templates with stdlib imports\n  \
              parameterized - Generate nodes from a column list\n\n\
              Examples:\n  \
-             cli new --template composed --output pipeline.ncl\n  \
-             cli new --template parameterized --output cleanup.ncl\n  \
-             cli new   (creates pipeline.ncl with basic template)",
+             seaglass-cli new --template composed --output pipeline.ncl\n  \
+             seaglass-cli new --template parameterized --output cleanup.ncl\n  \
+             seaglass-cli new   (creates pipeline.ncl with basic template)\n  \
+             seaglass-cli new --template basic --output pipeline.ncl --json\n\n\
+             The output must end in .ncl: the template is a Nickel document, and 'new' does not\n\
+             write other formats (use 'convert' after generating).",
         )
         .arg(
             clap::Arg::new("template")
@@ -145,24 +212,37 @@ pub(super) fn new() -> clap::Command {
                 .long("output")
                 .short('o')
                 .value_name("FILE")
-                .help("Output file path (default: pipeline.ncl)"),
+                .help("Nickel output file path (default: pipeline.ncl); use convert for other formats"),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit a JSON summary instead of the created-file message")
+                .action(clap::ArgAction::SetTrue),
         )
 }
 
 pub(super) fn convert() -> clap::Command {
+    let formats = seaglass_pipeline_io::pipeline_format::PipelineFormat::all_extensions_csv();
     clap::Command::new("convert")
-        .about("Convert pipeline between formats (.ncl ↔ .json ↔ .sg)")
-        .long_about(
+        .about(format!("Convert pipeline between formats ({formats})"))
+        .long_about(format!(
             "Convert a pipeline file from one format to another.\n\n\
-             Supported formats: .ncl (Nickel), .json (JSON), .sg (Automerge binary)\n\n\
+             Supported file extensions: {formats}\n\n\
              Use '-' for stdin/stdout (requires --from/--to).\n\n\
              Examples:\n  \
-             cli convert pipeline.ncl pipeline.json  # Nickel → JSON\n  \
-             cli convert pipeline.json pipeline.sg   # JSON → Automerge\n  \
-             cli convert pipeline.sg pipeline.ncl    # Automerge → Nickel\n  \
-             cat p.ncl | cli convert - - --from ncl --to json   # stdin → stdout\n  \
-             cli convert pipeline.ncl - --to json    # file → stdout",
-        )
+             seaglass-cli convert pipeline.ncl pipeline.json  # Nickel → JSON\n  \
+             seaglass-cli convert pipeline.json pipeline.sg   # JSON → Automerge\n  \
+             seaglass-cli convert pipeline.sg pipeline.ncl    # Automerge → Nickel\n  \
+             seaglass-cli convert pipeline.pr pipeline.prb    # Preserves text → binary\n  \
+             cat p.ncl | seaglass-cli convert - - --from ncl --to json   # stdin → stdout\n  \
+             seaglass-cli convert pipeline.ncl - --to json    # file → stdout\n  \
+             seaglass-cli convert pipeline.ncl pipeline.json --json\n\n\
+             A file path's extension chooses its format: a --from/--to value that names a\n\
+             different format is refused (drop it or rename the path); unknown extensions are\n\
+             allowed when --to or --from supplies the format. An existing output file is\n\
+             refused; pass --overwrite to replace it.",
+        ))
         .arg(
             clap::Arg::new("input")
                 .help("Input pipeline file (use '-' for stdin)")
@@ -179,15 +259,34 @@ pub(super) fn convert() -> clap::Command {
             clap::Arg::new("from")
                 .long("from")
                 .value_name("FORMAT")
-                .help("Input format (ncl, json, sg). Required when using stdin.")
+                .help("Input format name or extension without '.' (required for stdin)")
                 .required(false),
         )
         .arg(
             clap::Arg::new("to")
                 .long("to")
                 .value_name("FORMAT")
-                .help("Output format (ncl, json, sg). Required when using stdout.")
+                .help("Output format name or extension without '.' (required for stdout)")
                 .required(false),
+        )
+        .arg(
+            clap::Arg::new("lib-path")
+                .long("lib-path")
+                .value_name("DIR")
+                .help("Directory for Nickel import resolution (repeatable; SEAGLASS_LIB_PATH adds colon-separated directories)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("overwrite")
+                .long("overwrite")
+                .help("Permit atomic replacement of an existing output file")
+                .action(clap::ArgAction::SetTrue),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit a JSON conversion summary (to stderr when output is stdout)")
+                .action(clap::ArgAction::SetTrue),
         )
 }
 
@@ -196,17 +295,18 @@ pub(super) fn generate() -> clap::Command {
         .about("Generate bounded deterministic synthetic input data")
         .long_about(
             "Generate deterministic CSV input rows from a bounded Seaglass pipeline/schema contract.\n\n\
-             Exactly one of --pipeline or --schema is required. The v1 subset supports primitive\n\
-             columns, simple numeric ranges, enum constraints, nullability, edge/invalid demo rows,\n\
-             and machine-readable summary output. It does not claim SQL solving, joins, aggregates,\n\
-             distributed generation, public-production readiness, or SLA coverage.",
+             Exactly one of --pipeline or --schema is required. Pipeline generation enforces enabled,\n\
+             non-skip validation rules in the supported conjunction subset (numeric bounds, string equality/IN,\n\
+             IS NOT NULL); unsupported or contradictory rules fail before output is published.\n\
+             --schema generates from an explicit SyntheticDatasetSpec without pipeline validation.\n\
+             No full SQL solving, joins, aggregates, or distributed generation.",
         )
         .arg(
             clap::Arg::new("pipeline")
                 .long("pipeline")
                 .short('p')
                 .value_name("FILE")
-                .help("Pipeline file to infer a bounded synthetic input schema from"),
+                .help("Pipeline file whose supported enabled, non-skip validation rules generated rows must satisfy"),
         )
         .arg(
             clap::Arg::new("schema")
@@ -218,7 +318,7 @@ pub(super) fn generate() -> clap::Command {
             clap::Arg::new("lib-path")
                 .long("lib-path")
                 .value_name("DIR")
-                .help("Directory for Nickel import resolution when --pipeline is .ncl")
+                .help("Directory for Nickel import resolution when --pipeline is .ncl (repeatable; SEAGLASS_LIB_PATH adds colon-separated directories)")
                 .action(clap::ArgAction::Append),
         )
         .arg(
@@ -251,6 +351,68 @@ pub(super) fn generate() -> clap::Command {
             clap::Arg::new("summary-json")
                 .long("summary-json")
                 .value_name("FILE")
-                .help("Write machine-readable generation summary to this JSON path"),
+                .help("Write machine-readable JSON summary to a path distinct from --out"),
+        )
+        .arg(
+            clap::Arg::new("overwrite")
+                .long("overwrite")
+                .help("Permit replacing an existing --out or --summary-json file")
+                .action(clap::ArgAction::SetTrue),
+        )
+}
+
+pub(super) fn process_ports() -> clap::Command {
+    clap::Command::new("process-ports")
+        .about("Discover or inspect out-of-process provider ports and run dry-run live preview")
+        .long_about(
+            "Discover host-authorized *.process-port.{json,ncl} descriptors with live BLAKE3\n\
+             attestation status, or handshake one or more host-authorized process-port configs,\n\
+             report provider manifests, concrete TableSchema autocomplete columns, and optionally\n\
+             run a dry-run Studio live preview with cell-pinned diagnostics, provenance, and\n\
+             streaming telemetry.\n\n\
+             Examples:\n  \
+             seaglass-cli process-ports --discover ./ports --json\n  \
+             seaglass-cli process-ports --provider-port port.json --json\n  \
+             seaglass-cli process-ports --provider-port port.json -p pipeline.ncl --max-rows 50 --json",
+        )
+        .arg(
+            clap::Arg::new("provider-port")
+                .long("provider-port")
+                .value_name("FILE")
+                .help("Host-authorized process-port config file (repeatable)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("discover")
+                .long("discover")
+                .value_name("DIR")
+                .help("Host-authorized directory to scan for *.process-port.{json,ncl} descriptors and live BLAKE3 attestation status (repeatable)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("pipeline")
+                .short('p')
+                .long("pipeline")
+                .value_name("FILE")
+                .help("Optional pipeline file (.ncl, .json, .sg) to evaluate in dry-run live preview mode"),
+        )
+        .arg(
+            clap::Arg::new("lib-path")
+                .long("lib-path")
+                .value_name("DIR")
+                .help("Directory for Nickel import resolution (repeatable)")
+                .action(clap::ArgAction::Append),
+        )
+        .arg(
+            clap::Arg::new("max-rows")
+                .long("max-rows")
+                .value_name("ROWS")
+                .help("Maximum rows included in the live preview output (default: 100)"),
+        )
+        .arg(
+            clap::Arg::new("json")
+                .long("json")
+                .help("Emit machine-readable JSON catalog and preview output")
+                .action(clap::ArgAction::SetTrue),
         )
 }

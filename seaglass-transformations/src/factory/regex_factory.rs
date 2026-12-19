@@ -48,6 +48,7 @@ impl RegexTransformationFactory {
         })
         .map_err(|e| TransformationFactoryError::MissingParameter(e.to_string()))?;
 
+        // An omitted group selects the whole match, as the executor does.
         let group_index = if parts.len() > 1 && !parts[1].is_empty() {
             Some(
                 parse_numeric_param::<u32>(NumericParam {
@@ -57,7 +58,7 @@ impl RegexTransformationFactory {
                 .map_err(|e| TransformationFactoryError::InvalidParameters(e.to_string()))?,
             )
         } else {
-            Some(1) // Default to group 1
+            None
         };
 
         Ok(Transformation::regex_extract(
@@ -198,7 +199,7 @@ impl RegexTransformationFactory {
 
     /// Test if a pattern is a valid regex (for validation)
     ///
-    /// AIDEV-NOTE: Uses secure compilation with size limits to prevent ReDoS attacks
+    /// Uses secure compilation with size limits to prevent ReDoS attacks
     pub fn validate_regex_pattern(pattern: &str) -> Result<(), TransformationFactoryError> {
         compile_user_regex(pattern).map_err(|e| {
             TransformationFactoryError::InvalidParameters(format!("Invalid regex pattern: {e}"))

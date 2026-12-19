@@ -108,6 +108,7 @@ impl StaticNativeProviderLoader {
             operations,
             source_endpoints: Vec::new(),
             sink_endpoints: Vec::new(),
+            transform_endpoints: Vec::new(),
         })
     }
 }

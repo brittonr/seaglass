@@ -105,3 +105,45 @@ fn unique_template_names() {
     names.dedup();
     assert_eq!(names.len(), original_len, "template names should be unique");
 }
+
+/// Fill a text template's placeholders for a column named `name`.
+fn text_condition(template_name: &str, fragment: &str) -> String {
+    let template = seaglass_sql::where_templates::WHERE_TEMPLATES
+        .iter()
+        .find(|template| template.name == template_name);
+    assert!(template.is_some(), "template {template_name} should exist");
+    template.map_or_else(String::new, |template| {
+        template
+            .pattern
+            .replace("{column}", "name")
+            .replace("{prefix}", fragment)
+            .replace("{suffix}", fragment)
+            .replace("{substring}", fragment)
+    })
+}
+
+fn satisfied(condition: &str, value: &str) -> bool {
+    let row = std::collections::HashMap::from([(
+        "name".to_string(),
+        seaglass_sql::adapters::AdapterValue::String(value.to_string()),
+    )]);
+    seaglass_sql::adapters::ValidationAdapter::new()
+        .validate_row(condition, &row)
+        .is_ok_and(|valid| valid)
+}
+
+#[test]
+fn text_templates_select_the_values_their_names_describe() {
+    // MATCHES compares the whole value, so each template spells out the rest.
+    let starts = text_condition("Starts With", "Al");
+    assert!(satisfied(&starts, "Alice"));
+    assert!(!satisfied(&starts, "Malice"));
+
+    let ends = text_condition("Ends With", "ice");
+    assert!(satisfied(&ends, "Alice"));
+    assert!(!satisfied(&ends, "Iceman"));
+
+    let contains = text_condition("Contains", "lic");
+    assert!(satisfied(&contains, "Malice"));
+    assert!(!satisfied(&contains, "Bob"));
+}

@@ -37,13 +37,14 @@ fn main() -> std::process::ExitCode {
     match cairn_sync_archive_hygiene::check(&repo_root, &options) {
         Ok(report) => {
             println!(
-                "{}: active_changes={} archives={} archive_specs={} accepted_specs={} materialized_requirements={}",
+                "{}: active_changes={} archives={} archive_specs={} accepted_specs={} materialized_requirements={} archived_tasks={}",
                 cairn_sync_archive_hygiene::success_message(),
                 report.active_change_count,
                 report.archive_count,
                 report.archive_spec_count,
                 report.accepted_spec_count,
-                report.materialized_requirement_count
+                report.materialized_requirement_count,
+                report.archived_tasks_count
             );
             std::process::ExitCode::SUCCESS
         }

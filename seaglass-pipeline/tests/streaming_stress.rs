@@ -57,7 +57,7 @@ fn relative_output_path(dir: &TempDir, file_name: &str) -> String {
 }
 
 fn passthrough_node(id: &str) -> Node {
-    let mut node = Node::new(id, id);
+    let mut node = Node::new((id).try_into().expect("valid fixture ID"), id);
     node.input_source = InputSource::File;
     node
 }
@@ -92,6 +92,7 @@ fn streaming_exec_options(chunk_size: u32) -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -105,13 +106,15 @@ fn write_csv_to_dir(dir: &TempDir, name: &str, content: &str) -> String {
 fn make_streaming_pipeline(input: &str, output: &str) -> Pipeline {
     let mut pipeline = Pipeline::new();
     pipeline.io = IoConfig {
-        input_files: vec![input.to_string()],
-        output_file: Some(output.to_string()),
+        input: seaglass_kernel::pipeline::InputEndpoint::Files(vec![input.to_string()]),
+        output: seaglass_kernel::pipeline::OutputEndpoint::File(output.to_string()),
         input_format: ParsedFileFormat::Csv,
         output_format: ParsedFileFormat::Csv,
         delimiter: CSV_DELIMITER.to_string(),
         excel_sheet_name: None,
         has_header: true,
+        parquet_options: None,
+        ..Default::default()
     };
     pipeline.pipeline = vec![passthrough_node(PASSTHROUGH_NODE_ID)];
     pipeline
@@ -241,6 +244,7 @@ fn eager_exec_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 

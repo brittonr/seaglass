@@ -36,6 +36,20 @@ pub(super) fn full_harness_gate() -> state::GateCommand {
     state::GateCommand::new("scripts/check-full-test-harness-matrix.sh", &[])
 }
 
+pub(super) fn example_fixture_coverage_gate() -> state::GateCommand {
+    state::GateCommand::new("scripts/check-example-fixture-coverage.sh", &[])
+}
+
+pub(super) fn example_fixture_execution_gate() -> state::GateCommand {
+    state::GateCommand::new("scripts/check-example-fixture-execution.sh", &[])
+}
+
+pub(super) fn evidence_index_gate() -> state::GateCommand {
+    state::GateCommand::new("scripts/check-dogfood-readiness-evidence-index.rs", &[])
+        .env("RUSTC_WRAPPER", "")
+        .env("CARGO_INCREMENTAL", "0")
+}
+
 pub(super) fn profile_gate(profile: &str) -> state::GateCommand {
     debug_assert!(!profile.is_empty());
     debug_assert!(!SUMMARY_SCOPE.is_empty());

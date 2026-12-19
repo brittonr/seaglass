@@ -1,3 +1,7 @@
+mod folders;
+mod names;
+mod temporary;
+
 fn ok_or_return<T, E>(result: Result<T, E>, context: &str) -> Option<T>
 where
     E: std::fmt::Debug,
@@ -92,6 +96,41 @@ fn safe_join_rejects_symlink_escape_from_base() {
         result.is_err(),
         "seaglass_data_io::path_utils::safe_join must reject paths through symlinks outside base"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn safe_join_rejects_dangling_symlinks_at_leaf_and_parent() -> Result<(), Box<dyn std::error::Error>>
+{
+    let base = tempfile::tempdir()?;
+    let outside = tempfile::tempdir()?;
+    for (link_name, relative, target) in [
+        ("leaf.csv", "leaf.csv", outside.path().join("missing.csv")),
+        (
+            "parent",
+            "parent/output.csv",
+            outside.path().join("missing-directory"),
+        ),
+    ] {
+        std::os::unix::fs::symlink(target, base.path().join(link_name))?;
+        let result = seaglass_data_io::path_utils::safe_join(base.path(), relative);
+        assert!(result.is_err(), "dangling symlink was admitted: {result:?}");
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn safe_join_allows_contained_symlink_to_a_missing_leaf() -> Result<(), Box<dyn std::error::Error>>
+{
+    let base = tempfile::tempdir()?;
+    let contained = base.path().join("contained");
+    std::fs::create_dir(&contained)?;
+    std::os::unix::fs::symlink(&contained, base.path().join("alias"))?;
+    let joined = seaglass_data_io::path_utils::safe_join(base.path(), "alias/new.csv")?;
+    std::fs::write(joined, b"inside")?;
+    assert_eq!(std::fs::read(contained.join("new.csv"))?, b"inside");
+    Ok(())
 }
 
 // --- seaglass_data_io::path_utils::normalize_path ---

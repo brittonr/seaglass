@@ -113,7 +113,7 @@ impl FileService {
         dataframe: &DataFrame,
         file_path: &str,
         format: FileFormat,
-    ) -> Result<(), FileOperationError> {
+    ) -> Result<seaglass_platform_core::download::payload::Exported<()>, FileOperationError> {
         self.export
             .export_dataframe(dataframe, file_path, format)
             .await

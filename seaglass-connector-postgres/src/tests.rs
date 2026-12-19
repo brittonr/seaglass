@@ -11,4 +11,10 @@ mod tests {
     include!("tests/write.rs");
     include!("tests/failure.rs");
     include!("tests/upsert.rs");
+    include!("tests/cursorwindow.rs");
+    include!("tests/live.rs");
+    include!("tests/copyload.rs");
+    include!("tests/livesink.rs");
+    include!("tests/livesinkrows.rs");
+    include!("tests/livebench.rs");
 }

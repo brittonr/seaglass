@@ -7,7 +7,7 @@
 
 #![cfg(feature = "registry-contracts")]
 
-use seaglass_nickel::contract_validation::{
+use seaglass_config_nickel::contract_validation::{
     validate_pipeline_contracts, validate_pipeline_contracts_from_operations, ContractViolation,
 };
 use seaglass_registry_model::{

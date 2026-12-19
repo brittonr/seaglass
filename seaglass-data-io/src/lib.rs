@@ -21,7 +21,6 @@
 //! Nickel pipeline evaluation dependencies.
 
 pub mod csv;
-pub mod csv_formula;
 pub mod delimited;
 pub mod directory {
     pub mod ops {
@@ -79,6 +78,9 @@ pub mod path {
     }
 }
 pub mod services;
+/// DataFrame returned by browser-capability tabular imports without requiring
+/// the web shell to depend directly on the Polars crate.
+pub type TabularDataFrame = polars::prelude::DataFrame;
 
 /// Source/import owner module for data I/O operations.
 pub mod source {

@@ -31,12 +31,15 @@ fn hydrate_transformation(
         hydrate_transformation_validation(doc, &val_obj, validate)?;
     }
 
-    let output_str = match &t.output_mode {
-        seaglass_types::pipeline::transformation::OutputMode::Replace => "replace",
-        seaglass_types::pipeline::transformation::OutputMode::NewColumn => "newcolumn",
-        seaglass_types::pipeline::transformation::OutputMode::CustomColumn(name) => name.as_str(),
+    let (output_str, output_kind) = match &t.output_mode {
+        seaglass_types::pipeline::transformation::OutputMode::Replace => ("replace", None),
+        seaglass_types::pipeline::transformation::OutputMode::NewColumn => ("newcolumn", None),
+        seaglass_types::pipeline::transformation::OutputMode::CustomColumn(name) => {
+            (name.as_str(), Some("customcolumn"))
+        }
     };
-    put_string(doc, obj, super::schema::OUTPUT_MODE, Some(output_str))
+    put_string(doc, obj, super::schema::OUTPUT_MODE, Some(output_str))?;
+    put_string(doc, obj, super::schema::OUTPUT_MODE_KIND, output_kind)
 }
 
 fn hydrate_transformation_validation(

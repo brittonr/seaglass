@@ -16,16 +16,115 @@ fn dyn_field_budget_ratchets_reviewed_dynamic_fields() -> Result<(), String> {
 }
 
 #[test]
-fn receipt_fixture_validates_exact_schema_version() -> Result<(), seaglass_config_nickel::NickelError> {
+fn receipt_fixture_validates_exact_schema_version(
+) -> Result<(), seaglass_config_nickel::NickelError> {
     let source = fixture_source(EXECUTION_RECEIPT_JSON)?;
-    let value: serde_json::Value = seaglass_config_nickel::evaluate_with_contract(seaglass_config_nickel::ContractSource {
-        source: &source,
-        contract: RECEIPT_CONTRACT,
-        type_name: "ExecutionReceipt",
-    })?;
+    let value: serde_json::Value =
+        seaglass_config_nickel::evaluate_with_contract(seaglass_config_nickel::ContractSource {
+            source: &source,
+            contract: RECEIPT_CONTRACT,
+            type_name: "ExecutionReceipt",
+        })?;
 
-    assert_eq!(value["schema_version"], 1);
-    assert_eq!(value["run_id"], "run-1");
+    assert_eq!(value["schema_version"], 3);
+    // The fixture is a receipt from a real `--audit-receipt` run, so this also proves the
+    // contract accepts what the executor writes: the content-addressed digests, the
+    // streaming progress facts, the file artifacts, and the `null` option fields.
+    assert_eq!(
+        value["pipeline_behavior_digest"]["canonicalization"],
+        "seaglass.pipeline-behavior.v1"
+    );
+    assert_eq!(
+        value["facts"]["streaming_progress"]["source_byte_count"],
+        serde_json::Value::Null
+    );
+    Ok(())
+}
+
+#[test]
+fn failure_receipt_fixture_validates_the_failure_contract(
+) -> Result<(), seaglass_config_nickel::NickelError> {
+    // A failure receipt has its own shape: `error` and `failed_phase` instead of
+    // `output_digest`, `plan`, and `run_id`. The fixture is a real failed run's receipt.
+    let source = fixture_source(EXECUTION_FAILURE_RECEIPT_JSON)?;
+    let value: serde_json::Value =
+        seaglass_config_nickel::evaluate_with_contract(seaglass_config_nickel::ContractSource {
+            source: &source,
+            contract: RECEIPT_CONTRACT,
+            type_name: "ExecutionFailureReceipt",
+        })?;
+
+    assert_eq!(value["schema_version"], 3);
+    assert_eq!(value["failed_phase"], "execution");
+    Ok(())
+}
+
+#[test]
+fn nullable_receipt_fields_accept_null_and_still_check_the_inner_type(
+) -> Result<(), seaglass_config_nickel::NickelError> {
+    // `Option` fields without `skip_serializing_if` serialize as `null`; `| optional` only
+    // allows an absent field, so the contract blamed every real receipt.
+    let progress = "{
+  approximate = false,
+  chunk_row_count = null,
+  estimate_method = \"not_supplied\",
+  row_count = null,
+  source_byte_count = null,
+  unknown_reason = null,
+}";
+    let evaluated = seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(
+        seaglass_config_nickel::ContractSource {
+            source: progress,
+            contract: RECEIPT_CONTRACT,
+            type_name: "StreamingProgressFacts",
+        },
+    )?;
+    assert_eq!(evaluated["approximate"], false);
+
+    let wrong_type = progress.replace("source_byte_count = null", "source_byte_count = \"1\"");
+    let error = must_error(
+        seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(
+            seaglass_config_nickel::ContractSource {
+                source: &wrong_type,
+                contract: RECEIPT_CONTRACT,
+                type_name: "StreamingProgressFacts",
+            },
+        ),
+        "a non-null value must still satisfy the inner contract",
+    )
+    .to_string();
+    assert!(error.contains("non-negative integer"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn receipt_fixture_requires_the_behavior_and_options_digests() -> Result<(), String> {
+    // The receipt DTO has emitted `pipeline_behavior_digest` and
+    // `execution_options_digest` since schema version 3, but the derived contract listed
+    // neither, so a receipt without them passed validation.
+    let fixture: serde_json::Value =
+        serde_json::from_str(EXECUTION_RECEIPT_JSON).map_err(|error| error.to_string())?;
+    assert!(fixture.is_object(), "receipt fixture must be a JSON object");
+    for field in ["pipeline_behavior_digest", "execution_options_digest"] {
+        let mut value = fixture.clone();
+        value
+            .as_object_mut()
+            .ok_or_else(|| "receipt fixture must be an object".to_string())?
+            .remove(field);
+        let source = fixture_source(&value.to_string()).map_err(|error| error.to_string())?;
+        let error = must_error(
+            seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(
+                seaglass_config_nickel::ContractSource {
+                    source: &source,
+                    contract: RECEIPT_CONTRACT,
+                    type_name: "ExecutionReceipt",
+                },
+            ),
+            "receipt without a required digest must fail",
+        )
+        .to_string();
+        assert!(error.contains(field), "{field}: {error}");
+    }
     Ok(())
 }
 
@@ -81,34 +180,46 @@ fn malformed_fixture_parse_names_rust_derived_context() {
 }
 
 #[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::function_length, reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::function_length,
+        reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"
+    )
+)]
 fn negative_fixtures_reject_missing_fields_wrong_tags_extra_fields_and_stale_versions() {
     assert!(
-        seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(seaglass_config_nickel::ContractSource {
-            source: r#"{ graph = { edge_count = 0, node_count = 0, nodes = [] } }"#,
-            contract: AGENT_SESSION_CONTRACT,
-            type_name: "AgentObservation",
-        })
+        seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(
+            seaglass_config_nickel::ContractSource {
+                source: r#"{ graph = { edge_count = 0, node_count = 0, nodes = [] } }"#,
+                contract: AGENT_SESSION_CONTRACT,
+                type_name: "AgentObservation",
+            }
+        )
         .is_err(),
         "missing required observation fields must fail"
     );
 
     assert!(
-        seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(seaglass_config_nickel::ContractSource {
-            source: r#"{ kind = "NotARealKind", message = "bad", retryable = false }"#,
-            contract: MCP_CONTRACT,
-            type_name: "McpAgentError",
-        })
+        seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(
+            seaglass_config_nickel::ContractSource {
+                source: r#"{ kind = "NotARealKind", message = "bad", retryable = false }"#,
+                contract: MCP_CONTRACT,
+                type_name: "McpAgentError",
+            }
+        )
         .is_err(),
         "wrong enum tags must fail"
     );
 
     assert!(
-        seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(seaglass_config_nickel::ContractSource {
-            source: r#"{ name = "ui.observe", extra = true }"#,
-            contract: MCP_CONTRACT,
-            type_name: "McpToolCall",
-        })
+        seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(
+            seaglass_config_nickel::ContractSource {
+                source: r#"{ name = "ui.observe", extra = true }"#,
+                contract: MCP_CONTRACT,
+                type_name: "McpToolCall",
+            }
+        )
         .is_err(),
         "closed Rust DTO contracts must reject extra fields"
     );
@@ -117,7 +228,7 @@ fn negative_fixtures_reject_missing_fields_wrong_tags_extra_fields_and_stale_ver
         seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(seaglass_config_nickel::ContractSource {
             source: r#"
             {
-              schema_version = 1,
+              schema_version = 3,
               run_id = "run-1",
               execution_timestamp = "2026-05-06T00:00:00Z",
               pipeline_digest = { algorithm = "blake3-256", hex = "0000000000000000000000000000000000000000000000000000000000000000" },
@@ -145,11 +256,11 @@ fn negative_fixtures_reject_missing_fields_wrong_tags_extra_fields_and_stale_ver
         seaglass_config_nickel::evaluate_with_contract::<serde_json::Value>(seaglass_config_nickel::ContractSource {
             source: r#"
             {
-              schema_version = 0,
+              schema_version = 1,
               run_id = "run-1",
               execution_timestamp = "2026-05-06T00:00:00Z",
-              pipeline_digest = { algorithm = "blake3-256", hex = "00" },
-              output_digest = { algorithm = "blake3-256", hex = "11" },
+              pipeline_digest = { algorithm = "blake3-256", hex = "0000000000000000000000000000000000000000000000000000000000000000" },
+              output_digest = { algorithm = "blake3-256", hex = "1111111111111111111111111111111111111111111111111111111111111111" },
               options = {},
               facts = {
                 first_input_file_size_source = "explicit",

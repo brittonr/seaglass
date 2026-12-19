@@ -131,6 +131,8 @@ pub enum NodeTemplateError {
     UnknownTemplate { template_id: String },
     #[error("generated node id is required for template {template_id}")]
     MissingGeneratedId { template_id: String },
+    #[error("connection source node id is required for template {template_id}")]
+    MissingConnectionSourceId { template_id: String },
     #[error("template {template_id} requires shell input {input}")]
     MissingShellInput { template_id: String, input: String },
     #[error("template {template_id} has invalid default parameter {parameter}")]
@@ -197,7 +199,7 @@ pub fn expand_node_template(
 /// Expand a template from an explicit catalog, useful for validation tests.
 pub fn expand_node_template_from_catalog(
     catalog: &[NodeTemplateRecord],
-    request: NodeTemplateExpansionRequest,
+    mut request: NodeTemplateExpansionRequest,
 ) -> Result<NodeTemplateExpansion, NodeTemplateError> {
     let template = catalog
         .iter()
@@ -205,13 +207,17 @@ pub fn expand_node_template_from_catalog(
         .ok_or_else(|| NodeTemplateError::UnknownTemplate {
             template_id: request.template_id.clone(),
         })?;
-    validate_request(template, &request)?;
-
-    let mut node = seaglass_types::pipeline::Node::new(
-        request.generated_node_id.as_str(),
-        template_display_name(template, &request).as_str(),
-    );
-    node.input_source = template_input_source(template, &request);
+    let node_id =
+        seaglass_types::pipeline::NodeId::try_from(std::mem::take(&mut request.generated_node_id))
+            .map_err(|_| NodeTemplateError::MissingGeneratedId {
+                template_id: request.template_id.clone(),
+            })?;
+    validate_shell_inputs(template, &request)?;
+    validate_template_defaults(template)?;
+    validate_transform_metadata(template, &request)?;
+    let mut node =
+        seaglass_types::pipeline::Node::new(node_id, template_display_name(template, &request));
+    node.input_source = template_input_source(template, &mut request)?;
     node.position = Some(expansion_position(&request));
     node.transformations = template
         .transforms
@@ -230,20 +236,6 @@ pub fn expand_node_template_from_catalog(
         template_id: template.id.to_string(),
         node,
     })
-}
-
-fn validate_request(
-    template: &NodeTemplateRecord,
-    request: &NodeTemplateExpansionRequest,
-) -> Result<(), NodeTemplateError> {
-    if request.generated_node_id.trim().is_empty() {
-        return Err(NodeTemplateError::MissingGeneratedId {
-            template_id: request.template_id.clone(),
-        });
-    }
-    validate_shell_inputs(template, request)?;
-    validate_template_defaults(template)?;
-    validate_transform_metadata(template, request)
 }
 
 fn validate_shell_inputs(
@@ -299,16 +291,21 @@ fn validate_transform_metadata(
 
 fn template_input_source(
     template: &NodeTemplateRecord,
-    request: &NodeTemplateExpansionRequest,
-) -> seaglass_types::pipeline::InputSource {
-    if let Some(source_node_id) = request.connection_source_node_id.as_ref() {
-        return seaglass_types::pipeline::InputSource::Node(source_node_id.clone());
+    request: &mut NodeTemplateExpansionRequest,
+) -> Result<seaglass_types::pipeline::InputSource, NodeTemplateError> {
+    if let Some(source_node_id) = request.connection_source_node_id.take() {
+        let id = seaglass_types::pipeline::NodeId::try_from(source_node_id).map_err(|_| {
+            NodeTemplateError::MissingConnectionSourceId {
+                template_id: request.template_id.clone(),
+            }
+        })?;
+        return Ok(seaglass_types::pipeline::InputSource::Node(id));
     }
 
-    match template.default_input_source {
+    Ok(match template.default_input_source {
         TemplateInputSource::Original => seaglass_types::pipeline::InputSource::Original,
         TemplateInputSource::File => seaglass_types::pipeline::InputSource::File,
-    }
+    })
 }
 
 fn template_display_name(
@@ -601,7 +598,9 @@ mod tests {
         assert_eq!(expansion.node.name, "SQL query");
         assert_eq!(
             expansion.node.input_source,
-            seaglass_types::pipeline::InputSource::Node(SOURCE_NODE_ID.to_string())
+            seaglass_types::pipeline::InputSource::Node(
+                SOURCE_NODE_ID.try_into().expect("valid fixture ID")
+            )
         );
         assert_eq!(
             expansion.node.position,
@@ -678,6 +677,19 @@ mod tests {
             NodeTemplateError::MissingGeneratedId {
                 template_id: TEMPLATE_BLANK_ID.to_string()
             }
+        );
+    }
+
+    #[test]
+    fn rejects_empty_connection_source_without_creating_a_node() {
+        let mut invalid_request = request(TEMPLATE_SQL_ID);
+        invalid_request.connection_source_node_id = Some(" ".to_string());
+
+        assert_eq!(
+            expand_node_template(invalid_request),
+            Err(NodeTemplateError::MissingConnectionSourceId {
+                template_id: TEMPLATE_SQL_ID.to_string(),
+            })
         );
     }
 

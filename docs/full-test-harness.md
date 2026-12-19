@@ -2,7 +2,7 @@
 
 Goal: make every Seaglass part testable through a named, executable rail without pretending one fast smoke test covers everything.
 
-The source of truth is the typed Nickel matrix in [`full-test-harness.ncl`](full-test-harness.ncl). Historical checkpoint evidence is not distributed. Validate the matrix with:
+The source of truth is the typed Nickel matrix in [`full-test-harness.ncl`](full-test-harness.ncl). Validate it with:
 
 ```bash
 scripts/check-full-test-harness-matrix.sh
@@ -58,7 +58,7 @@ Broad workspace rail:
 env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run --workspace -P ci
 ```
 
-Full browser harness requires an active OMP JavaScript Eval bridge, plus the app at `http://localhost:8090`. The default rail builds/starts/stops the app; direct `cargo nextest` does not:
+For the broader ignored browser harness, use an active OMP JavaScript Eval bridge and the app at `http://localhost:8090`. The local default rail builds/starts/stops the app; direct `cargo nextest` does not:
 
 ```javascript
 %load ./scripts/omp-browser-bridge.js
@@ -75,7 +75,13 @@ await runOmpBrowserRail({ command: ['cargo', 'run', '-p', 'seaglass-test-harness
 
 The preflight doctor is prerequisite/handoff evidence only. A passing report checks the local OMP bridge, app URL, storage probe, screenshot/console capture, artifact root, viewport, and stale Dioxus rebuild-overlay. It is not browser workflow coverage, visual regression evidence, broad browser/device evidence, dogfood readiness, VM app-HTTP readiness, or public-production readiness.
 
-The native Nix check set does not execute interactive OMP JavaScript Eval workflows. A green Kiln/Nix result must not be treated as browser runtime proof. Execute the bridge-backed rail in an active operator Eval session and attach its `target/e2e-all/omp-browser/` logs.
+The unattended `checks.x86_64-linux.browser-e2e-default` Nix check runs the **same six existing interaction tests** selected by `.config/nextest.toml` (including unsupported-workbook rejection), not a duplicate test implementation. It serves the debug `dx-web-build` WASM/CSS artifact on loopback, drives real pinned Firefox through `scripts/nix-browser-bridge.py` using the same HTTP driver contract, and requires six distinct first-pass retry records with zero retry/failure/timeout/panic budget. Run it locally with:
+
+```bash
+nix build .#checks.x86_64-linux.browser-e2e-default --no-link -L --no-update-lock-file
+```
+
+The Nix output includes `nextest.log`, `retries.jsonl`, `retry-flake-report.txt`, `bridge.log`, and `app-server.log`. A completed local check is real browser evidence for that six-test scope, not a hosted Kiln result, the full ignored browser suite, visual/device coverage, or production readiness. OMP JavaScript Eval remains the local operator rail for the broader ignored browser harness; attach its `target/e2e-all/omp-browser/` logs separately.
 
 Full interaction subset used for runtime optimization:
 
@@ -127,12 +133,33 @@ scripts/check-code-coverage-ratchet.sh --run
 
 This wraps `cargo llvm-cov nextest --workspace -P ci` and validates `target/coverage/summary.json` against [`code-coverage-ratchet.ncl`](code-coverage-ratchet.ncl). Raise thresholds to the observed whole-percent floor after green improvements; do not lower thresholds without documenting a scope change.
 
-Standalone examples and their inventory/execution gates are not part of this public source distribution. Ordinary contract fixtures remain with their owning crates; the matrix records retained executable rails and failure handoffs rather than claiming coverage for excluded sample payloads.
+Required completion rail for Seaglass pipeline examples:
+
+```bash
+env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run -p seaglass-nickel --test fixture_contracts all_example_pipeline_fixtures_pass_contract
+```
+
+Required inventory rail for every `examples/**/*.ncl` fixture:
+
+```bash
+scripts/check-example-fixture-coverage.sh
+```
+
+Required execution rail for runnable examples and expected runtime-gap examples:
+
+```bash
+scripts/check-example-fixture-execution.sh
+```
+
+The inventory source is [`example-fixture-coverage.ncl`](example-fixture-coverage.ncl). It classifies each example as positive, negative, or inventory-only coverage, names execution ownership, and fails if a new fixture is not declared.
+
+When VibeThinker helps propose or review an example-pipeline addition, use the bounded advisory workflow in `scripts/advisory-example-pipeline-loop.sh`: advisory packets must use known paths or `unknown`, text-output examples need output assertions, each new feature example needs fail-closed boundary coverage, and shared smoke helpers must remain format-agnostic.
 
 ## What this proves
 
 - Every workspace member has a named test owner in the matrix.
-- Default-local dogfood keeps a cheap metadata gate so new crates and retained surfaces cannot land without a test-harness mapping.
+- Every `examples/**/*.ncl` fixture has an explicit coverage owner, execution owner, and outcome classification.
+- Default-local dogfood keeps a cheap metadata gate so new crates and examples cannot land without a test-harness mapping.
 - Optional expensive rails stay explicit: browser matrix, VM/browser, P2P, live connectors, coverage ratchet, property/stress, and full ignored browser E2E.
 - Public production remains out of scope unless a separate production readiness change supplies evidence.
 

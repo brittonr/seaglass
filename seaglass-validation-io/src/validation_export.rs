@@ -4,6 +4,8 @@
 //! deterministic and all timestamps are supplied by callers.
 
 use chrono::{DateTime, Utc};
+use seaglass_platform::download::escape_csv_formula_field;
+use seaglass_platform_core::download::payload::{CsvFormulaPolicy, Exported};
 use seaglass_validation_core::advanced::AdvancedValidationRule;
 use seaglass_validation_core::validation::ValidationReport;
 
@@ -14,7 +16,14 @@ const MIME_JSON: &str = "application/json";
 const MIME_MARKDOWN: &str = "text/markdown";
 const MIME_NICKEL: &str = "application/x-nickel";
 const MIME_YAML: &str = "application/yaml";
-const REPORT_CSV_HEADER: &str = "Pipeline,Generated,Total,Passed,Failed,Warnings\n";
+const REPORT_CSV_HEADER: [&str; 6] = [
+    "Pipeline",
+    "Generated",
+    "Total",
+    "Passed",
+    "Failed",
+    "Warnings",
+];
 const CSV_TIMESTAMP_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 const HTML_TIMESTAMP_FORMAT: &str = "%Y-%m-%d %H:%M:%S UTC";
 
@@ -190,12 +199,15 @@ impl ValidationExportService {
         &self,
         report: &ValidationReport,
         format: ExportFormat,
-    ) -> Result<String, ValidationExportError> {
+    ) -> Result<Exported<String>, ValidationExportError> {
         match format {
-            ExportFormat::Json => self.export_report_json(report),
-            ExportFormat::Html => Ok(export_report_html(report)),
-            ExportFormat::Markdown => Ok(export_report_markdown(report)),
-            ExportFormat::Csv => Ok(export_report_csv(report)),
+            ExportFormat::Json => Ok(Exported::other(self.export_report_json(report)?)),
+            ExportFormat::Html => Ok(Exported::other(export_report_html(report))),
+            ExportFormat::Markdown => Ok(Exported::other(export_report_markdown(report))),
+            ExportFormat::Csv => Ok(Exported::csv(
+                export_report_csv(report)?,
+                CsvFormulaPolicy::Escape,
+            )),
             ExportFormat::Nickel | ExportFormat::Yaml => {
                 Err(ValidationExportError::UnsupportedFormat(format!(
                     "Format {format:?} not supported for report export"
@@ -350,19 +362,30 @@ fn export_report_markdown(report: &ValidationReport) -> String {
     markdown
 }
 
-fn export_report_csv(report: &ValidationReport) -> String {
-    let mut csv = String::new();
-    csv.push_str(REPORT_CSV_HEADER);
-    csv.push_str(&format!(
-        "{},{},{},{},{},{}\n",
-        report.metadata.pipeline_name,
-        report.metadata.generated_at.format(CSV_TIMESTAMP_FORMAT),
-        report.summary.total_validations,
-        report.summary.passed_count,
-        report.summary.failed,
-        report.summary.warnings
-    ));
-    csv
+fn export_report_csv(report: &ValidationReport) -> Result<String, ValidationExportError> {
+    let mut writer = csv::WriterBuilder::new().from_writer(Vec::new());
+    writer
+        .write_record(REPORT_CSV_HEADER)
+        .map_err(|error| ValidationExportError::Serialization(error.to_string()))?;
+    writer
+        .serialize((
+            escape_csv_formula_field(&report.metadata.pipeline_name),
+            report
+                .metadata
+                .generated_at
+                .format(CSV_TIMESTAMP_FORMAT)
+                .to_string(),
+            report.summary.total_validations,
+            report.summary.passed_count,
+            report.summary.failed,
+            report.summary.warnings,
+        ))
+        .map_err(|error| ValidationExportError::Serialization(error.to_string()))?;
+    let bytes = writer
+        .into_inner()
+        .map_err(|error| ValidationExportError::Serialization(error.to_string()))?;
+    String::from_utf8(bytes)
+        .map_err(|error| ValidationExportError::Serialization(error.to_string()))
 }
 
 #[cfg(test)]
@@ -390,8 +413,43 @@ mod tests {
         let Ok(content) = exported else {
             panic!("JSON report export should succeed");
         };
-        assert!(content.contains(PIPELINE_NAME));
-        assert!(content.contains(REPORT_ID));
+        assert_eq!(content.csv_formula_policy, None);
+        assert!(content.content.contains(PIPELINE_NAME));
+        assert!(content.content.contains(REPORT_ID));
+    }
+
+    #[test]
+    fn validation_summary_csv_escapes_formula_name_and_preserves_numeric_counts() {
+        let service = ValidationExportService::new();
+        let mut report = sample_report();
+        report.metadata.pipeline_name = "\r=HYPERLINK(\"x,y\")".into();
+
+        let exported = service
+            .export_report(&report, ExportFormat::Csv)
+            .expect("CSV report should export");
+        assert_eq!(exported.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
+        let record = csv::Reader::from_reader(exported.content.as_bytes())
+            .records()
+            .next()
+            .expect("one summary row")
+            .expect("CSV report should decode");
+        assert_eq!(record.get(0), Some("'\r=HYPERLINK(\"x,y\")"));
+        assert_eq!(record.get(2), Some("1"));
+        assert_eq!(record.get(3), Some("0"));
+        assert_eq!(record.get(4), Some("1"));
+        assert_eq!(record.get(5), Some("0"));
+        assert_eq!(report.metadata.pipeline_name, "\r=HYPERLINK(\"x,y\")");
+
+        report.metadata.pipeline_name = PIPELINE_NAME.into();
+        let benign = service
+            .export_report(&report, ExportFormat::Csv)
+            .expect("benign report should export");
+        let benign_record = csv::Reader::from_reader(benign.content.as_bytes())
+            .records()
+            .next()
+            .expect("one benign row")
+            .expect("benign CSV should decode");
+        assert_eq!(benign_record.get(0), Some(PIPELINE_NAME));
     }
 
     #[test]

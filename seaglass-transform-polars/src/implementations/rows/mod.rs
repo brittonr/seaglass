@@ -5,7 +5,7 @@ use polars::prelude::*;
 type SchemaError = seaglass_types::errors::SchemaError;
 type HashMap<K, V> = std::collections::HashMap<K, V>;
 
-// Tiger Style: Import transformations from data_registry to avoid duplication.
+// Import transformations from data_registry to avoid duplication.
 // The data_registry versions have more thorough validation.
 pub use crate::data_registry::AggregateTransformation;
 pub use crate::data_registry::SqlQueryTransformation;
@@ -17,6 +17,22 @@ pub use crate::data_registry::SqlQueryTransformation;
         reason = "contract errors form a closed adapter boundary whose variants are covered by positive and negative row-operation tests"
     )
 )]
+fn reject_unknown_row_params(
+    params: &HashMap<String, String>,
+    allowed: &[&str],
+) -> Result<(), ParamValidationError> {
+    if let Some(key) = params
+        .keys()
+        .find(|key| !allowed.contains(&key.as_str()))
+    {
+        return Err(ParamValidationError::InvalidParameter {
+            parameter: key.clone(),
+            message: "unknown parameter".to_string(),
+        });
+    }
+    Ok(())
+}
+
 fn schema_param_error(error: crate::contracts::DataParamContractError) -> SchemaError {
     match error {
         crate::contracts::DataParamContractError::MissingParameter { parameter } => {

@@ -285,7 +285,7 @@ fn assert_contains(assertion: ContainsAssertion<'_>) -> TestResult<()> {
 
 fn evaluate_pipeline(source: &str) -> seaglass_types::pipeline::Pipeline {
     must_ok(
-        seaglass_nickel::evaluate_pipeline_str(source),
+        seaglass_config_nickel::evaluate_pipeline_strict_str(source),
         "Nickel pipeline should evaluate",
     )
 }
@@ -485,6 +485,48 @@ fn test_pipeline_load_mutates_state_and_returns_response_fields() -> TestResult<
             .ok_or_else(|| "pipeline load should update daemon state".to_string())?;
         assert_eq!(loaded.source, UPPERCASE_PIPELINE_SOURCE);
         assert_eq!(loaded.metadata.node_count, EXPECTED_UPPERCASE_NODE_COUNT);
+        Ok(())
+    })
+}
+
+#[test]
+fn test_pipeline_route_rejects_inline_credentials_without_replacing_loaded_pipeline() -> TestResult<()> {
+    run_current_thread_test(async {
+        let state = build_state();
+        seed_uppercase_pipeline(&state).await;
+        let app = build_app_with_state(Arc::clone(&state));
+        let source = r#"{
+          version = "0.1.0",
+          io = { source_endpoint = {
+            provider = "plugin:warehouse",
+            endpoint = "incoming",
+            params = { dsn_ref = "postgres://user:password@host/db" },
+          } },
+          pipeline = [],
+        }"#;
+
+        let response = send_request(&app, pipeline_request(source), "inline credential request").await;
+        assert_status(&response, StatusCode::UNPROCESSABLE_ENTITY, "inline credential rejection")?;
+        let body = response_text(response, "rejection response should be UTF-8").await;
+        assert!(body.contains("io.source_endpoint"), "{body}");
+        assert!(!body.contains("user:password"), "{body}");
+
+        let malformed_source = r#"{
+          version = 2,
+          io = { source_endpoint = {
+            provider = "plugin:warehouse", endpoint = "incoming",
+            params = { api_token = "violet-anvil" },
+          } },
+          pipeline = [],
+        }"#;
+        let response = send_request(&app, pipeline_request(malformed_source), "malformed credential request").await;
+        assert_status(&response, StatusCode::UNPROCESSABLE_ENTITY, "malformed credential rejection")?;
+        let body = response_text(response, "malformed rejection response should be UTF-8").await;
+        assert!(!body.contains("violet-anvil"), "{body}");
+
+        let guard = state.pipeline.read().await;
+        let loaded = guard.as_ref().ok_or_else(|| "active pipeline was removed".to_string())?;
+        assert_eq!(loaded.source, UPPERCASE_PIPELINE_SOURCE);
         Ok(())
     })
 }

@@ -20,13 +20,13 @@ use crate::policy::{classify_proxy_failure, plan_proxy_uri, ProxyUriFacts};
 
 const MEBIBYTE_BYTES: usize = 1_048_576;
 
-/// Tiger Style: max response body bytes before killing the h3 stream.
+/// Max response body bytes before killing the h3 stream.
 const MAX_RESPONSE_BODY_BYTES: usize = 256_usize.saturating_mul(MEBIBYTE_BYTES);
 
-/// Tiger Style: channel depth for streaming body chunks (backpressure).
+/// Channel depth for streaming body chunks (backpressure).
 const BODY_CHANNEL_DEPTH: usize = 32;
 
-/// Tiger Style: max request body we'll collect before rejecting (16 MB).
+/// Max request body we'll collect before rejecting (16 MB).
 const MAX_REQUEST_BODY_BYTES: usize = 16_usize.saturating_mul(MEBIBYTE_BYTES);
 
 /// Body type returned to hyper.

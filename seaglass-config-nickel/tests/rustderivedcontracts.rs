@@ -19,6 +19,8 @@ const MCP_TOOL_CALL_JSON: &str = include_str!("fixtures/rust-derived-contracts/m
 const MCP_ERROR_JSON: &str = include_str!("fixtures/rust-derived-contracts/mcp-error.json");
 const EXECUTION_RECEIPT_JSON: &str =
     include_str!("fixtures/rust-derived-contracts/execution-receipt.json");
+const EXECUTION_FAILURE_RECEIPT_JSON: &str =
+    include_str!("fixtures/rust-derived-contracts/execution-failure-receipt.json");
 const RECEIPT_DOMAIN_ID: &str = "receipt";
 const RECEIPT_CONTRACT_PATH: &str = "seaglass-config-nickel/src/contracts/generated/receipt.ncl";
 const EXECUTION_RECEIPT_FIXTURE_PATH: &str =

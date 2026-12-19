@@ -67,8 +67,6 @@ async fn add_pipeline_node_with_picker(
         },
     )
     .await?;
-    harness.wait_for_test_id("node-card-0", seaglass_test_harness::wait_profiles::FLOW_NODE_CREATE).await?;
-    harness.click_by_test_id("node-card-0").await?;
     harness
         .wait_for_test_id(
             "file-picker-input",

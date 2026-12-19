@@ -2,7 +2,7 @@
 pub fn validate_fingerprint_metadata(
     fingerprint: &crate::DomainSeparatedFingerprint,
 ) -> Result<(), crate::FingerprintMetadataError> {
-    debug_assert!(!crate::BLAKE3_256_ALGORITHM.is_empty());
+    debug_assert_ne!(crate::BLAKE3_256_ALGORITHM, "");
     debug_assert_eq!(
         crate::DIGEST_HEX_LEN,
         blake3::OUT_LEN.saturating_mul(crate::HEX_CHARS_PER_BYTE)
@@ -17,6 +17,7 @@ pub fn validate_fingerprint_metadata(
     if !matches!(
         fingerprint.canonicalization.as_str(),
         crate::CANONICAL_BYTES_CANONICALIZATION
+            | crate::DATAFRAME_TYPED_COLUMNS_CANONICALIZATION
             | crate::FRAMED_MATERIAL_CANONICALIZATION
             | crate::PRESERVES_PACKED_CANONICALIZATION
     ) {

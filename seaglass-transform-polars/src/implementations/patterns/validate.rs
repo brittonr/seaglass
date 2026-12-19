@@ -43,36 +43,35 @@ impl TransformationDefinition for RegexValidateTransformation {
                 parameter: "pattern".to_string(),
             })?;
 
-        // Validate regex input without hidden process state.
-        seaglass_types::regex_cache::compile_regex_pattern(pattern).map_err(|e| {
+        let regex_source = resolve_regex_pattern(pattern).map_err(|reason| {
             SchemaError::InvalidParameterValue {
                 parameter: "pattern".to_string(),
                 value: pattern.clone(),
-                reason: format!("Invalid regex: {e}"),
+                reason,
             }
         })?;
 
-        Ok(col(&args.column).str().contains(lit(pattern.clone()), true))
+        Ok(crate::implementations::text::common::text_source(&args.column).str().contains(lit(regex_source), true))
     }
 
     fn validate_params(
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_params(params, &["pattern"])?;
         if !params.contains_key("pattern") {
             return Err(ParamValidationError::MissingParameter(
                 "pattern".to_string(),
             ));
         }
 
-        // Validate regex input without hidden process state.
         if let Some(pattern) = params.get("pattern") {
-            if let Err(e) = seaglass_types::regex_cache::compile_regex_pattern(pattern) {
-                return Err(ParamValidationError::InvalidParameter {
+            resolve_regex_pattern(pattern).map_err(|message| {
+                ParamValidationError::InvalidParameter {
                     parameter: "pattern".to_string(),
-                    message: format!("Invalid regex: {e}"),
-                });
-            }
+                    message,
+                }
+            })?;
         }
 
         Ok(())

@@ -1,3 +1,10 @@
+/// Framing tag preceding every field's kind label.
+const FIELD_KIND_TAG: &[u8] = b"field-kind";
+/// Framing tag preceding every field's searchable name.
+const FIELD_NAME_TAG: &[u8] = b"field-name";
+/// Framing tag preceding every field's encoded value.
+const FIELD_VALUE_TAG: &[u8] = b"field-value";
+
 /// Searchable name for one framed identity field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FieldName(&'static str);
@@ -96,7 +103,7 @@ impl HashMaterialWriter {
     pub fn field_str(&mut self, name: impl Into<FieldName>, value: &str) -> &mut Self {
         self.write_field_descriptor(FieldKind::String, name.into());
         self.hasher
-            .update_tagged_str(b"field-value", value)
+            .update_tagged_str(FIELD_VALUE_TAG, value)
             .expect("Rust string lengths fit the shared u64 framing length");
         self
     }
@@ -112,7 +119,7 @@ impl HashMaterialWriter {
     pub fn field_bytes(&mut self, name: impl Into<FieldName>, value: &[u8]) -> &mut Self {
         self.write_field_descriptor(FieldKind::Bytes, name.into());
         self.hasher
-            .update_tagged_bytes(b"field-value", value)
+            .update_tagged_bytes(FIELD_VALUE_TAG, value)
             .expect("Rust slice lengths fit the shared u64 framing length");
         self
     }
@@ -120,14 +127,14 @@ impl HashMaterialWriter {
     /// Write a boolean field with the shared explicit marker encoding.
     pub fn field_bool(&mut self, name: impl Into<FieldName>, value: bool) -> &mut Self {
         self.write_field_descriptor(FieldKind::Boolean, name.into());
-        self.hasher.update_tagged_bool(b"field-value", value);
+        self.hasher.update_tagged_bool(FIELD_VALUE_TAG, value);
         self
     }
 
     /// Write a `u64` field with the shared little-endian encoding.
     pub fn field_u64(&mut self, name: impl Into<FieldName>, value: u64) -> &mut Self {
         self.write_field_descriptor(FieldKind::UnsignedInteger, name.into());
-        self.hasher.update_tagged_u64_le(b"field-value", value);
+        self.hasher.update_tagged_u64_le(FIELD_VALUE_TAG, value);
         self
     }
 
@@ -146,7 +153,7 @@ impl HashMaterialWriter {
     ) -> &mut Self {
         self.write_field_descriptor(FieldKind::OptionalString, name.into());
         self.hasher
-            .update_optional_str(b"field-value", value)
+            .update_optional_str(FIELD_VALUE_TAG, value)
             .expect("Rust string lengths fit the shared u64 framing length");
         self
     }
@@ -162,7 +169,7 @@ impl HashMaterialWriter {
     pub fn field_sequence_str(&mut self, name: impl Into<FieldName>, values: &[&str]) -> &mut Self {
         self.write_field_descriptor(FieldKind::StringSequence, name.into());
         self.hasher
-            .update_ordered_strs(b"field-value", values)
+            .update_ordered_strs(FIELD_VALUE_TAG, values)
             .expect("Rust sequence and string lengths fit shared lengths");
         self
     }
@@ -182,7 +189,7 @@ impl HashMaterialWriter {
     ) -> &mut Self {
         self.write_field_descriptor(FieldKind::StringMap, name.into());
         self.hasher
-            .update_sorted_map(b"field-value", entries)
+            .update_sorted_map(FIELD_VALUE_TAG, entries)
             .expect("Seaglass product maps contain unique keys and fit shared lengths");
         self
     }
@@ -206,10 +213,10 @@ impl HashMaterialWriter {
     )]
     fn write_field_descriptor(&mut self, kind: FieldKind, name: FieldName) {
         self.hasher
-            .update_tagged_str(b"field-kind", kind.as_str())
+            .update_tagged_str(FIELD_KIND_TAG, kind.as_str())
             .expect("static field kinds fit the shared u64 framing length");
         self.hasher
-            .update_tagged_str(b"field-name", name.as_str())
+            .update_tagged_str(FIELD_NAME_TAG, name.as_str())
             .expect("static field names fit the shared u64 framing length");
     }
 }

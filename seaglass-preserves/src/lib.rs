@@ -103,6 +103,17 @@ pub fn encode_preserves<T: serde::Serialize>(
     adapter::encode_preserves(payload, profile, limits)
 }
 
+/// Encode a JSON-projected DTO without feature-dependent numeric record tags.
+///
+/// Domain owners still validate the DTO before encoding or after decoding.
+pub fn encode_json_preserves(
+    payload: &serde_json::Value,
+    profile: PreservesProfile<'_>,
+    limits: PreservesLimits,
+) -> Result<CanonicalPreservesArtifact, PreservesError> {
+    adapter::encode_json_preserves(payload, profile, limits)
+}
+
 // r[impl seaglass.kamacite_preserves.delegation]
 // r[impl seaglass.kamacite_preserves.authority]
 /// Decode one bounded text or canonical-packed payload and verify its profile.
@@ -113,6 +124,19 @@ pub fn decode_preserves<T: serde::de::DeserializeOwned>(
     limits: PreservesLimits,
 ) -> Result<T, PreservesError> {
     adapter::decode_preserves(input, syntax, profile, limits)
+}
+
+/// Decode a bounded Preserves envelope whose payload was serialized from JSON.
+///
+/// Unlike the fixed-shape typed decoder, this preserves JSON nulls and map keys
+/// while rejecting records, symbols, and numbers JSON cannot represent.
+pub fn decode_json_preserves(
+    input: &[u8],
+    syntax: PreservesSyntax,
+    profile: PreservesProfile<'_>,
+    limits: PreservesLimits,
+) -> Result<serde_json::Value, PreservesError> {
+    adapter::decode_json_preserves(input, syntax, profile, limits)
 }
 
 // r[impl seaglass.kamacite_preserves.delegation]

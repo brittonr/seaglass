@@ -17,7 +17,7 @@ pub enum ExpressionError {
     #[error("Invalid date format: {0}")]
     InvalidDate(String),
 
-    #[error("Unknown function: {0}")]
+    #[error("Unknown function: {0}{hint}", hint = unknown_function_hint(.0))]
     UnknownFunction(String),
 
     #[error("Invalid function arguments: {function} expects {expected} arguments, got {actual}")]
@@ -38,6 +38,12 @@ pub enum ExpressionError {
 
     #[error("Invalid operator: {0}")]
     InvalidOperator(String),
+
+    #[error("{kind} by zero: {operator} divides by the literal 0")]
+    DivisionByZero {
+        kind: &'static str,
+        operator: String,
+    },
 
     #[error("Invalid regex pattern: {0}")]
     InvalidRegex(String),
@@ -60,7 +66,6 @@ pub enum ExpressionError {
     #[error("Boundary violation: {0}")]
     BoundaryViolation(String),
 
-    // Tiger Style: Fixed limits for safety
     #[error("Expression exceeds maximum nesting depth of {0}")]
     RecursionDepthExceeded(u32),
 
@@ -73,3 +78,16 @@ pub enum ExpressionError {
 }
 
 pub type Result<T> = std::result::Result<T, ExpressionError>;
+
+/// `; did you mean NAME?` for the closest catalog function to a misspelled name
+/// (at most a third of its letters different), or nothing.
+fn unknown_function_hint(name: &str) -> String {
+    let wanted = name.to_ascii_lowercase();
+    let limit = (wanted.chars().count() / 3).max(1);
+    crate::function_owner::function_registry::all_functions()
+        .into_keys()
+        .map(|candidate| (strsim::levenshtein(&wanted, &candidate.to_ascii_lowercase()), candidate))
+        .filter(|(distance, _)| *distance <= limit)
+        .min()
+        .map_or_else(String::new, |(_, candidate)| format!("; did you mean {}?", candidate.to_uppercase()))
+}

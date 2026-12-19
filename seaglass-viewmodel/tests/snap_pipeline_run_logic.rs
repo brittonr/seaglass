@@ -15,7 +15,7 @@ struct NodeFixture<'a> {
 }
 
 fn make_node(fixture: NodeFixture<'_>) -> Node {
-    let mut node = Node::new(fixture.id, fixture.name);
+    let mut node = Node::new((fixture.id).try_into().expect("valid fixture ID"), fixture.name);
     node.execution_state = fixture.state;
     node
 }

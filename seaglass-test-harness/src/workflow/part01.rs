@@ -11,6 +11,7 @@ use crate::driver::BrowserDriver;
 /// (e.g. "ValueMap" in a long transformation list) in the browser.
 const UI_WAIT: std::time::Duration = crate::wait_profiles::UI_READY;
 const FAST_SEARCHABLE_OPTION_WAIT: std::time::Duration = crate::wait_profiles::FAST_SEARCHABLE_OPTION;
+const SAMPLE_ROW_COUNT_TEXT: &str = "50 rows";
 const DEFAULT_ACTIVE_TRANSFORM_COUNT: u32 = 1;
 const DISABLED_ATTRIBUTE: &str = "disabled";
 const DISABLED_CONTROL_ERROR: &str = "control is disabled";

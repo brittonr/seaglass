@@ -25,6 +25,10 @@ pub mod keybinding_resolver;
 pub mod notifications;
 pub(crate) mod numeric_casts;
 pub mod ports;
+mod workbench;
+pub mod preview {
+    pub use crate::workbench::*;
+}
 pub mod state_access;
 pub mod transformation_shell;
 
@@ -79,6 +83,7 @@ pub mod layout_owner {
 pub mod agent_owner {
     pub use crate::agent_host::*;
     pub use crate::agent_observation::*;
+    pub use crate::preview::*;
 }
 
 #[cfg(test)]

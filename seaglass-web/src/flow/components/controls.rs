@@ -12,6 +12,7 @@ use seaglass_ui_model::flow::navigation::{
     NodeNavigationStatus,
 };
 use seaglass_ui_model::flow::types::UiPoint;
+use seaglass_viewmodel::display::demo_mode_logic;
 
 mod view;
 
@@ -127,15 +128,26 @@ fn minimap_viewport() -> FlowViewport {
 fn navigation_edges(nodes: &[Node]) -> Vec<NavigationEdge> {
     let mut edges = Vec::new();
     for node in nodes {
-        if let Some(source_id) = node.input_source.get_node_id() {
-            edges.push(NavigationEdge::new(source_id, node.id.clone()));
-        }
-        if let Some(source_id) = node
-            .join_source
-            .as_ref()
-            .and_then(|source| source.get_node_id())
-        {
-            edges.push(NavigationEdge::new(source_id, node.id.clone()));
+        let inputs = std::iter::once((
+            &node.input_source,
+            seaglass_kernel::editor::PortRole::PrimaryInput,
+        )).chain(node.join_source.as_ref().map(|source| (
+            source,
+            seaglass_kernel::editor::PortRole::JoinInput,
+        )));
+        for (input, target_role) in inputs {
+            if let Some(source_id) = input.get_node_id() {
+                let source_role = if input.is_unmatched() {
+                    seaglass_kernel::editor::PortRole::UnmatchedOutput
+                } else {
+                    seaglass_kernel::editor::PortRole::MatchedOutput
+                };
+                if crate::flow::events::port_available(node, target_role)
+                    && nodes.iter().any(|source| source.id == source_id
+                        && crate::flow::events::port_available(source, source_role)) {
+                    edges.push(NavigationEdge::new(source_id, node.id.to_string()));
+                }
+            }
         }
     }
     edges
@@ -232,6 +244,30 @@ pub(super) struct RunButtonState {
     run_label: &'static str,
 }
 
+#[derive(Clone, PartialEq)]
+pub(super) struct DemoControlModels {
+    evidence_summary: seaglass_viewmodel::display::pipeline_run_logic::DemoOperatorEvidenceSummary,
+    guide: demo_mode_logic::DemoGuideModel,
+    data_story: demo_mode_logic::DemoDataStoryModel,
+    evidence_bundle: demo_mode_logic::DemoEvidenceBundle,
+    share_url: String,
+}
+
+const TRUE_E2E_DEMO_FIXTURE_ID: &str = "true-e2e-demo";
+const TRUE_E2E_DEMO_INPUT_PATH: &str = "examples/true-e2e-demo/input.csv";
+const TRUE_E2E_DEMO_INPUT_SUFFIX: &str = "true-e2e-demo/input.csv";
+const TRUE_E2E_DEMO_SHARE_QUERY: &str = "?seaglass_demo=true";
+const TRUE_E2E_DEMO_COMPLETE_RUN_STATE: &str = "complete";
+const TRUE_E2E_DEMO_MISSING_RUN_STATE: &str = "missing";
+const DEMO_BUNDLE_FILENAME_PREFIX: &str = "true-e2e-demo-evidence";
+const DEMO_BUNDLE_FILENAME_EXTENSION: &str = "json";
+const DEMO_BUNDLE_CLAIMS: &[&str] = &[
+    "local-fixture",
+    "execution",
+    "validation",
+    "export",
+    "reload",
+];
 
 fn pipeline_node_count(pipeline: &Pipeline) -> Option<u64> {
     match u64::try_from(pipeline.pipeline.len()) {
@@ -339,6 +375,283 @@ fn derive_execution_state(
     }
 }
 
+fn is_true_e2e_demo_pipeline(pipeline: &Pipeline) -> bool {
+    pipeline
+        .metadata
+        .description
+        .contains(seaglass_runtime::export::TRUE_E2E_DEMO_TITLE)
+        || pipeline.io.input_files().iter().any(|path| {
+            path.ends_with(TRUE_E2E_DEMO_INPUT_PATH) || path.ends_with(TRUE_E2E_DEMO_INPUT_SUFFIX)
+        })
+}
+
+fn demo_processed_rows(
+    exec_state: &seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState,
+) -> Option<usize> {
+    match exec_state {
+        seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState::Success {
+            output_rows,
+            ..
+        } => Some(*output_rows),
+        _ => None,
+    }
+}
+
+fn is_demo_run_failed(
+    exec_state: &seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState,
+) -> bool {
+    matches!(
+        exec_state,
+        seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState::Error { .. }
+    )
+}
+
+fn demo_output_available(pipeline: &Pipeline) -> bool {
+    pipeline
+        .pipeline
+        .last()
+        .and_then(|node| node.output_df.as_ref())
+        .is_some()
+}
+
+fn demo_evidence_summary_from_facts(
+    completed: bool,
+    processed_rows: Option<usize>,
+    output_available: bool,
+) -> Option<seaglass_viewmodel::display::pipeline_run_logic::DemoOperatorEvidenceSummary> {
+    seaglass_viewmodel::display::pipeline_run_logic::demo_operator_evidence_summary(
+        seaglass_viewmodel::display::pipeline_run_logic::DemoOperatorEvidenceFacts {
+            title: seaglass_runtime::export::TRUE_E2E_DEMO_TITLE,
+            local_fixture: true,
+            completed,
+            processed_rows,
+            validation_issues: Some(
+                seaglass_runtime::export::TRUE_E2E_DEMO_EXPECTED_VALIDATION_ISSUES,
+            ),
+            output_available,
+            export_available: completed,
+            report_available: false,
+            receipt_kind: None,
+        },
+    )
+    .ok()
+}
+
+fn demo_story_highlight_facts(
+    story: &seaglass_runtime::export::TrueE2eDemoStoryFacts,
+) -> Vec<demo_mode_logic::DemoStoryHighlightFact<'_>> {
+    story
+        .highlights
+        .iter()
+        .map(|highlight| demo_mode_logic::DemoStoryHighlightFact {
+            field: highlight.field,
+            before: highlight.before,
+            after: highlight.after,
+            explanation: highlight.explanation,
+        })
+        .collect()
+}
+
+fn demo_story_callout_fact(
+    story: &seaglass_runtime::export::TrueE2eDemoStoryFacts,
+) -> demo_mode_logic::DemoValidationCalloutFact<'_> {
+    demo_mode_logic::DemoValidationCalloutFact {
+        title: story.validation_callout.title,
+        field: story.validation_callout.field,
+        message: story.validation_callout.message,
+    }
+}
+
+fn demo_data_story_for_run(
+    completed: bool,
+    processed_rows: Option<usize>,
+) -> demo_mode_logic::DemoDataStoryModel {
+    let story = seaglass_runtime::export::true_e2e_demo_story_facts();
+    let highlights = demo_story_highlight_facts(&story);
+    let callout = demo_story_callout_fact(&story);
+    demo_mode_logic::demo_data_story_model(demo_mode_logic::DemoDataStoryFacts {
+        run_completed: completed,
+        input_label: story.input_label,
+        output_label: story.output_label,
+        input_rows: story.input_rows,
+        output_rows: processed_rows,
+        preview_budget: story.preview_budget,
+        highlights: &highlights,
+        validation_callout: Some(callout),
+    })
+}
+
+fn demo_guide_for_run(
+    completed: bool,
+    run_failed: bool,
+    output_available: bool,
+) -> demo_mode_logic::DemoGuideModel {
+    demo_mode_logic::demo_guide_model(demo_mode_logic::DemoGuideFacts {
+        fixture_loaded: true,
+        input_inspected: true,
+        run_completed: completed,
+        run_failed,
+        validation_available: completed,
+        export_available: completed,
+        evidence_available: output_available,
+        reload_verified: false,
+        reload_mismatch: false,
+    })
+}
+
+fn demo_evidence_bundle_for_run(
+    completed: bool,
+    processed_rows: Option<usize>,
+    output_available: bool,
+) -> Option<demo_mode_logic::DemoEvidenceBundle> {
+    let run_state = if completed {
+        TRUE_E2E_DEMO_COMPLETE_RUN_STATE
+    } else {
+        TRUE_E2E_DEMO_MISSING_RUN_STATE
+    };
+    demo_mode_logic::demo_evidence_bundle(demo_mode_logic::DemoEvidenceBundleFacts {
+        fixture_id: TRUE_E2E_DEMO_FIXTURE_ID,
+        title: seaglass_runtime::export::TRUE_E2E_DEMO_TITLE,
+        run_state,
+        processed_rows,
+        validation_issues: Some(seaglass_runtime::export::TRUE_E2E_DEMO_EXPECTED_VALIDATION_ISSUES),
+        output_available,
+        export_available: completed,
+        report_available: false,
+        receipt_kind: None,
+        claims: DEMO_BUNDLE_CLAIMS,
+        diagnostic: None,
+    })
+    .ok()
+}
+
+fn demo_control_models_for_pipeline(
+    pipeline: &Pipeline,
+    exec_state: &seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState,
+) -> Option<DemoControlModels> {
+    if !is_true_e2e_demo_pipeline(pipeline) {
+        return None;
+    }
+
+    let processed_rows = demo_processed_rows(exec_state);
+    let completed = processed_rows.is_some();
+    let output_available = demo_output_available(pipeline);
+    let evidence_summary =
+        demo_evidence_summary_from_facts(completed, processed_rows, output_available)?;
+    let evidence_bundle =
+        demo_evidence_bundle_for_run(completed, processed_rows, output_available)?;
+
+    Some(DemoControlModels {
+        evidence_summary,
+        guide: demo_guide_for_run(completed, is_demo_run_failed(exec_state), output_available),
+        data_story: demo_data_story_for_run(completed, processed_rows),
+        evidence_bundle,
+        share_url: demo_share_url(),
+    })
+}
+
+fn demo_bundle_filename(timestamp: &str) -> String {
+    format!("{DEMO_BUNDLE_FILENAME_PREFIX}-{timestamp}.{DEMO_BUNDLE_FILENAME_EXTENSION}")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn demo_share_url() -> String {
+    match browser_demo_share_url() {
+        Some(url) => url,
+        None => TRUE_E2E_DEMO_SHARE_QUERY.to_string(),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn demo_share_url() -> String {
+    TRUE_E2E_DEMO_SHARE_QUERY.to_string()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_demo_share_url() -> Option<String> {
+    let location = web_sys::window()?.location();
+    let origin = location.origin().ok()?;
+    let pathname = location.pathname().ok()?;
+    if origin.trim().is_empty() {
+        return None;
+    }
+    Some(format!("{origin}{pathname}{TRUE_E2E_DEMO_SHARE_QUERY}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_DURATION_MS: u64 = 25;
+
+    fn success_state() -> seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState {
+        seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState::Success {
+            duration_ms: TEST_DURATION_MS,
+            output_rows: seaglass_runtime::export::TRUE_E2E_DEMO_ROW_COUNT,
+        }
+    }
+
+    #[test]
+    fn demo_models_are_absent_for_non_demo_pipeline() {
+        let pipeline = Pipeline::new();
+        let state = seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState::Idle;
+
+        let models = demo_control_models_for_pipeline(&pipeline, &state);
+
+        assert!(models.is_none());
+    }
+
+    #[test]
+    fn demo_models_show_missing_states_before_run() {
+        let pipeline = seaglass_runtime::export::with_true_e2e_demo_data();
+        let state = seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState::Idle;
+
+        let models = demo_control_models_for_pipeline(&pipeline, &state)
+            .expect("true E2E demo pipeline should produce demo models");
+
+        assert_eq!(
+            models.evidence_summary.completion_status,
+            "Missing evidence"
+        );
+        assert_eq!(
+            models.evidence_bundle.manifest.run_state,
+            TRUE_E2E_DEMO_MISSING_RUN_STATE
+        );
+        assert!(matches!(
+            models.data_story.state,
+            demo_mode_logic::DemoDataStoryState::Unavailable { .. }
+        ));
+        assert_eq!(models.share_url, TRUE_E2E_DEMO_SHARE_QUERY);
+    }
+
+    #[test]
+    fn demo_models_include_bundle_and_story_after_success() {
+        let pipeline = seaglass_runtime::export::with_true_e2e_demo_data();
+        let state = success_state();
+
+        let models = demo_control_models_for_pipeline(&pipeline, &state)
+            .expect("successful true E2E demo should produce demo models");
+        let parsed: serde_json::Value = serde_json::from_str(&models.evidence_bundle.export_json)
+            .expect("bundle action data should be parseable JSON");
+
+        assert_eq!(models.evidence_summary.completion_status, "Complete");
+        assert_eq!(
+            models.evidence_bundle.manifest.run_state,
+            TRUE_E2E_DEMO_COMPLETE_RUN_STATE
+        );
+        assert!(matches!(
+            models.data_story.state,
+            demo_mode_logic::DemoDataStoryState::Available
+        ));
+        assert!(models
+            .data_story
+            .highlights
+            .iter()
+            .any(|highlight| highlight.field == "name"));
+        assert_eq!(parsed["manifest"]["fixture_id"], TRUE_E2E_DEMO_FIXTURE_ID);
+        assert_eq!(parsed["fingerprint"], models.evidence_bundle.fingerprint);
+    }
+}
 
 /// Flow controls component for zoom, pan, and pipeline execution.
 #[component]
@@ -380,7 +693,13 @@ pub fn FlowControls(
     let exec_state_value = exec_state();
     let exec_status_text =
         seaglass_viewmodel::display::pipeline_run_logic::format_execution_status(&exec_state_value);
-    let run_state = derive_run_button_state(&global_radio.read());
+    let (run_state, demo_models) = {
+        let pipeline_snapshot = global_radio.read();
+        (
+            derive_run_button_state(&pipeline_snapshot),
+            demo_control_models_for_pipeline(&pipeline_snapshot, &exec_state_value),
+        )
+    };
     let on_run = {
         let mut run_radio = global_radio;
         let mut run_history_radio = command_history_radio;
@@ -398,6 +717,58 @@ pub fn FlowControls(
             let elapsed_ms = elapsed_millis(start);
             let pipeline = run_radio.read();
             exec_state.set(derive_execution_state(result, &pipeline, elapsed_ms));
+        }
+    };
+    let on_demo_reset = {
+        let mut reset_radio = global_radio;
+        move |_| {
+            let mut pipeline = reset_radio.write();
+            **pipeline = seaglass_runtime::export::with_true_e2e_demo_data();
+            exec_state
+                .set(seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState::Idle);
+        }
+    };
+    let on_demo_copy_summary = {
+        let summary = demo_models
+            .as_ref()
+            .map(|models| models.evidence_bundle.copy_summary.clone())
+            .unwrap_or_default();
+        move |_| {
+            if !summary.is_empty() {
+                crate::services::clipboard_service::copy_to_clipboard(&summary);
+            }
+        }
+    };
+    let on_demo_copy_url = {
+        let share_url = demo_models
+            .as_ref()
+            .map(|models| models.share_url.clone())
+            .unwrap_or_default();
+        move |_| {
+            if !share_url.is_empty() {
+                crate::services::clipboard_service::copy_to_clipboard(&share_url);
+            }
+        }
+    };
+    let on_demo_download_bundle = {
+        let bundle_json = demo_models
+            .as_ref()
+            .map(|models| models.evidence_bundle.export_json.clone())
+            .unwrap_or_default();
+        move |_| {
+            if bundle_json.is_empty() {
+                return;
+            }
+            let timestamp = crate::time::filename_timestamp();
+            let filename = demo_bundle_filename(&timestamp);
+            if let Err(error) = crate::services::download_facade::download_text(
+                crate::services::download_facade::DownloadRequest {
+                    filename: &filename,
+                    content: &bundle_json,
+                },
+            ) {
+                tracing::error!("Failed to download demo evidence bundle: {error}");
+            }
         }
     };
     let on_navigation_query = {
@@ -514,6 +885,7 @@ pub fn FlowControls(
             run_state,
             exec_state: exec_state_value,
             exec_status_text,
+            demo_models,
             navigation_query: navigation_query_value,
             navigation_filter: navigation_filter_value,
             navigation_results,
@@ -525,6 +897,10 @@ pub fn FlowControls(
             reset_view,
             fit_to_content,
             on_run,
+            on_demo_reset,
+            on_demo_copy_summary,
+            on_demo_copy_url,
+            on_demo_download_bundle,
             on_navigation_query,
             on_navigation_filter_all,
             on_navigation_filter_running,

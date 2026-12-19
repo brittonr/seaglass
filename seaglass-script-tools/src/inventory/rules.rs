@@ -41,11 +41,19 @@ pub(super) fn entry_shape(repo_root: &std::path::Path, entry: &ScriptEntry, erro
             }
         }
         ScriptStatus::NonRuntimeException => {
-            if entry.category.is_none() {
-                errors.push(format!(
+            match entry.category.as_deref() {
+                None => errors.push(format!(
                     "non-runtime exception {} must declare category rationale",
                     entry.path
-                ));
+                )),
+                Some(category) if !NON_RUNTIME_CATEGORIES.contains(&category) => {
+                    errors.push(format!(
+                        "non-runtime exception {} has category {category}; expected one of {}",
+                        entry.path,
+                        NON_RUNTIME_CATEGORIES.join(", ")
+                    ))
+                }
+                Some(_) => {}
             }
             if entry.rust_implementation.is_some() {
                 errors.push(format!(
@@ -55,6 +63,59 @@ pub(super) fn entry_shape(repo_root: &std::path::Path, entry: &ScriptEntry, erro
             }
         }
         ScriptStatus::Pending | ScriptStatus::Removed => {}
+    }
+}
+
+/// An `operator-tool` must stay manual: no rail source may name its file.
+pub(super) fn operator_tools_uninvoked(
+    repo_root: &std::path::Path,
+    inventory: &Catalog,
+    errors: &mut Errors,
+) {
+    let tracked = match crate::paths::tracked_files(repo_root) {
+        Ok(tracked) => tracked,
+        Err(error) => {
+            errors.push(format!("could not list rail sources: {error}"));
+            return;
+        }
+    };
+    let inventory_path = crate::paths::normalize_relative_path(repo_root, &default_path(repo_root));
+    let rail_sources: Vec<(&String, String)> = tracked
+        .iter()
+        .filter(|path| **path != inventory_path)
+        .filter(|path| {
+            RAIL_SOURCES.iter().any(|source| {
+                if source.ends_with('/') {
+                    path.starts_with(source)
+                } else {
+                    path.as_str() == *source
+                }
+            })
+        })
+        .filter_map(|path| {
+            std::fs::read_to_string(repo_root.join(path))
+                .ok()
+                .map(|text| (path, text))
+        })
+        .collect();
+    for entry in &inventory.scripts {
+        if entry.category.as_deref() != Some(OPERATOR_TOOL) {
+            continue;
+        }
+        let Some(file_name) = std::path::Path::new(&entry.path)
+            .file_name()
+            .and_then(|name| name.to_str())
+        else {
+            continue;
+        };
+        for (path, text) in &rail_sources {
+            if **path != entry.path && text.contains(file_name) {
+                errors.push(format!(
+                    "operator-tool {} is invoked by rail source {path}; classify it by what that rail needs",
+                    entry.path
+                ));
+            }
+        }
     }
 }
 
@@ -75,23 +136,73 @@ fn validate_compatibility_launcher(
         ));
         return;
     };
-    let Some(bin_name) = std::path::Path::new(implementation)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-    else {
+    let Some(launch_token) = launch_token(repo_root, implementation) else {
         errors.push(format!(
             "compatibility launcher {} has invalid Rust implementation path {}",
             entry.path, implementation
         ));
         return;
     };
-    if !script.contains("cargo") || !script.contains(bin_name) {
+    if !script.contains("cargo") || !script.contains(&launch_token) {
         errors.push(format!(
-            "compatibility launcher {} must exec Rust implementation bin {bin_name}",
+            "compatibility launcher {} must exec Rust implementation {launch_token}",
             entry.path
         ));
     }
 }
+
+/// The text a launcher must contain to run `implementation`: the bin name for
+/// a binary or `-Zscript` file, or `--test <target>` for a Cargo integration test,
+/// whose target name comes from the crate's `[[test]]` table when declared.
+fn launch_token(repo_root: &std::path::Path, implementation: &str) -> Option<String> {
+    let path = std::path::Path::new(implementation);
+    let stem = path.file_stem()?.to_str()?;
+    let tests_dir = path.parent()?;
+    if tests_dir.file_name()? != "tests" {
+        return Some(stem.to_string());
+    }
+    let crate_dir = tests_dir.parent()?;
+    let manifest = std::fs::read_to_string(repo_root.join(crate_dir).join("Cargo.toml")).ok()?;
+    let relative = path.strip_prefix(crate_dir).ok()?.to_str()?;
+    let target = declared_test_target(&manifest, relative).unwrap_or(stem);
+    Some(format!("--test {target}"))
+}
+
+/// Name of the `[[test]]` table whose `path` is `relative`, if one is declared.
+fn declared_test_target<'m>(manifest: &'m str, relative: &str) -> Option<&'m str> {
+    let mut in_test_table = false;
+    let mut name = None;
+    let mut path_matches = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            if in_test_table && path_matches {
+                return name;
+            }
+            in_test_table = line == "[[test]]";
+            name = None;
+            path_matches = false;
+            continue;
+        }
+        if !in_test_table {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches('"');
+        match key.trim() {
+            "name" => name = Some(value),
+            "path" => path_matches = value == relative,
+            _ => {}
+        }
+    }
+    if in_test_table && path_matches {
+        name
+    } else {
+        None
+    }
+}
+
 pub(super) fn report(inventory: &Catalog, live_shell_or_python: usize) -> Report {
     debug_assert!(inventory.schema_version > 0);
     debug_assert!(inventory.scripts.len() <= inventory.scripts.capacity());

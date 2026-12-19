@@ -148,6 +148,30 @@ impl TransformationErrorUtils {
         }
     }
 
+    /// Parse an optional non-negative integer parameter.
+    ///
+    /// An absent parameter is `None`. One that is present but not an integer is an error
+    /// rather than a request for the default, so a typo cannot silently change what a
+    /// transformation does (`validate_params` already refuses it; `execute` is what the
+    /// CLI and runner call).
+    pub fn parse_optional_nonnegative_integer(
+        params: &HashMap<String, String>,
+        param_name: &str,
+    ) -> Result<Option<u32>, SchemaError> {
+        params
+            .get(param_name)
+            .map(|value| {
+                value
+                    .parse::<u32>()
+                    .map_err(|_| SchemaError::InvalidParameterValue {
+                        parameter: param_name.to_string(),
+                        value: value.clone(),
+                        reason: "must be a non-negative integer".to_string(),
+                    })
+            })
+            .transpose()
+    }
+
     /// Validate that a string parameter is not empty
     #[cfg_attr(
         any(dylint, dylint_lib = "tigerstyle"),

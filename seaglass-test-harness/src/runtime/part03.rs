@@ -143,10 +143,12 @@ fn require_app_readiness_shape(value: &serde_json::Value) -> Result<(), HarnessE
     require_app_readiness_field(value, "schemaVersion")?;
     require_app_readiness_field(value, "generation")?;
     require_app_readiness_milestone(value, "wasmBoot")?;
+    require_app_readiness_milestone(value, "fixtureLoad")?;
     require_app_readiness_milestone(value, "pipelineExecution")?;
     require_app_readiness_milestone(value, "dataTableRender")?;
     require_app_readiness_milestone(value, "fileImport")?;
     require_app_readiness_milestone(value, "autosaveIdle")?;
+    require_app_readiness_milestone(value, "demoEvidence")?;
     require_app_readiness_field(value, "errors")?;
     Ok(())
 }

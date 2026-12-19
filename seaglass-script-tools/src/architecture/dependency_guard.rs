@@ -82,7 +82,8 @@ const TRACKED_TARGETS: &[TrackedTarget] = &[
         TargetFamily::OwnerCrate,
     ),
     TrackedTarget::new("seaglass-platform", TargetFamily::PlatformProvider),
-    TrackedTarget::new("seaglass-platform-core", TargetFamily::PlatformProvider),
+    // Portable contracts belong to their pure owner, not the effectful platform adapter.
+    TrackedTarget::new("seaglass-platform-core", TargetFamily::OwnerCrate),
     TrackedTarget::new("polars", TargetFamily::BackendInternal),
     TrackedTarget::new("polars-io", TargetFamily::BackendInternal),
     TrackedTarget::new("polars-lazy", TargetFamily::BackendInternal),
@@ -609,7 +610,7 @@ const TYPES_OWNER_SYMBOLS: &[&str] = &[
     "mapping_schema::ValidationConfig",
     "mapping_schema::ValidationRule",
     "mapping_schema::json_params_to_string",
-    "parsed::ParsedFileFormat",
+    "parsed::ParseError",
     "parsed::SemVer",
     "parsed::TransformationType",
     "pipeline::ContentFingerprint",
@@ -620,8 +621,8 @@ const TYPES_OWNER_SYMBOLS: &[&str] = &[
     "pipeline::NodeLookupError",
     "pipeline::NodeRoleAuthority",
     "pipeline::NodeRoleFacts",
-    "pipeline::NodeRoleKind",
     "pipeline::NodeRoleMetadata",
+    "pipeline::NodeRoleOutputPolicy",
     "pipeline::NodeRolePlan",
     "pipeline::NodeRoleSchema",
     "pipeline::NodeSourceOption",
@@ -632,6 +633,9 @@ const TYPES_OWNER_SYMBOLS: &[&str] = &[
     "pipeline::SchemaTypeDiscoveryCatalog",
     "pipeline::TranscriptExampleDiscoveryRecord",
     "pipeline::Transformation",
+    "pipeline::config::ExecutionConfig",
+    "pipeline::config::ValidationConfig",
+    "pipeline::config::ValidationFailureMode",
     "pipeline::TransformationDiscoveryRecord",
     "pipeline::Validation",
     "pipeline::ValidationErrorRecord",
@@ -649,7 +653,6 @@ const TYPES_OWNER_SYMBOLS: &[&str] = &[
     "pipeline::node_role_facts",
     "pipeline::plan_role_connection",
     "pipeline::config::ExecutionConfig",
-    "pipeline::config::IoConfig",
     "pipeline::config::Metadata",
     "pipeline::config::ValidationConfig",
     "pipeline::constants::DEFAULT_VERSION",
@@ -665,6 +668,8 @@ const TYPES_OWNER_SYMBOLS: &[&str] = &[
     "pipeline::constants::SUPPORTED_OUTPUT_FORMATS",
     "pipeline::constants::DEFAULT_CSV_DELIMITER",
     "pipeline::constants::DEFAULT_LOG_LEVEL",
+    "pipeline::constants::DEBUG_SAMPLE_ROW_INDICES",
+    "pipeline::constants::SAMPLE_DATA_ROW_INDICES",
     "pipeline::dag::NodeGroup",
     "pipeline::dag::topological_order",
     "pipeline::dag::PipelineDag",
@@ -742,7 +747,6 @@ const TYPES_OWNER_SYMBOLS: &[&str] = &[
     "pipeline::node_role::NodeRoleDiagnostic",
     "pipeline::node_role::NodeRoleError",
     "pipeline::node_role::NodeRoleFacts",
-    "pipeline::node_role::NodeRoleKind",
     "pipeline::node_role::NodeRoleMetadata",
     "pipeline::node_role::NodeRoleOutputPolicy",
     "pipeline::node_role::NodeRolePlan",
@@ -804,12 +808,16 @@ const TYPES_OWNER_SYMBOLS: &[&str] = &[
     "pipeline::transformation_parallel_plan::plan_parallel_transform_groups",
     "pipeline::transformation::OutputMode",
     "pipeline::transformation::Transformation",
+    "pipeline::transformation::additional_table_mappings",
+    "pipeline::transformation::additional_table_node_ids",
     "pipeline::validation_error::PipelineValidationError",
     "pipeline::validation_error::RowLevelErrorParams",
     "pipeline::validation_error::AggregateLevelErrorParams",
     "pipeline::validation_error::ValidationErrorRecord",
     "pipeline::validation_item::Validation",
     "pipeline::validation_item::TagColorMap",
+    "pipeline::validation_report::format_failed_row_warning",
+    "pipeline::validation_report::parse_failed_row_warning",
     "pipeline::validation_item::filter_validations_by_tag",
     "pipeline::validation_item::filter_validations_by_tags",
     "pipeline::validation_item::get_validation_summary_by_tag",
@@ -876,10 +884,16 @@ fn is_physically_owned_source_import(edge: &Edge) -> bool {
         ),
         _ => return false,
     };
-    let Some((_, path)) = edge.text.split_once(crate_path) else {
+    let mut paths = edge.text.split(crate_path).skip(1);
+    let Some(first) = paths.next() else {
         return false;
     };
-    if path.contains(crate_path) || path.contains("::*") {
+    is_reviewed_owner_path(first, reviewed_symbols)
+        && paths.all(|path| is_reviewed_owner_path(path, reviewed_symbols))
+}
+
+fn is_reviewed_owner_path(path: &str, reviewed_symbols: &[&str]) -> bool {
+    if path.contains("::*") {
         return false;
     }
     if let Some((prefix, grouped)) = path.split_once("::{") {
@@ -1313,9 +1327,41 @@ fn source_file_edges(
     let relative = normalize_relative_path(repo_root, path);
     let mut edges = Vec::with_capacity(EDGE_CAPACITY);
     let mut test_context = TestContext::default();
+    // A wrapped `use a::b::{c, d};` is one import; keeping only its first physical line
+    // would make the grouped allowlist unreachable and report it unallowlisted.
+    let mut pending_import: Option<(usize, String)> = None;
     for (line_index, line) in content.lines().enumerate() {
         test_context.observe(line);
+        if let Some((start_index, mut text)) = pending_import.take() {
+            text.push(' ');
+            text.push_str(line.trim());
+            if !text.contains(';') {
+                pending_import = Some((start_index, text));
+                continue;
+            }
+            if let Some(target) = rust_target_for_line(&text) {
+                edges.push(Edge {
+                    dependent: audited.name.to_string(),
+                    dependent_role: audited.role,
+                    target: target.cargo_name.to_string(),
+                    target_family: target.family,
+                    kind: EdgeKind::SourceImport,
+                    path: relative.clone(),
+                    line: source_line_number(&relative, start_index)?,
+                    text,
+                    test_only: test_context.in_test_module,
+                });
+            }
+            continue;
+        }
         if is_comment(line) {
+            continue;
+        }
+        let trimmed = line.trim();
+        if (trimmed.starts_with("use ") || trimmed.starts_with("pub use "))
+            && !trimmed.contains(';')
+        {
+            pending_import = Some((line_index, trimmed.to_string()));
             continue;
         }
         let Some(target) = rust_target_for_line(line) else {
@@ -1715,12 +1761,45 @@ mod tests {
             "pub use seaglass_types::pipeline::*;",
             "pub use seaglass_types::mapping_schema::*;",
             "use seaglass_types::pipeline::node_lookup;",
+            "use seaglass_types::parsed::ParsedFileFormat;",
+            "use seaglass_types::pipeline::config::IoConfig;",
+            "use seaglass_types::pipeline::NodeRoleKind;",
+            "use seaglass_types::pipeline::node_role::NodeRoleKind;",
+            "fn mixed(_: seaglass_types::pipeline::Node) -> seaglass_types::pipeline::InputSource {",
         ] {
             edge.text = import.to_string();
             assert_eq!(classify_edge(edge.clone()).class, BoundaryClass::Unallowlisted);
         }
-        edge.text = "use seaglass_types::pipeline::{Node, Pipeline};".to_string();
-        assert_eq!(classify_edge(edge).class, BoundaryClass::OwnerOwned);
+        for import in [
+            "use seaglass_types::pipeline::{Node, Pipeline};",
+            "fn identity(node: seaglass_types::pipeline::Node) -> seaglass_types::pipeline::Node {",
+        ] {
+            edge.text = import.to_string();
+            assert_eq!(classify_edge(edge.clone()).class, BoundaryClass::OwnerOwned);
+        }
+    }
+
+    #[test]
+    fn a_wrapped_grouped_import_is_audited_as_one_statement() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        seed_crate(
+            temp.path(),
+            WEB,
+            "seaglass-types = { path = \"../seaglass-types\" }\n",
+            "use seaglass_types::pipeline::{\n    Node,\n    Pipeline,\n};\n",
+        );
+
+        let report = check(temp.path()).expect("guard report");
+        let edge = report
+            .edges
+            .iter()
+            .find(|entry| {
+                entry.edge.target == "seaglass-types" && entry.edge.kind == EdgeKind::SourceImport
+            })
+            .expect("wrapped import should produce an edge");
+        assert_eq!(edge.class, BoundaryClass::OwnerOwned);
+        assert_eq!(edge.edge.text, "use seaglass_types::pipeline::{ Node, Pipeline, };");
+        assert_eq!(edge.edge.line, 1);
     }
 
     #[test]
@@ -1789,6 +1868,27 @@ mod tests {
         let report = check(temp.path()).expect("guard report");
         assert!(has_classified_edge(&report, UI, "dioxus", BoundaryClass::ShellOwned));
         assert!(has_classified_edge(&report, VIEWMODEL, "dioxus", BoundaryClass::Unallowlisted));
+    }
+
+    #[test]
+    fn executor_uses_pure_platform_contracts_but_not_effectful_adapters() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        seed_crate(
+            temp.path(),
+            "seaglass-pipeline",
+            "seaglass-platform-core = { path = \"../seaglass-platform-core\" }\nseaglass-platform = { path = \"../seaglass-platform\" }\n",
+            "use seaglass_platform_core::traits::FileOperations;\nuse seaglass_platform::NativePlatform;\n",
+        );
+        let report = check(temp.path()).expect("guard report");
+        assert!(has_classified_edge(
+            &report,
+            "seaglass-pipeline",
+            "seaglass-platform-core",
+            BoundaryClass::OwnerOwned
+        ));
+        assert!(report.unallowlisted().iter().any(|edge| {
+            edge.edge.target == "seaglass-platform" && edge.edge.kind == EdgeKind::SourceImport
+        }));
     }
 
     #[test]

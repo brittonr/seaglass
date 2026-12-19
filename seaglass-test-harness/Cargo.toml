@@ -23,6 +23,7 @@ tracing = "0.1"
 
 [dev-dependencies]
 insta = { version = "1", features = ["glob"] }
+seaglass-sample-data-provider = { path = "../seaglass-sample-data-provider" }
 tempfile = "3"
 tracing-subscriber = "0.3"
 
@@ -94,6 +95,10 @@ name = "test_validation_interaction"
 path = "tests/testvalidationinteraction.rs"
 
 [[test]]
+name = "visual_regression"
+path = "tests/visualregression.rs"
+
+[[test]]
 name = "artifact_owner_boundary"
 path = "tests/artifactownerboundary.rs"
 
@@ -124,6 +129,10 @@ path = "tests/testnodeselector.rs"
 [[test]]
 name = "test_status_bar"
 path = "tests/teststatusbar.rs"
+
+[[test]]
+name = "true_e2e_demo"
+path = "tests/truee2edemo.rs"
 
 [[test]]
 name = "http_webhook_live"

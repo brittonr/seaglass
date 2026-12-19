@@ -13,7 +13,6 @@ fn validate_node_ids(facts: &PipelineGraphFacts, violations: &mut Vec<PipelineGr
             continue;
         }
         validate_node_id_canonical(node, violations);
-        validate_node_id_namespace(node, violations);
         if !seen.insert(node.id.as_str()) {
             violations.push(violation(
                 PipelineGraphViolationKind::DuplicateNodeId,
@@ -50,30 +49,6 @@ fn node_id_is_canonical(node_id: &str) -> bool {
         && !node_id.contains(PATH_SEPARATOR_WINDOWS)
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-fn validate_node_id_namespace(node: &NodeGraphFact, violations: &mut Vec<PipelineGraphViolation>) {
-    match node.id.as_str() {
-        BUILTIN_INPUT_ORIGINAL | BUILTIN_INPUT_FILE => violations.push(violation(
-            PipelineGraphViolationKind::ReservedNodeId,
-            &node.id,
-            FIELD_ID,
-            format!(
-                "node id '{}' is reserved for a built-in input source",
-                node.id
-            ),
-        )),
-        id if id.ends_with(UNMATCHED_SUFFIX) => violations.push(violation(
-            PipelineGraphViolationKind::AmbiguousUnmatchedNodeId,
-            &node.id,
-            FIELD_ID,
-            format!(
-                "node id '{}' must not end with '{UNMATCHED_SUFFIX}' because that suffix denotes unmatched split outputs",
-                node.id
-            ),
-        )),
-        _ => {}
-    }
-}
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
 fn validate_references(facts: &PipelineGraphFacts, violations: &mut Vec<PipelineGraphViolation>) {
@@ -192,7 +167,7 @@ fn dependency_graph(
         validate_reference_field(ReferenceFieldValidation {
             node,
             field: FIELD_INPUT_SOURCE,
-            source: node.input_source.as_deref(),
+            source: node.input_source.as_ref(),
             node_ids,
             graph: &mut graph,
             violations,
@@ -200,7 +175,7 @@ fn dependency_graph(
         validate_reference_field(ReferenceFieldValidation {
             node,
             field: FIELD_JOIN_SOURCE,
-            source: node.join_source.as_deref(),
+            source: node.join_source.as_ref(),
             node_ids,
             graph: &mut graph,
             violations,

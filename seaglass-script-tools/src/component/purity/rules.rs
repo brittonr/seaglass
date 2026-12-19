@@ -5,6 +5,13 @@ pub(super) fn run(repo_root: &std::path::Path) -> Result<Report> {
     debug_assert!(!PATTERN_CHECKS.is_empty());
 
     let component_files = collect_rust_files(&repo_root.join(COMPONENTS_DIR))?;
+    // Every pattern check passes when the file list is empty, so a moved directory must fail
+    // the rail instead of turning ten checks green.
+    if component_files.is_empty() {
+        return Err(Error::NoComponentFiles {
+            path: COMPONENTS_DIR.to_string(),
+        });
+    }
     let mut checks = pattern_checks(repo_root, &component_files)?;
     checks.push(platform_cfg_check(repo_root, &component_files)?);
     checks.push(zone_translate_check(repo_root)?);
@@ -177,19 +184,21 @@ fn platform_cfg_check(repo_root: &std::path::Path, files: &[std::path::PathBuf])
 }
 
 fn zone_translate_check(repo_root: &std::path::Path) -> Result<Check> {
-    let file = repo_root.join(ZONE_LAYOUT_FILE);
-    let content = read_to_string(&file)?;
     let mut findings = Vec::with_capacity(FINDING_CAPACITY);
-    for (line_index, line) in content.lines().enumerate() {
-        if is_forbidden_zone_translate_line(line) {
-            let line_number = source_line_number(&file, line_index)?;
-            findings.push(finding(repo_root, &file, line_number, line));
+    for path in ZONE_LAYOUT_FILES {
+        let file = repo_root.join(path);
+        let content = read_to_string(&file)?;
+        for (line_index, line) in content.lines().enumerate() {
+            if is_forbidden_zone_translate_line(line) {
+                let line_number = source_line_number(&file, line_index)?;
+                findings.push(finding(repo_root, &file, line_number, line));
+            }
         }
     }
 
     Ok(Check {
         name: "Check 12: No transform:translate in zone positioning",
-        description: "zone.rs must not use transform:translate for positioning",
+        description: "Zone layout renderers must not use transform:translate for positioning",
         findings: bounded_findings(findings),
     })
 }

@@ -3,7 +3,7 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-use seaglass_nickel::serialize::{emit_key, emit_value, is_nickel_identifier, to_nickel};
+use seaglass_nickel_eval::serialize::{emit_key, emit_value, is_nickel_identifier, to_nickel};
 use serde_json::json;
 use std::collections::HashMap;
 use std::fmt::Display;

@@ -170,10 +170,23 @@ impl OutputPathPolicy {
 
         let leaf = require_file_name(output_path)?;
         let resolved = canonical_parent.join(leaf);
-        if resolved.exists() && !self.allow_overwrite {
+        // A directory destination would otherwise report "existing output requires explicit
+        // overwrite policy" and the "pass --overwrite" hint, which cannot help. The check
+        // stays on the default policy because cleanup and commit paths validate temp
+        // artifacts with `allow_overwrite`, where a directory is an I/O failure instead.
+        if !self.allow_overwrite && resolved.is_dir() {
             return Err(ExecutorError::OutputPathRejected {
                 path: output_path.to_path_buf(),
-                reason: "existing output requires explicit overwrite policy".to_string(),
+                reason: "output path is a directory".to_string(),
+            });
+        }
+        // A dangling symlink has no target, so `exists()` reports false and the create-new
+        // open failed with a bare "File exists"; the entry itself is what overwrite replaces.
+        let entry_exists = std::fs::symlink_metadata(&resolved).is_ok();
+        if entry_exists && !self.allow_overwrite {
+            return Err(ExecutorError::OutputPathRejected {
+                path: output_path.to_path_buf(),
+                reason: EXISTING_OUTPUT_REQUIRES_OVERWRITE_REASON.to_string(),
             });
         }
         Ok(resolved)
@@ -196,6 +209,31 @@ impl OutputPathPolicy {
 
     pub fn trust_shell_output_path(&self, output_path: impl Into<PathBuf>) -> TrustedOutputPath {
         TrustedOutputPath::from_shell_path(output_path)
+    }
+}
+
+/// Reason the default output policy gives when a file exists and overwrite is denied.
+///
+/// The CLI turns this into "pass --overwrite"; a streaming sink must not reuse it, because
+/// `--overwrite` is refused for streaming runs.
+pub const EXISTING_OUTPUT_REQUIRES_OVERWRITE_REASON: &str =
+    "existing output requires explicit overwrite policy";
+
+/// Rewrite the default policy's overwrite refusal for a streaming sink.
+///
+/// A streaming run cannot replace an existing output (`--overwrite` is refused at planning), so
+/// the native "pass --overwrite" hint the CLI derives from this reason would be wrong.
+pub fn streaming_overwrite_rejection(error: ExecutorError) -> ExecutorError {
+    match error {
+        ExecutorError::OutputPathRejected { path, reason }
+            if reason == EXISTING_OUTPUT_REQUIRES_OVERWRITE_REASON =>
+        {
+            ExecutorError::OutputPathRejected {
+                path,
+                reason: crate::streaming::sink_plan::STREAMING_EXISTING_OUTPUT_REASON.to_string(),
+            }
+        }
+        other => other,
     }
 }
 
@@ -244,7 +282,7 @@ fn reject_absolute_relative_path(path: &Path) -> Result<(), ExecutorError> {
     if path.is_absolute() {
         return Err(rejected_path(
             path,
-            "absolute output paths require a trusted shell policy",
+            "absolute output paths require a trusted shell policy; use a relative path under the allowed output root",
         ));
     }
     Ok(())
@@ -256,7 +294,7 @@ fn validate_relative_component(path: &Path, component: Component<'_>) -> Result<
         Component::ParentDir => Err(rejected_path(path, "output path traversal is not allowed")),
         Component::RootDir | Component::Prefix(_) => Err(rejected_path(
             path,
-            "rooted output paths require a trusted shell policy",
+            "rooted output paths require a trusted shell policy; use a relative path under the allowed output root",
         )),
     }
 }
@@ -264,6 +302,15 @@ fn validate_relative_component(path: &Path, component: Component<'_>) -> Result<
 fn validate_relative_path(output_path: &Path) -> Result<(), ExecutorError> {
     reject_empty_relative_path(output_path)?;
     reject_absolute_relative_path(output_path)?;
+    // `Path::file_name` ignores a trailing separator, so `sub/` passed the check and the
+    // writer failed with a parent-directory error instead of naming the mistake.
+    let text = output_path.as_os_str().to_string_lossy();
+    if text.ends_with('/') || text.ends_with('\\') {
+        return Err(rejected_path(
+            output_path,
+            &format!("output path must name a file, not a directory '{text}'"),
+        ));
+    }
     for component in output_path.components() {
         validate_relative_component(output_path, component)?;
     }
@@ -300,6 +347,30 @@ mod tests {
     }
 
     #[test]
+    fn streaming_rejection_rewords_only_the_overwrite_refusal() {
+        let path = RelativeOutputPath::new("out.csv").expect("path should validate");
+        let rewritten = streaming_overwrite_rejection(ExecutorError::OutputPathRejected {
+            path: path.as_path().to_path_buf(),
+            reason: EXISTING_OUTPUT_REQUIRES_OVERWRITE_REASON.to_string(),
+        });
+        let message = rewritten.to_string();
+        assert!(
+            message.contains("streaming sink cannot replace"),
+            "{message}"
+        );
+        assert!(
+            !message.contains(EXISTING_OUTPUT_REQUIRES_OVERWRITE_REASON),
+            "the native wording would make the CLI suggest --overwrite, which streaming refuses: {message}"
+        );
+
+        let untouched = streaming_overwrite_rejection(ExecutorError::OutputPathRejected {
+            path: path.as_path().to_path_buf(),
+            reason: "output path is a directory".to_string(),
+        });
+        assert!(untouched.to_string().contains("output path is a directory"));
+    }
+
+    #[test]
     fn relative_output_path_contract_rejects_untrusted_host_authority() {
         assert!(RelativeOutputPath::new("out/result.csv").is_ok());
         assert!(RelativeOutputPath::new("target/tmp/result.csv").is_ok());
@@ -307,6 +378,22 @@ mod tests {
         assert!(RelativeOutputPath::new("../escape.csv").is_err());
         assert!(RelativeOutputPath::new("/tmp/escape.csv").is_err());
         assert!(RelativeOutputPath::new(".").is_err());
+    }
+
+    #[test]
+    fn a_trailing_separator_is_not_a_file_name() {
+        // `Path::file_name` ignores a trailing separator, so `sub/` passed validation and the
+        // export writer failed with `output parent is unavailable inside policy root`.
+        for path in ["sub/", "sub\\"] {
+            let error = validate_relative_output_path(path)
+                .expect_err("a trailing separator is not a file name");
+            let message = error.to_string();
+            assert!(
+                message.contains("must name a file, not a directory"),
+                "{path}: {message}"
+            );
+        }
+        assert!(RelativeOutputPath::new("out/").is_err());
     }
 
     #[test]
@@ -368,6 +455,49 @@ mod tests {
         assert!(policy.validate_output_path(&relative).is_err());
         cleanup_temp_root(&root);
         cleanup_temp_root(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_symlink_leaf_requires_the_overwrite_policy() {
+        use std::os::unix::fs::symlink;
+        let root = temp_root("dangling");
+        symlink("missing-target.csv", root.join("result.csv")).expect("symlink should be created");
+        let policy = OutputPathPolicy::contained_in(&root);
+        let relative = RelativeOutputPath::new("result.csv").expect("path should validate");
+
+        let error = policy
+            .validate_output_path(&relative)
+            .expect_err("an existing symlink entry needs the overwrite policy");
+        assert!(
+            error
+                .to_string()
+                .contains("existing output requires explicit overwrite policy"),
+            "{error}"
+        );
+        let overwrite = policy.with_overwrite(true);
+        assert!(
+            overwrite.validate_output_path(&relative).is_ok(),
+            "overwrite replaces the leaf entry"
+        );
+        cleanup_temp_root(&root);
+    }
+
+    #[test]
+    fn a_directory_output_is_rejected_before_the_overwrite_hint() {
+        let root = temp_root("directory");
+        fs::create_dir_all(root.join("result.csv")).expect("directory output should be created");
+        let policy = OutputPathPolicy::contained_in(&root);
+        let relative = RelativeOutputPath::new("result.csv").expect("path should validate");
+
+        let error = policy
+            .validate_output_path(&relative)
+            .expect_err("a directory is not an output file");
+        assert!(
+            error.to_string().contains("output path is a directory"),
+            "{error}"
+        );
+        cleanup_temp_root(&root);
     }
 
     #[test]

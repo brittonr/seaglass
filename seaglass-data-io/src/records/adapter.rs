@@ -3,6 +3,7 @@
 use polars::prelude::{DataFrame, JsonFormat, JsonReader, PolarsResult, SerReader};
 
 use super::facts::{JsonFormatFacts, JsonTabularLayout, detect_json_format_facts};
+use super::flat::admit_flat_json_rows;
 use super::json_limits::{JsonReadLimits, admit_json_read};
 
 /// Parse bounded in-memory JSON tabular content into a DataFrame.
@@ -20,7 +21,7 @@ pub fn read_json_to_dataframe_with_limits(
 ) -> PolarsResult<DataFrame> {
     admit_json_read(data, limits)?;
     let facts = detect_json_format_facts(data);
-    materialize_json_facts_to_dataframe(data, facts)
+    materialize_admitted_json_facts_to_dataframe(data, facts)
 }
 
 /// Materialize caller-provided JSON bytes using precomputed pure format facts.
@@ -28,10 +29,32 @@ pub fn materialize_json_facts_to_dataframe(
     data: &[u8],
     facts: JsonFormatFacts,
 ) -> PolarsResult<DataFrame> {
+    admit_json_read(data, &JsonReadLimits::default())?;
+    materialize_admitted_json_facts_to_dataframe(data, facts)
+}
+
+fn materialize_admitted_json_facts_to_dataframe(
+    data: &[u8],
+    facts: JsonFormatFacts,
+) -> PolarsResult<DataFrame> {
+    admit_flat_json_rows(data)?;
     let cursor = std::io::Cursor::new(data);
-    JsonReader::new(cursor)
+    let dataframe = JsonReader::new(cursor)
         .with_json_format(json_format_from_facts(facts))
-        .finish()
+        .infer_schema_len(None)
+        .finish()?;
+    ensure_flat_json_dataframe(&dataframe)?;
+    Ok(dataframe)
+}
+
+/// Refuse nested Polars columns without explicit row/column selectors.
+pub fn ensure_flat_json_dataframe(frame: &DataFrame) -> PolarsResult<()> {
+    if frame.columns().iter().any(|column| column.dtype().is_nested()) {
+        return Err(polars::prelude::PolarsError::ComputeError(
+            "nested JSON columns require explicit row and column pointer mapping".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Compatibility adapter for callers that still need Polars JSON layout values.

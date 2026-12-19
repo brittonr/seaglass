@@ -47,12 +47,16 @@ pub struct RadioOption {
     pub is_disabled: Option<bool>,
 }
 
+/// Closed radio axes mapped to Meteorite orientation.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum RadioOrientation {
     Horizontal,
     Vertical,
 }
 
+/// Closed radio scales mapped to Meteorite control sizes.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum RadioSize {
     Small,

@@ -13,6 +13,8 @@ include!("adapterclient.rs");
 include!("validation.rs");
 include!("materialization.rs");
 include!("statement.rs");
+include!("copyload.rs");
+include!("copyplan.rs");
 include!("shared.rs");
 include!("provider.rs");
 include!("targets.rs");
@@ -29,6 +31,7 @@ include!("readshape.rs");
 include!("schemavalidation.rs");
 include!("incrementalshape.rs");
 include!("cursor.rs");
+include!("cursorwindow.rs");
 include!("writeshape.rs");
 
 impl<C> PostgresIoProvider<C>

@@ -13,24 +13,38 @@ struct TransformNameValidation<'a> {
     name_policy: &'a TransformNamePolicy,
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
 fn validate_transform_name(
     input: TransformNameValidation<'_>,
     violations: &mut Vec<PipelineGraphViolation>,
 ) {
-    let TransformNameValidation {
-        node_id,
-        position,
-        type_name,
-        name_policy,
-    } = input;
-    let status = classify_transform_name(type_name, name_policy);
-    let Some(message) = transform_name_violation_message(position, type_name, status) else {
+    let status = classify_transform_name(input.type_name, input.name_policy);
+    let suggestion = if status == TransformNameStatus::UnknownUnqualified {
+        input.name_policy.closest_known(input.type_name)
+    } else {
+        None
+    };
+    let Some(message) =
+        transform_name_violation_message(input.position, input.type_name, status, suggestion)
+    else {
         return;
     };
     violations.push(violation(
         PipelineGraphViolationKind::UnsupportedTransformName,
-        node_id,
+        input.node_id,
         FIELD_TRANSFORMATIONS,
         message,
     ));
@@ -52,12 +66,25 @@ fn classify_transform_name(
     TransformNameStatus::UnknownUnqualified
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::fragile_exhaustive_enum_match, reason = "closed policy enum must force compile-time semantics for new variants"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::fragile_exhaustive_enum_match,
+        reason = "closed policy enum must force compile-time semantics for new variants"
+    )
+)]
 fn transform_name_violation_message(
     position: usize,
     type_name: &str,
     status: TransformNameStatus,
+    suggestion: Option<&str>,
 ) -> Option<String> {
     match status {
         TransformNameStatus::Supported => None,
@@ -68,12 +95,19 @@ fn transform_name_violation_message(
             "transformations[{position}].type '{type_name}' uses a declared extension marker but must be qualified as {DECLARED_EXTENSION_MARKERS}"
         )),
         TransformNameStatus::UnknownUnqualified => Some(format!(
-            "transformations[{position}].type '{type_name}' is not a known built-in or registry transform; declare extension intent with {DECLARED_EXTENSION_MARKERS}"
+            "transformations[{position}].type '{type_name}' is not a known built-in or registry transform{}; declare extension intent with {DECLARED_EXTENSION_MARKERS}, which the host that owns the extension must register (the CLI registers none)",
+            suggestion.map_or_else(String::new, |known| format!(" (did you mean '{known}'?)"))
         )),
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
 fn transform_name_has_supported_syntax(type_name: &str) -> bool {
     !type_name.trim().is_empty()
         && type_name.trim() == type_name
@@ -106,7 +140,13 @@ fn extension_segment_is_supported(segment: &str) -> bool {
     transform_name_has_supported_syntax(segment)
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_output_mode(
     node_id: &str,
     position: usize,
@@ -136,7 +176,13 @@ fn validate_output_mode(
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_conditional_split_semantics(
     node: &NodeGraphFact,
     violations: &mut Vec<PipelineGraphViolation>,
@@ -158,7 +204,13 @@ fn validate_conditional_split_semantics(
     validate_conditional_split_is_last(node, &enabled_splits, violations);
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_conditional_split_condition_sources(
     node: &NodeGraphFact,
     enabled_splits: &[&TransformationSemanticFact],
@@ -182,7 +234,13 @@ fn validate_conditional_split_condition_sources(
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_conditional_split_conditions(
     node: &NodeGraphFact,
     enabled_splits: &[&TransformationSemanticFact],

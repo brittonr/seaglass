@@ -16,7 +16,8 @@ polars = { workspace = true, features = ["fmt_no_tty", "strings", "string_pad", 
 regex = "1.11.1"
 seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
-seaglass-nickel = { path = "../seaglass-nickel" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-nickel-eval = { path = "../seaglass-nickel-eval" }
 seaglass-sql = { path = "../seaglass-sql" }
 seaglass-types = { path = "../seaglass-types" }
 serde = { workspace = true }

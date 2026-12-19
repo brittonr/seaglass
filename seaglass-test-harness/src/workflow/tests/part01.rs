@@ -197,6 +197,31 @@ use super::*;
     }
 
     #[tokio::test]
+    async fn wait_for_sample_data_succeeds_when_fixture_text_is_visible() {
+        let driver = crate::drivers::mock::MockDriver::new().with_text(SAMPLE_ROW_COUNT_TEXT);
+        let harness = mock_harness(driver).await;
+
+        must_ok(
+            wait_for_sample_data_with_timeout(&harness, SHORT_TIMEOUT).await,
+            "sample data visible",
+        );
+        must_ok(harness.teardown().await, "teardown");
+    }
+
+    #[tokio::test]
+    async fn wait_for_sample_data_times_out_when_fixture_text_is_absent() {
+        let driver = crate::drivers::mock::MockDriver::new().with_text("empty table");
+        let harness = mock_harness(driver).await;
+
+        let error = wait_for_sample_data_with_timeout(&harness, SHORT_TIMEOUT)
+            .await
+            .expect_err("missing sample data must time out");
+
+        assert!(matches!(error, crate::harness::HarnessError::Timeout(_)));
+        must_ok(harness.teardown().await, "teardown");
+    }
+
+    #[tokio::test]
     async fn click_enabled_test_id_clicks_enabled_control() {
         let driver = crate::drivers::mock::MockDriver::new()
             .with_js_result(r#"{"found":true,"value":null}"#)

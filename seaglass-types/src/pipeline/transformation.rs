@@ -5,6 +5,25 @@ use crate::validation::TransformationValidation;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Parse additional-table source IDs from a transformation's declared parameter.
+/// A malformed mapping has no discoverable edges; execution reports the JSON
+/// error when the enabled transformation runs.
+pub fn additional_table_mappings(
+    transformation: &Transformation,
+    parameter: &str,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    let value = transformation.params.as_ref()?.get(parameter)?;
+    serde_json::from_str(value).ok()
+}
+
+pub fn additional_table_node_ids(
+    transformation: &Transformation,
+    parameter: &str,
+) -> Option<Vec<String>> {
+    additional_table_mappings(transformation, parameter)
+        .map(|tables| tables.into_values().collect())
+}
+
 /// Output mode for transformations
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -26,9 +45,11 @@ pub struct Transformation {
     pub type_name: TransformationType,
 
     /// Column to transform
+    #[serde(default)]
     pub column: String,
 
     /// Transformation description
+    #[serde(default)]
     pub description: String,
 
     /// Whether the transformation is enabled
@@ -52,7 +73,8 @@ pub struct Transformation {
     #[serde(default)]
     pub output_mode: OutputMode,
 
-    /// Index for explicit ordering of transformations (required)
+    /// Index for explicit ordering of transformations; absent means first.
+    #[serde(default)]
     pub index: u32,
 }
 
@@ -63,7 +85,7 @@ impl Transformation {
     /// This constructor allows empty strings to support runtime error handling patterns.
     /// `column` can be empty for data operations (Filter, Sort, Deduplicate, Export).
     pub fn new(type_name: &str, column: &str, description: &str) -> Self {
-        // Tiger Style: Input validation is handled by validate_config() to allow
+        // Input validation is handled by validate_config() to allow
         // proper error handling rather than panicking. This supports test patterns
         // that verify the validation logic works correctly.
 
@@ -169,12 +191,30 @@ impl Transformation {
     }
 
     /// Get the output column name
+    ///
+    /// `ComputedColumn` writes the column named by its required `output_column`
+    /// parameter; every other transformation follows its declared output mode.
     pub fn get_output_column_name(&self) -> String {
+        if let Some(name) = self.computed_output_column() {
+            return name.to_string();
+        }
         match &self.output_mode {
             OutputMode::Replace => self.column.clone(),
             OutputMode::NewColumn => format!("{}_{}", self.column, self.type_name.as_str()),
             OutputMode::CustomColumn(name) => name.clone(),
         }
+    }
+
+    /// Explicit `output_column` parameter for a `ComputedColumn`, when present.
+    pub fn computed_output_column(&self) -> Option<&str> {
+        if self.type_name != TransformationType::ComputedColumn {
+            return None;
+        }
+        self.params
+            .as_ref()?
+            .get("output_column")
+            .map(String::as_str)
+            .filter(|name| !name.trim().is_empty())
     }
 
     /// Validate the transformation configuration
@@ -235,4 +275,21 @@ fn default_none_string() -> Option<String> {
 
 fn default_none_validation() -> Option<TransformationValidation> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Transformation;
+
+    #[test]
+    fn authored_transformations_accept_omitted_optional_fields_and_preserve_order() {
+        let minimal: Transformation = serde_json::from_str(r#"{"type":"Filter"}"#).unwrap();
+        assert_eq!((minimal.column.as_str(), minimal.description.as_str(), minimal.index), ("", "", 0));
+
+        let ordered: Transformation =
+            serde_json::from_str(r#"{"type":"Filter","index":7}"#).unwrap();
+        assert_eq!(ordered.index, 7);
+
+        assert!(serde_json::from_str::<Transformation>(r#"{"index":7}"#).is_err());
+    }
 }

@@ -5,10 +5,10 @@
 //! `theme_service`.
 
 use dioxus::prelude::*;
-use seaglass_ui::components::theme_switcher::ThemeSwitcherPrimitive;
+use seaglass_ui::components::themes::ThemeSwitcherPrimitive;
 
 #[cfg(test)]
-pub use seaglass_ui::components::theme_switcher::{Theme, THEME_SWITCHER_CSS};
+pub use seaglass_ui::components::themes::{Theme, THEME_SWITCHER_CSS};
 
 #[component]
 pub fn ThemeSwitcher() -> Element {

@@ -1,0 +1,21 @@
+[package]
+license.workspace = true
+name = "seaglass-connector-sqlite"
+version = "0.1.0"
+edition = "2021"
+description = "SQLite connector policy and local database adapter for Seaglass"
+
+[lints]
+workspace = true
+
+[dependencies]
+seaglass-transform-registry = { path = "../seaglass-transform-registry" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
+blake3 = "1"
+serde_json = { workspace = true }
+# Vendored SQLite C source; no system library. The statement cache (`cache`,
+# hashlink) and the wasm FFI default stay off: the provider prepares each
+# statement once and SQLite is native-only here.
+rusqlite = { version = "0.40", default-features = false, features = ["bundled", "column_decltype", "limits"] }
+polars = { workspace = true }
+polars-io = { workspace = true, features = ["parquet"] }

@@ -1,3 +1,9 @@
+mod roles;
+#[cfg(test)]
+mod tests;
+
+use crate::pipeline::InputSource;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompatibilityCheck<'a> {
     pub source_tag: &'a str,
@@ -44,9 +50,25 @@ pub const PRIMARY_INPUT_PORT_LABEL: &str = "data";
 pub const JOIN_INPUT_PORT_LABEL: &str = "join";
 pub const MATCHED_OUTPUT_PORT_LABEL: &str = "matched";
 pub const UNMATCHED_OUTPUT_PORT_LABEL: &str = "unmatched";
+
+/// Semantic role of a built-in editor port. Custom port labels remain strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PortRole {
+    /// Primary data input for a node.
+    PrimaryInput,
+    /// Join/secondary data input for a node.
+    JoinInput,
+    /// Matched/primary data output from a node.
+    MatchedOutput,
+    /// Unmatched ConditionalSplit output from a node.
+    UnmatchedOutput,
+}
+
+
 pub const DATAFRAME_PORT_TYPE_TAG: &str = "dataframe";
 const JOIN_TRANSFORMATION_TYPE: &str = "Join";
 const CONDITIONAL_SPLIT_TRANSFORMATION_TYPE: &str = "ConditionalSplit";
+const EXPORT_TRANSFORMATION_TYPE: &str = "Export";
 const MAX_ROLE_PORTS_PER_DIRECTION: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +90,7 @@ impl PortSpec {
     }
 }
 
-/// Explicit execution roles that one pipeline node exposes to the editor graph.
+/// Executable port availability derived from declared or inferred node roles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodePortRoleFacts {
     pub primary_input: bool,
@@ -76,6 +98,7 @@ pub struct NodePortRoleFacts {
     pub matched_output: bool,
     pub unmatched_output: bool,
 }
+
 
 /// Ordered port topology derived from node execution semantics.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,7 +111,12 @@ pub struct NodePortTopology {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortTopologyError {
     JoinSourceWithoutJoinTransformation,
+    JoinCannotExport,
+    JoinRequiresSoleTransformation,
     JoinSourceMustReferenceNode,
+    SourceCannotJoin,
+    SourceCannotTransform,
+    SinkCannotSplit,
 }
 
 impl core::fmt::Display for PortTopologyError {
@@ -107,6 +135,11 @@ impl core::fmt::Display for PortTopologyError {
             Self::JoinSourceMustReferenceNode => {
                 formatter.write_str("join source must reference a node output")
             }
+            Self::JoinCannotExport => formatter.write_str("enabled Join and Export cannot share a node; move Export to a separate downstream node"),
+            Self::JoinRequiresSoleTransformation => formatter.write_str("Join must be the only enabled transformation on a node"),
+            Self::SourceCannotJoin => formatter.write_str("source-only node cannot have an enabled Join transformation"),
+            Self::SourceCannotTransform => formatter.write_str("source-only node cannot transform or validate rows"),
+            Self::SinkCannotSplit => formatter.write_str("sink-only node cannot have an enabled ConditionalSplit transformation"),
         }
     }
 }
@@ -118,6 +151,14 @@ pub fn node_port_role_facts(
     let has_join = has_enabled_transformation(node, JOIN_TRANSFORMATION_TYPE);
     let has_conditional_split =
         has_enabled_transformation(node, CONDITIONAL_SPLIT_TRANSFORMATION_TYPE);
+    let has_export = has_enabled_transformation(node, EXPORT_TRANSFORMATION_TYPE);
+
+    if has_join && has_export {
+        return Err(PortTopologyError::JoinCannotExport);
+    }
+    if has_join && node.transformations.iter().filter(|step| step.enabled).nth(1).is_some() {
+        return Err(PortTopologyError::JoinRequiresSoleTransformation);
+    }
 
     if node.join_source.is_some() && !has_join {
         return Err(PortTopologyError::JoinSourceWithoutJoinTransformation);
@@ -129,16 +170,36 @@ pub fn node_port_role_facts(
     {
         return Err(PortTopologyError::JoinSourceMustReferenceNode);
     }
+    if node.role == Some(crate::pipeline::NodeRoleKind::Source) && has_join {
+        return Err(PortTopologyError::SourceCannotJoin);
+    }
+    if node.role == Some(crate::pipeline::NodeRoleKind::Source)
+        && (node.transformations.iter().any(|step| step.enabled)
+            || node.validations.iter().any(|rule| rule.enabled))
+    {
+        return Err(PortTopologyError::SourceCannotTransform);
+    }
+    if node.role == Some(crate::pipeline::NodeRoleKind::Sink)
+        && has_conditional_split
+        && !has_export
+    {
+        return Err(PortTopologyError::SinkCannotSplit);
+    }
 
+    let is_inferred_source = node.role.is_none()
+        && matches!(node.input_source, InputSource::File | InputSource::Original)
+        && node.transformations.is_empty()
+        && node.validations.is_empty();
+    let has_matched_output = node.role != Some(crate::pipeline::NodeRoleKind::Sink) && !has_export;
     Ok(NodePortRoleFacts {
-        primary_input: true,
+        primary_input: node.role != Some(crate::pipeline::NodeRoleKind::Source) && !is_inferred_source,
         join_input: has_join,
-        matched_output: true,
-        unmatched_output: has_conditional_split,
+        matched_output: has_matched_output,
+        unmatched_output: has_conditional_split && has_matched_output,
     })
 }
 
-/// Functional core: build ordered typed ports for the declared execution roles.
+/// Functional core: build ordered typed ports for executable roles.
 pub fn node_port_topology(
     node: &crate::pipeline::NodeSpec,
 ) -> Result<NodePortTopology, PortTopologyError> {
@@ -147,28 +208,16 @@ pub fn node_port_topology(
     let mut outputs = alloc::vec::Vec::with_capacity(MAX_ROLE_PORTS_PER_DIRECTION);
 
     if roles.primary_input {
-        inputs.push(PortSpec::new(
-            PRIMARY_INPUT_PORT_LABEL,
-            DATAFRAME_PORT_TYPE_TAG,
-        ));
+        inputs.push(PortSpec::new(PortRole::PrimaryInput.label(), DATAFRAME_PORT_TYPE_TAG));
     }
     if roles.join_input {
-        inputs.push(PortSpec::new(
-            JOIN_INPUT_PORT_LABEL,
-            DATAFRAME_PORT_TYPE_TAG,
-        ));
+        inputs.push(PortSpec::new(PortRole::JoinInput.label(), DATAFRAME_PORT_TYPE_TAG));
     }
     if roles.matched_output {
-        outputs.push(PortSpec::new(
-            MATCHED_OUTPUT_PORT_LABEL,
-            DATAFRAME_PORT_TYPE_TAG,
-        ));
+        outputs.push(PortSpec::new(PortRole::MatchedOutput.label(), DATAFRAME_PORT_TYPE_TAG));
     }
     if roles.unmatched_output {
-        outputs.push(PortSpec::new(
-            UNMATCHED_OUTPUT_PORT_LABEL,
-            DATAFRAME_PORT_TYPE_TAG,
-        ));
+        outputs.push(PortSpec::new(PortRole::UnmatchedOutput.label(), DATAFRAME_PORT_TYPE_TAG));
     }
 
     Ok(NodePortTopology { inputs, outputs })
@@ -194,3 +243,4 @@ pub fn default_compatibility(check: CompatibilityCheck<'_>) -> bool {
 pub fn seaglass_compatibility(check: CompatibilityCheck<'_>) -> bool {
     check.source_tag == check.target_tag || check.source_tag == "any" || check.target_tag == "any"
 }
+

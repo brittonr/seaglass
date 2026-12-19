@@ -13,6 +13,7 @@
 use crate::common_errors::{CommonError, DataError, FieldValidationError};
 use polars::prelude::{DataFrame, DataType};
 use seaglass_dataframe_model::dataframe_conversions as core;
+use seaglass_platform_core::download::payload::Exported;
 
 pub use core::{DataFrameConversionError, DataFrameConversionResult, RowMap};
 
@@ -39,8 +40,8 @@ pub trait DataFrameConversions {
     /// Get a paginated subset of the DataFrame.
     fn get_page(&self, page: usize, page_size: usize) -> Result<DataFrame, CommonError>;
 
-    /// Convert to CSV string with custom delimiter.
-    fn to_csv_string(&self, delimiter: u8) -> Result<String, CommonError>;
+    /// Serialize CSV with a custom delimiter and return its formula policy.
+    fn to_csv_export(&self, delimiter: u8) -> Result<Exported<String>, CommonError>;
 }
 
 impl DataFrameConversions for DataFrame {
@@ -67,8 +68,8 @@ impl DataFrameConversions for DataFrame {
         .map_err(CommonError::from)
     }
 
-    fn to_csv_string(&self, delimiter: u8) -> Result<String, CommonError> {
-        core::DataFrameConversions::to_csv_string(self, delimiter).map_err(CommonError::from)
+    fn to_csv_export(&self, delimiter: u8) -> Result<Exported<String>, CommonError> {
+        core::DataFrameConversions::to_csv_export(self, delimiter).map_err(CommonError::from)
     }
 }
 
@@ -122,10 +123,13 @@ impl BatchConverter {
         self
     }
 
-    /// Convert multiple DataFrames to CSV strings in parallel.
-    pub fn to_csv_strings(&self, dataframes: &[DataFrame]) -> Result<Vec<String>, CommonError> {
+    /// Convert multiple DataFrames to CSV exports with formula-policy metadata.
+    pub fn to_csv_exports(
+        &self,
+        dataframes: &[DataFrame],
+    ) -> Result<Vec<Exported<String>>, CommonError> {
         self.inner
-            .to_csv_strings(dataframes)
+            .to_csv_exports(dataframes)
             .map_err(CommonError::from)
     }
 

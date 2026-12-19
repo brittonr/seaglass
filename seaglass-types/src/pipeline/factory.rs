@@ -8,7 +8,6 @@ use std::collections::HashMap;
 impl Transformation {
     /// Create a Replace transformation
     pub fn replace(column: &str, from: &str, to: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(2);
         params.insert("from".to_string(), from.to_string());
         params.insert("to".to_string(), to.to_string());
@@ -73,7 +72,6 @@ impl Transformation {
         )
     )]
     pub fn concatenate(columns: Vec<String>, separator: Option<String>) -> Self {
-        // Tiger Style: Pre-allocate known capacity (max 2 inserts)
         let mut params = HashMap::with_capacity(2);
         // Format columns as JSON array for compatibility
         params.insert(
@@ -103,11 +101,9 @@ impl Transformation {
 
     /// Create a Split transformation
     pub fn split(column: &str, delimiter: &str, part_index: u32) -> Self {
-        // Tiger Style: Assert preconditions to catch programming errors early
         debug_assert!(!column.is_empty(), "column name cannot be empty");
         debug_assert!(!delimiter.is_empty(), "delimiter cannot be empty");
 
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(2);
         params.insert("delimiter".to_string(), delimiter.to_string());
         params.insert("part_index".to_string(), part_index.to_string());
@@ -127,7 +123,6 @@ impl Transformation {
 
     /// Create a Contains transformation
     pub fn contains(column: &str, value: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("value".to_string(), value.to_string());
 
@@ -141,7 +136,6 @@ impl Transformation {
 
     /// Create a StartsWith transformation
     pub fn starts_with(column: &str, prefix: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("prefix".to_string(), prefix.to_string());
 
@@ -155,7 +149,6 @@ impl Transformation {
 
     /// Create an EndsWith transformation
     pub fn ends_with(column: &str, suffix: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("suffix".to_string(), suffix.to_string());
 
@@ -169,7 +162,6 @@ impl Transformation {
 
     /// Create a Round transformation
     pub fn round(column: &str, decimals: u32) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("decimals".to_string(), decimals.to_string());
 
@@ -198,7 +190,6 @@ impl Transformation {
 
     /// Create an Add transformation
     pub fn add(column: &str, value: f64) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("value".to_string(), value.to_string());
 
@@ -207,7 +198,6 @@ impl Transformation {
 
     /// Create a Subtract transformation
     pub fn subtract(column: &str, value: f64) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("value".to_string(), value.to_string());
 
@@ -221,7 +211,6 @@ impl Transformation {
 
     /// Create a Multiply transformation
     pub fn multiply(column: &str, value: f64) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("value".to_string(), value.to_string());
 
@@ -235,11 +224,9 @@ impl Transformation {
 
     /// Create a Divide transformation
     pub fn divide(column: &str, value: f64) -> Self {
-        // Tiger Style: Assert preconditions to catch programming errors early
         debug_assert!(!column.is_empty(), "column name cannot be empty");
         debug_assert!(value != 0.0, "division by zero: value cannot be 0.0");
 
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("value".to_string(), value.to_string());
 
@@ -248,7 +235,6 @@ impl Transformation {
 
     /// Create a ParseDate transformation
     pub fn parse_date(column: &str, format: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("format".to_string(), format.to_string());
 
@@ -262,7 +248,6 @@ impl Transformation {
 
     /// Create a FormatDate transformation
     pub fn format_date(column: &str, format: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("format".to_string(), format.to_string());
 
@@ -303,15 +288,13 @@ impl Transformation {
 
     /// Create a RegexExtract transformation
     pub fn regex_extract(column: &str, pattern: &str, group_index: Option<u32>) -> Self {
-        // Tiger Style: Assert preconditions to catch programming errors early
         debug_assert!(!column.is_empty(), "column name cannot be empty");
         debug_assert!(!pattern.is_empty(), "regex pattern cannot be empty");
 
-        // Tiger Style: Pre-allocate known capacity (max 2 inserts)
         let mut params = HashMap::with_capacity(2);
         params.insert("pattern".to_string(), pattern.to_string());
         if let Some(index) = group_index {
-            params.insert("group_index".to_string(), index.to_string());
+            params.insert("group".to_string(), index.to_string());
         }
 
         Self::new(
@@ -324,11 +307,9 @@ impl Transformation {
 
     /// Create a RegexReplace transformation
     pub fn regex_replace(column: &str, pattern: &str, replacement: &str) -> Self {
-        // Tiger Style: Assert preconditions to catch programming errors early
         debug_assert!(!column.is_empty(), "column name cannot be empty");
         debug_assert!(!pattern.is_empty(), "regex pattern cannot be empty");
 
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(2);
         params.insert("pattern".to_string(), pattern.to_string());
         params.insert("replacement".to_string(), replacement.to_string());
@@ -343,11 +324,9 @@ impl Transformation {
 
     /// Create a RegexValidate transformation
     pub fn regex_validate(column: &str, pattern: &str) -> Self {
-        // Tiger Style: Assert preconditions to catch programming errors early
         debug_assert!(!column.is_empty(), "column name cannot be empty");
         debug_assert!(!pattern.is_empty(), "regex pattern cannot be empty");
 
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("pattern".to_string(), pattern.to_string());
 
@@ -361,7 +340,6 @@ impl Transformation {
 
     /// Create a ConditionalReplace transformation
     pub fn conditional_replace(column: &str, condition: &str, value: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("value".to_string(), value.to_string());
 
@@ -376,7 +354,6 @@ impl Transformation {
 
     /// Create a FillNull transformation
     pub fn fill_null(column: &str, fill_value: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(1);
         params.insert("fill_value".to_string(), fill_value.to_string());
 
@@ -407,7 +384,6 @@ impl Transformation {
         )
     )]
     pub fn sort(columns: Vec<String>, descending: Vec<bool>, nulls_last: bool) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(3);
         // Format columns as JSON array
         params.insert(
@@ -449,7 +425,6 @@ impl Transformation {
 
     /// Create a Deduplicate transformation
     pub fn deduplicate(subset: Option<Vec<String>>, keep: &str) -> Self {
-        // Tiger Style: Pre-allocate known capacity (max 2 inserts)
         let mut params = HashMap::with_capacity(2);
         if let Some(cols) = subset {
             // Convert to JSON array format for compatibility with registry system
@@ -470,7 +445,6 @@ impl Transformation {
 
     /// Create an Export transformation
     pub fn export(output_path: &str, format: &str, overwrite: bool) -> Self {
-        // Tiger Style: Pre-allocate known capacity
         let mut params = HashMap::with_capacity(3);
         params.insert("output_path".to_string(), output_path.to_string());
         params.insert("format".to_string(), format.to_string());
@@ -501,7 +475,6 @@ impl Transformation {
 
     /// Create a ToDate transformation
     pub fn to_date(column: &str, format: Option<String>) -> Self {
-        // Tiger Style: Pre-allocate known capacity (max 1 insert)
         let mut params = HashMap::with_capacity(1);
         if let Some(fmt) = format {
             params.insert("format".to_string(), fmt);
@@ -909,7 +882,7 @@ mod tests {
                 description: "Extract from 'name' using regex '([A-Z]+)'",
                 params: &[
                     ("pattern", REGEX_PATTERN),
-                    ("group_index", REGEX_GROUP_INDEX_TEXT),
+                    ("group", REGEX_GROUP_INDEX_TEXT),
                 ],
                 where_clause: None,
             },

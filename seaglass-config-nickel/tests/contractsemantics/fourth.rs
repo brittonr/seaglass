@@ -1,131 +1,24 @@
 #[test]
-fn strict_pipeline_mode_rejects_successful_node_with_failed_dependency() {
-    assert_contract_error_mentions(
-        strict_pipeline_error(
+fn strict_pipeline_mode_accepts_reserved_ids_with_tagged_references() {
+    let pipeline: seaglass_types::pipeline::Pipeline =
+        seaglass_config_nickel::evaluate_pipeline_strict_str(
             r#"{
-              version = "0.1.0",
-              pipeline = [
-                { id = "node-a", name = "A" },
-                { id = "node-b", name = "B", input_source = "node-a" },
-              ],
-              state_machine = {
-                node_traces = [
-                  {
-                    node_id = "node-a",
-                    initial = "idle",
-                    "final" = "error",
-                    transitions = [
-                      { from = "idle", to = "error", event = "reject", message = "missing input" },
-                    ],
-                  },
-                  {
-                    node_id = "node-b",
-                    initial = "idle",
-                    "final" = "completed",
-                    transitions = [
-                      { from = "idle", to = "running", event = "start" },
-                      { from = "running", to = "completed", event = "complete", dirty = false },
-                    ],
-                  },
-                ],
-              },
-            }"#,
-            "successful dependent with failed upstream trace should fail",
-        ),
-        "cannot finish successfully",
+          version = "0.1.0",
+          pipeline = [
+            { id = "original", name = "A" },
+            { id = "file", name = "B", input_source = { Node = "original" } },
+            { id = "child", name = "C", input_source = { Node = "file" } },
+          ],
+        }"#,
+        )
+        .must("typed references disambiguate built-in source names");
+    assert_eq!(
+        pipeline.pipeline[1].input_source,
+        seaglass_types::pipeline::InputSource::Node("original".try_into().must("valid fixture ID"))
     );
-}
-
-#[test]
-fn strict_pipeline_mode_rejects_successful_node_without_dependency_trace() {
-    assert_contract_error_mentions(
-        strict_pipeline_error(
-            r#"{
-              version = "0.1.0",
-              pipeline = [
-                { id = "node-a", name = "A" },
-                { id = "node-b", name = "B", input_source = "node-a" },
-              ],
-              state_machine = {
-                node_traces = [{
-                  node_id = "node-b",
-                  initial = "idle",
-                  "final" = "completed",
-                  transitions = [
-                    { from = "idle", to = "running", event = "start" },
-                    { from = "running", to = "completed", event = "complete", dirty = false },
-                  ],
-                }],
-              },
-            }"#,
-            "successful dependent without upstream trace should fail",
-        ),
-        "without a trace",
-    );
-}
-
-#[test]
-fn strict_pipeline_mode_rejects_dirty_fact_mismatch() {
-    assert_contract_error_mentions(
-        strict_pipeline_error(
-            r#"{
-              version = "0.1.0",
-              pipeline = [{ id = "node-a", name = "A" }],
-              state_machine = {
-                node_traces = [{
-                  node_id = "node-a",
-                  initial = "idle",
-                  transitions = [
-                    { from = "idle", to = "idle", event = "mark_dirty", dirty = false },
-                  ],
-                }],
-              },
-            }"#,
-            "dirty transition must record dirty=true",
-        ),
-        "dirty=true",
-    );
-}
-
-#[test]
-fn strict_pipeline_mode_rejects_error_state_without_message() {
-    assert_contract_error_mentions(
-        strict_pipeline_error(
-            r#"{
-              version = "0.1.0",
-              pipeline = [{ id = "node-a", name = "A" }],
-              state_machine = {
-                node_traces = [{
-                  node_id = "node-a",
-                  initial = "idle",
-                  "final" = "error",
-                  transitions = [
-                    { from = "idle", to = "running", event = "start" },
-                    { from = "running", to = "error", event = "fail" },
-                  ],
-                }],
-              },
-            }"#,
-            "error state transition without message should fail",
-        ),
-        "requires a non-empty message",
-    );
-}
-
-#[test]
-fn strict_pipeline_mode_rejects_reserved_or_ambiguous_node_ids() {
-    assert_contract_error_mentions(
-        strict_pipeline_error(
-            r#"{
-              version = "0.1.0",
-              pipeline = [
-                { id = "original", name = "A" },
-                { id = "node-a:unmatched", name = "B" },
-              ],
-            }"#,
-            "reserved and unmatched-suffix node ids should fail",
-        ),
-        "reserved for a built-in input source",
+    assert_eq!(
+        pipeline.pipeline[2].input_source,
+        seaglass_types::pipeline::InputSource::Node("file".try_into().must("valid fixture ID"))
     );
 }
 

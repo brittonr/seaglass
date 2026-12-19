@@ -1,6 +1,5 @@
 impl RuleCollectionService {
     /// Batch export multiple collections with an explicit timestamp.
-    /// Tiger Style: Control flow in parent, processing logic in helpers.
     pub fn batch_export_at(
         &self,
         operation_id: String,
@@ -104,7 +103,7 @@ impl RuleCollectionService {
             processed_count,
             failed_count,
             errors,
-            warnings: Vec::new(), // Tiger Style: currently unused — empty by design
+            warnings: Vec::new(), // Currently unused — empty by design
             results,
         }
     }

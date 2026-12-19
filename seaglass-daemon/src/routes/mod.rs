@@ -2,6 +2,7 @@
 
 pub mod health;
 pub mod pipeline;
+pub mod ports;
 pub mod process;
 pub(crate) mod process_core;
 pub(crate) mod process_data_plane;

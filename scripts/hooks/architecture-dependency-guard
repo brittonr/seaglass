@@ -10,4 +10,5 @@ export CARGO_BUILD_RUSTC_WRAPPER=
 export CARGO_INCREMENTAL=0
 
 cargo run -q -p seaglass-script-tools --bin check-architecture-dependency-guard -- --check --check-selected
+cargo run -q -p seaglass-script-tools --bin check-architecture-source-rules
 exec cargo run -q -p seaglass-script-tools --bin check-transform-registry-connector-boundary

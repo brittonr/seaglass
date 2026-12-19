@@ -71,6 +71,13 @@
     max_cache_string_length | Number,
   },
 
+  SampleData = {
+    small_rows | Number,
+    large_rows | Number,
+    departments | Array String,
+    cities | Array String,
+  },
+
   TransformCategories = {
     text | String,
     numeric | String,
@@ -95,6 +102,7 @@
     mime_types | MimeTypes,
     defaults | Defaults,
     limits | Limits,
+    sample_data | SampleData,
     transform_categories | TransformCategories,
     patterns | Patterns,
   },

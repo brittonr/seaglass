@@ -7,10 +7,9 @@ pub mod accordion;
 pub mod checkbox;
 pub mod dialog;
 pub mod dropdown_menu;
-pub mod popover;
+pub mod popovers;
 pub mod radio;
-// NOTE: select.rs is an older implementation - use terminal_select instead
-// pub mod select;
+pub mod showcase;
 pub mod slider;
 pub mod switch_component;
 pub mod tabs;
@@ -19,7 +18,7 @@ pub mod terminal_input;
 pub mod terminal_select;
 pub mod terminal_textarea;
 pub mod theme_switcher;
-pub mod tooltip;
+pub mod tooltips;
 
 // Re-export components
 pub use accordion::TerminalAccordion;

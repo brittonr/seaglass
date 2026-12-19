@@ -201,6 +201,7 @@ fn sample_manifest() -> PluginManifest {
             sink_declaration: None,
         }],
         sink_endpoints: vec![],
+        transform_endpoints: vec![],
     }
 }
 
@@ -259,6 +260,7 @@ fn locked_manifest(capabilities: Vec<ProviderCapability>) -> PluginManifest {
         operations: Vec::new(),
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     }
 }
 
@@ -2465,6 +2467,7 @@ fn plan_lowered_receipt(
         transaction_ref: None,
         status: ExecutionReceiptStatus::Succeeded,
         diagnostics: Vec::new(),
+        provenance_edges: Vec::new(),
     }
 }
 
@@ -2967,6 +2970,7 @@ fn execution_receipt_round_trip() -> TestResult {
         transaction_ref: None,
         status: ExecutionReceiptStatus::Succeeded,
         diagnostics: Vec::new(),
+        provenance_edges: Vec::new(),
     };
     assert_eq!(receipt.capabilities_used.len(), 1);
     let receipt_json = serde_json::to_string(&receipt)?;

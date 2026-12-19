@@ -8,14 +8,15 @@
 //! Functional core: no file I/O, no logging, no timing. Callers instrument.
 
 use chrono::{DateTime, Utc};
-use polars::prelude::IntoLazy;
+use polars::prelude::{DataFrame, IntoLazy, LazyFrame, NamedFrom, Series};
 use seaglass_dataframe_model::shared_df::{IntoSharedDataFrame, SharedDataFrame};
 use seaglass_types::pipeline::validation_report::ValidationReport;
 use std::sync::Arc;
 
 use super::materialization::{NodeInput, NodeOutput};
 use super::validation::{
-    apply_node_validation_with_policy, NodeValidationContext, ValidationExecutionPolicy,
+    apply_node_validation_with_policy_and_masks, rejected_mask, rejected_rows_frame,
+    NodeValidationContext, ValidationExecutionPolicy,
 };
 use crate::executor::ExecutorError;
 use crate::schema::Node;
@@ -27,16 +28,30 @@ use crate::schema::Node;
 /// tables for multi-table SQL queries.
 pub struct ProcessingContext {
     pub node_outputs: Arc<std::collections::HashMap<String, SharedDataFrame>>,
+    pub(crate) named_source_keys: Arc<Vec<String>>,
     pub now_utc: DateTime<Utc>,
     pub validation_policy: ValidationExecutionPolicy,
+    pub(crate) export_effects: Option<Arc<crate::export_effects::ExportEffectLog>>,
+    pub(crate) provider_host: Option<seaglass_registry_model::ProviderHostCapability>,
+    pub(crate) provider_receipts: Option<Arc<crate::host::first::ProviderReceiptLog>>,
+    pub(crate) provider_stream_batch_rows: Option<usize>,
+    pub(crate) chunk_index: usize,
+    pub(crate) node_index: usize,
 }
 
 impl Default for ProcessingContext {
     fn default() -> Self {
         Self {
             node_outputs: Arc::new(std::collections::HashMap::new()),
+            named_source_keys: Arc::new(Vec::new()),
             now_utc: DateTime::<Utc>::from(std::time::UNIX_EPOCH),
             validation_policy: ValidationExecutionPolicy::default(),
+            export_effects: None,
+            provider_host: None,
+            provider_receipts: None,
+            provider_stream_batch_rows: None,
+            chunk_index: 0,
+            node_index: 0,
         }
     }
 }
@@ -47,7 +62,14 @@ impl From<&ProcessingContext> for crate::lazy_execution::ExecutionContext {
     fn from(ctx: &ProcessingContext) -> Self {
         Self {
             node_outputs: Arc::clone(&ctx.node_outputs),
+            named_source_keys: Arc::clone(&ctx.named_source_keys),
             now_utc: ctx.now_utc,
+            export_effects: ctx.export_effects.clone(),
+            provider_host: ctx.provider_host.clone(),
+            provider_receipts: ctx.provider_receipts.clone(),
+            provider_stream_batch_rows: ctx.provider_stream_batch_rows,
+            chunk_index: ctx.chunk_index,
+            node_index: ctx.node_index,
         }
     }
 }
@@ -58,8 +80,15 @@ impl From<&crate::lazy_execution::ExecutionContext> for ProcessingContext {
     fn from(ctx: &crate::lazy_execution::ExecutionContext) -> Self {
         Self {
             node_outputs: Arc::clone(&ctx.node_outputs),
+            named_source_keys: Arc::clone(&ctx.named_source_keys),
             now_utc: ctx.now_utc,
             validation_policy: ValidationExecutionPolicy::default(),
+            export_effects: ctx.export_effects.clone(),
+            provider_host: ctx.provider_host.clone(),
+            provider_receipts: ctx.provider_receipts.clone(),
+            provider_stream_batch_rows: ctx.provider_stream_batch_rows,
+            chunk_index: ctx.chunk_index,
+            node_index: ctx.node_index,
         }
     }
 }
@@ -82,16 +111,21 @@ impl NodeProcessor {
         join_input: Option<NodeInput>,
         ctx: &ProcessingContext,
     ) -> Result<NodeOutput, ExecutorError> {
+        super::validate_join_transformation_mix(node)?;
+
         // 1. Validation — requires materialized data
-        let (validated_input, report) = run_validation(node, primary_input, ctx.validation_policy)?;
+        let (validated_input, report, rejected) =
+            run_validation(node, primary_input, ctx.validation_policy)?;
 
         // 2. Join — requires materialized left and right
-        if has_join(node) {
-            let result = run_join(node, validated_input, join_input)?;
+        if node.has_enabled_join() {
+            let result = run_join(node, validated_input, join_input)
+                .map_err(|error| with_phase_context(error, node, "join"))?;
             return Ok(NodeOutput {
                 primary: result,
                 unmatched: None,
                 validation_report: report,
+                rejected_rows: rejected,
             });
         }
 
@@ -99,13 +133,34 @@ impl NodeProcessor {
         let transformed = run_transforms(node, validated_input, ctx)?;
 
         // 4. ConditionalSplit — requires materialized output
-        let (primary, unmatched) = run_split(node, transformed)?;
+        let (primary, unmatched) = run_split(node, transformed)
+            .map_err(|error| with_phase_context(error, node, "ConditionalSplit"))?;
 
         Ok(NodeOutput {
             primary,
             unmatched,
             validation_report: report,
+            rejected_rows: rejected,
         })
+    }
+}
+
+/// Name the node and phase of a join or split failure, as step failures do.
+fn with_phase_context(error: ExecutorError, node: &Node, phase: &str) -> ExecutorError {
+    let context = |message: String| {
+        format!(
+            "while running node '{}' {phase}: {message}",
+            node.id.as_str().escape_debug()
+        )
+    };
+    match error {
+        ExecutorError::TransformationFailed(message) => {
+            ExecutorError::TransformationFailed(context(message))
+        }
+        ExecutorError::PipelineExecution(message) => {
+            ExecutorError::PipelineExecution(context(message))
+        }
+        other => other,
     }
 }
 
@@ -119,14 +174,15 @@ fn run_validation(
     node: &Node,
     input: NodeInput,
     policy: ValidationExecutionPolicy,
-) -> Result<(NodeInput, ValidationReport), ExecutorError> {
+) -> Result<(NodeInput, ValidationReport, Option<DataFrame>), ExecutorError> {
     if node.validations.is_empty() || !policy.enabled {
-        return Ok((input, ValidationReport::new()));
+        return Ok((input, ValidationReport::new(), None));
     }
 
     // Validation needs rows — force materialization
     let df = input.materialize()?;
-    let (_validated_df, report) = apply_node_validation_with_policy(
+    let mut masks = Vec::new();
+    let (_validated_df, report) = apply_node_validation_with_policy_and_masks(
         &df,
         &node.validations,
         NodeValidationContext {
@@ -134,29 +190,57 @@ fn run_validation(
             node_name: &node.name,
         },
         policy,
+        &mut masks,
     )?;
+    let rejected = if policy.collect_rejects {
+        rejected_rows_frame(&df, &node.id, &masks)?
+    } else {
+        None
+    };
 
-    // Re-wrap as lazy so downstream transforms stay deferred
-    let lazy = df.as_ref().clone().lazy();
-    Ok((NodeInput::Lazy(lazy), report))
+    // `split` removes failing rows from this node's output before downstream work.
+    let kept = if policy.split_on_failure {
+        match rejected_mask(&masks, df.height())? {
+            Some(mask) => {
+                let kept: Vec<bool> = mask
+                    .iter()
+                    .map(|rejected| !matches!(rejected, Some(true)))
+                    .collect();
+                let kept_series = Series::new("_seaglass_kept".into(), &kept);
+                let kept_mask = kept_series
+                    .bool()
+                    .map_err(|error| {
+                        ExecutorError::ValidationFailed(format!(
+                            "failed to build kept-row mask for node '{}': {error}",
+                            node.id
+                        ))
+                    })?
+                    .clone();
+                df.as_ref().clone().filter(&kept_mask).map_err(|error| {
+                    ExecutorError::ValidationFailed(format!(
+                        "failed to remove rejected rows from node '{}': {error}",
+                        node.id
+                    ))
+                })?
+            }
+            None => df.as_ref().clone(),
+        }
+    } else {
+        df.as_ref().clone()
+    };
+    let lazy = kept.lazy();
+    Ok((NodeInput::Lazy(lazy), report, rejected))
 }
 
-/// Check whether this node has an enabled Join transformation.
-fn has_join(node: &Node) -> bool {
-    node.transformations
-        .iter()
-        .any(|t| t.enabled && t.type_name == seaglass_types::parsed::TransformationType::Join)
-}
-
-/// Execute a Join transformation. Materializes both inputs.
-fn run_join(
+/// Plan a Join transformation. Keys and columns are validated now; the joined
+/// rows are produced when the output is collected.
+pub(crate) fn run_join(
     node: &Node,
     left_input: NodeInput,
     join_input: Option<NodeInput>,
 ) -> Result<NodeInput, ExecutorError> {
-    debug_assert!(!node.id.is_empty(), "join node id must not be empty");
     use seaglass_transform_polars::implementations::data_ops::join::{
-        execute_join, extract_join_params, JoinExecution,
+        execute_join, extract_join_params, JoinExecution, JoinKind,
     };
 
     let right_input = join_input.ok_or_else(|| {
@@ -186,12 +270,15 @@ fn run_join(
     let (join_kind, left_on, right_on, suffix) = extract_join_params(params)
         .map_err(|e| ExecutorError::PipelineExecution(format!("Join parameter error: {e}")))?;
 
-    let left_df = left_input.materialize()?;
-    let right_df = right_input.materialize()?;
+    let (left, right) = if join_kind == JoinKind::Cross {
+        cross_join_sides(left_input, right_input)?
+    } else {
+        (join_side(left_input)?, join_side(right_input)?)
+    };
 
-    let result = execute_join(JoinExecution {
-        left: left_df.as_ref(),
-        right: right_df.as_ref(),
+    let joined = execute_join(JoinExecution {
+        left,
+        right,
         join_kind,
         left_on: &left_on,
         right_on: &right_on,
@@ -199,7 +286,40 @@ fn run_join(
     })
     .map_err(|e| ExecutorError::PipelineExecution(format!("Join failed: {e}")))?;
 
-    Ok(NodeInput::Materialized(result.into_shared()))
+    Ok(NodeInput::Lazy(joined))
+}
+
+/// Lazy view of one keyed-join input.
+///
+/// A lazy input resolves its schema here so a broken upstream plan fails with
+/// the same error `NodeInput::materialize` reports for it.
+fn join_side(input: NodeInput) -> Result<LazyFrame, ExecutorError> {
+    match input {
+        NodeInput::Materialized(df) => Ok(df.as_ref().clone().lazy()),
+        NodeInput::Lazy(mut lazy) => {
+            lazy.collect_schema().map_err(|e| {
+                ExecutorError::TransformationFailed(format!("Failed to collect lazy frame: {e}"))
+            })?;
+            Ok(lazy)
+        }
+    }
+}
+
+/// Cross joins materialize both inputs so the projected row count is known
+/// before the cartesian product is planned.
+fn cross_join_sides(
+    left_input: NodeInput,
+    right_input: NodeInput,
+) -> Result<(LazyFrame, LazyFrame), ExecutorError> {
+    use seaglass_transform_polars::implementations::data_ops::join::warn_if_large_cross_join;
+
+    let left_df = left_input.materialize()?;
+    let right_df = right_input.materialize()?;
+    warn_if_large_cross_join(left_df.height(), right_df.height());
+    Ok((
+        left_df.as_ref().clone().lazy(),
+        right_df.as_ref().clone().lazy(),
+    ))
 }
 
 /// Apply the node's transformation pipeline via lazy evaluation.
@@ -231,7 +351,6 @@ fn run_split(
     node: &Node,
     output: NodeInput,
 ) -> Result<(NodeInput, Option<NodeInput>), ExecutorError> {
-    debug_assert!(!node.id.is_empty(), "split node id must not be empty");
     debug_assert!(
         !node.name.trim().is_empty(),
         "split node name must not be empty"
@@ -242,7 +361,8 @@ fn run_split(
     let split_transform = node
         .transformations
         .iter()
-        .find(|t| t.enabled && t.type_name == TransformationType::ConditionalSplit);
+        .filter(|t| t.enabled && t.type_name == TransformationType::ConditionalSplit)
+        .min_by_key(|t| t.index);
 
     let transform = match split_transform {
         Some(t) => t,
@@ -253,14 +373,25 @@ fn run_split(
         ExecutorError::TransformationFailed("ConditionalSplit requires parameters".to_string())
     })?;
 
-    let where_clause = params
+    // `condition` is the canonical parameter (`T.conditional_split` writes `where_clause`);
+    // node validation checks the same one, so a pipeline with both must not run on the other.
+    let condition = params
+        .get("condition")
+        .filter(|text| !text.trim().is_empty());
+    let alias = params
         .get("where_clause")
-        .or_else(|| params.get("condition"))
-        .ok_or_else(|| {
-            ExecutorError::TransformationFailed(
-                "ConditionalSplit requires a where_clause parameter".to_string(),
-            )
-        })?;
+        .filter(|text| !text.trim().is_empty());
+    if condition.is_some() && alias.is_some() {
+        return Err(ExecutorError::TransformationFailed(
+            "ConditionalSplit parameter 'where_clause': cannot be combined with 'condition'; set only one of them"
+                .to_string(),
+        ));
+    }
+    let where_clause = condition.or(alias).ok_or_else(|| {
+        ExecutorError::TransformationFailed(
+            "ConditionalSplit requires a condition parameter (params.condition, or params.where_clause from T.conditional_split)".to_string(),
+        )
+    })?;
 
     // Materialize to run the split filter
     let df = output.materialize()?;
@@ -312,7 +443,7 @@ mod tests {
 
     #[test]
     fn passthrough_node_returns_input() {
-        let node = Node::new("n1", "NoOp");
+        let node = Node::new(("n1").try_into().expect("valid fixture ID"), "NoOp");
         let input = NodeInput::Materialized(sample_df());
         let result = NodeProcessor::process(&node, input, None, &empty_ctx()).unwrap();
         let df = result.primary.materialize().unwrap();
@@ -326,7 +457,7 @@ mod tests {
     #[test]
     fn node_with_transform_applies_it() {
         seaglass_transformations::init::init_builtin_transformations();
-        let mut node = Node::new("n1", "Upper");
+        let mut node = Node::new(("n1").try_into().expect("valid fixture ID"), "Upper");
         node.transformations
             .push(seaglass_types::pipeline::transformation::Transformation {
                 type_name: seaglass_types::parsed::TransformationType::UpperCase,
@@ -370,7 +501,7 @@ mod tests {
 
     #[test]
     fn managed_schema_steps_preserve_order_between_lazy_transforms_and_split() {
-        let mut node = Node::new("n-schema", "Schema");
+        let mut node = Node::new(("n-schema").try_into().expect("valid fixture ID"), "Schema");
         node.transformations = vec![
             transform("UpperCase", "name", &[]),
             transform("RenameColumn", "name", &[("new_name", "person")]),
@@ -413,7 +544,10 @@ mod tests {
 
     #[test]
     fn schema_errors_surface_at_their_position() {
-        let mut node = Node::new("n-error", "Schema error");
+        let mut node = Node::new(
+            ("n-error").try_into().expect("valid fixture ID"),
+            "Schema error",
+        );
         node.transformations = vec![
             transform("RenameColumn", "missing", &[("new_name", "person")]),
             transform("RemoveColumn", "age", &[("columns", r#"["age"]"#)]),
@@ -424,8 +558,7 @@ mod tests {
             None,
             &empty_ctx(),
         )
-        .err()
-        .expect("missing rename source must fail");
+        .expect_err("missing rename source must fail");
         assert!(error
             .to_string()
             .contains("Column 'missing' does not exist"));
@@ -443,7 +576,7 @@ mod tests {
         let output_path = format!("{relative_dir}/before.csv");
         let after_path = directory.path().join("after.json");
         let after_output_path = format!("{relative_dir}/after.json");
-        let mut node = Node::new("n-export", "Export");
+        let mut node = Node::new(("n-export").try_into().expect("valid fixture ID"), "Export");
         node.transformations = vec![
             transform("UpperCase", "name", &[]),
             transform(
@@ -499,8 +632,7 @@ mod tests {
             None,
             &empty_ctx(),
         )
-        .err()
-        .expect("existing export must require overwrite");
+        .expect_err("existing export must require overwrite");
         assert!(error.to_string().contains("overwrite"), "{error}");
         node.transformations[1]
             .params
@@ -519,7 +651,10 @@ mod tests {
 
     #[test]
     fn export_rejects_absolute_sink_authority_before_later_schema_steps() {
-        let mut node = Node::new("n-path", "Rejected sink");
+        let mut node = Node::new(
+            ("n-path").try_into().expect("valid fixture ID"),
+            "Rejected sink",
+        );
         node.transformations = vec![
             transform(
                 "Export",
@@ -538,14 +673,13 @@ mod tests {
             None,
             &empty_ctx(),
         )
-        .err()
-        .expect("absolute output path must fail");
+        .expect_err("absolute output path must fail");
         assert!(error.to_string().contains("output_path authority"));
         assert!(!error.to_string().contains("secret-runtime-export"));
     }
     #[test]
     fn disabled_transform_skipped() {
-        let mut node = Node::new("n1", "Disabled");
+        let mut node = Node::new(("n1").try_into().expect("valid fixture ID"), "Disabled");
         node.transformations
             .push(seaglass_types::pipeline::transformation::Transformation {
                 type_name: seaglass_types::parsed::TransformationType::UpperCase,
@@ -566,7 +700,7 @@ mod tests {
 
     #[test]
     fn accepts_lazy_input() {
-        let node = Node::new("n1", "Lazy");
+        let node = Node::new(("n1").try_into().expect("valid fixture ID"), "Lazy");
         let lazy = sample_df().as_ref().clone().lazy();
         let input = NodeInput::Lazy(lazy);
         let result = NodeProcessor::process(&node, input, None, &empty_ctx()).unwrap();
@@ -595,7 +729,7 @@ mod tests {
                 .into_shared()
         };
 
-        let mut node = Node::new("j1", "JoinNode");
+        let mut node = Node::new(("j1").try_into().expect("valid fixture ID"), "JoinNode");
         let mut params = HashMap::new();
         params.insert("join_type".to_string(), "inner".to_string());
         params.insert("left_on".to_string(), r#"["id"]"#.to_string());
@@ -622,9 +756,75 @@ mod tests {
         assert!(df.column("score").is_ok());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn direct_processor_rejects_join_export_before_writing_in_either_order() {
+        let directory = tempfile::Builder::new()
+            .prefix(".join-export-")
+            .tempdir_in(".")
+            .unwrap();
+        let artifact = directory.path().join("joined.csv");
+        let relative_dir = directory.path().file_name().unwrap().to_string_lossy();
+        let output_path = format!("{relative_dir}/joined.csv");
+        let join = transform("Join", "", &[]);
+        let export = transform(
+            "Export",
+            "",
+            &[
+                ("output_path", &output_path),
+                ("format", "csv"),
+                ("csv_delimiter", "comma"),
+            ],
+        );
+        let mut node = Node::new(
+            ("joined-export").try_into().expect("valid fixture ID"),
+            "Joined export",
+        );
+        for steps in [
+            [join.clone(), export.clone()],
+            [export.clone(), join.clone()],
+        ] {
+            node.transformations = steps.into();
+            let error = NodeProcessor::process(
+                &node,
+                NodeInput::Materialized(sample_df()),
+                Some(NodeInput::Materialized(sample_df())),
+                &empty_ctx(),
+            )
+            .expect_err("enabled Join must not silently skip Export");
+            assert!(matches!(error, ExecutorError::PipelineExecution(_)));
+            assert!(error
+                .to_string()
+                .contains("Join must be the only transformation"));
+            assert!(!artifact.exists(), "rejected node must not export");
+        }
+
+        node.transformations = vec![join, export];
+        node.transformations[1].enabled = false;
+        let error = NodeProcessor::process(
+            &node,
+            NodeInput::Materialized(sample_df()),
+            None,
+            &empty_ctx(),
+        )
+        .expect_err("enabled Join still requires its join input");
+        assert!(error.to_string().contains("no join_source"));
+
+        node.transformations[0].enabled = false;
+        node.transformations[1].enabled = true;
+        NodeProcessor::process(
+            &node,
+            NodeInput::Materialized(sample_df()),
+            None,
+            &empty_ctx(),
+        )
+        .expect("disabled Join must allow the Export");
+        assert!(artifact.exists(), "Export must run without an enabled Join");
+    }
+
     #[test]
     fn join_without_join_input_errors() {
-        let mut node = Node::new("j1", "JoinNode");
+        let mut node = Node::new(("j1").try_into().expect("valid fixture ID"), "JoinNode");
         node.transformations
             .push(seaglass_types::pipeline::transformation::Transformation {
                 type_name: seaglass_types::parsed::TransformationType::Join,
@@ -647,7 +847,7 @@ mod tests {
 
     #[test]
     fn join_invariant_drift_returns_invalid_state() {
-        let node = Node::new("j1", "JoinNode");
+        let node = Node::new(("j1").try_into().expect("valid fixture ID"), "JoinNode");
         let error = run_join(
             &node,
             NodeInput::Materialized(sample_df()),
@@ -663,7 +863,7 @@ mod tests {
 
     #[test]
     fn join_without_params_errors_before_defaulting() {
-        let mut node = Node::new("j1", "JoinNode");
+        let mut node = Node::new(("j1").try_into().expect("valid fixture ID"), "JoinNode");
         node.transformations
             .push(seaglass_types::pipeline::transformation::Transformation {
                 type_name: seaglass_types::parsed::TransformationType::Join,
@@ -685,13 +885,17 @@ mod tests {
         assert!(error
             .to_string()
             .contains("Join transformation but no Join parameters"));
+        assert!(
+            error.to_string().contains("while running node 'j1' join:"),
+            "join failures name their node: {error}"
+        );
     }
 
     // -- validation ----------------------------------------------------------
 
     #[test]
     fn validation_report_populated() {
-        let mut node = Node::new("v1", "Validated");
+        let mut node = Node::new(("v1").try_into().expect("valid fixture ID"), "Validated");
         node.validations.push(seaglass_types::pipeline::Validation {
             name: "age_check".to_string(),
             description: None,
@@ -719,7 +923,7 @@ mod tests {
 
     #[test]
     fn enabled_validation_without_expression_errors_before_skip() {
-        let mut node = Node::new("v1", "Validated");
+        let mut node = Node::new(("v1").try_into().expect("valid fixture ID"), "Validated");
         node.validations.push(seaglass_types::pipeline::Validation {
             name: "missing_expr".to_string(),
             description: None,

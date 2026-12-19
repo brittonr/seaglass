@@ -84,13 +84,16 @@ pub(super) fn disabled_case(repo_root: &std::path::Path, temp_dir: &std::path::P
     debug_assert!(!repo_root.as_os_str().is_empty());
     debug_assert!(!temp_dir.as_os_str().is_empty());
 
-    for (name, content) in [
-        ("input-disabled.csv", crate::dogfood::CLI_INPUT),
-        ("pipeline-disabled.ncl", crate::dogfood::CLI_PIPELINE),
-    ] {
-        let path = temp_dir.join(name);
-        std::fs::write(&path, content).map_err(|source| Error::WriteFile { path, source })?;
-    }
+    files::copy_fixture(
+        repo_root,
+        INPUT_FIXTURE,
+        &temp_dir.join("input-disabled.csv"),
+    )?;
+    files::copy_fixture(
+        repo_root,
+        PIPELINE_FIXTURE,
+        &temp_dir.join("pipeline-disabled.ncl"),
+    )?;
     files::run_cli(
         repo_root,
         temp_dir,
@@ -125,13 +128,12 @@ pub(super) fn skip_unchanged_case(
     debug_assert!(!repo_root.as_os_str().is_empty());
     debug_assert!(!temp_dir.as_os_str().is_empty());
 
-    for (name, content) in [
-        ("input-skip.csv", crate::dogfood::CLI_INPUT),
-        ("pipeline-skip.ncl", crate::dogfood::CLI_PIPELINE),
-    ] {
-        let path = temp_dir.join(name);
-        std::fs::write(&path, content).map_err(|source| Error::WriteFile { path, source })?;
-    }
+    files::copy_fixture(repo_root, INPUT_FIXTURE, &temp_dir.join("input-skip.csv"))?;
+    files::copy_fixture(
+        repo_root,
+        PIPELINE_FIXTURE,
+        &temp_dir.join("pipeline-skip.ncl"),
+    )?;
     files::run_cli(
         repo_root,
         temp_dir,

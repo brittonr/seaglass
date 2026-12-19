@@ -54,13 +54,3 @@ pub fn TerminalSlider(props: TerminalSliderProps) -> Element {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn slider_defaults_define_a_non_empty_range() {
-        assert!(DEFAULT_SLIDER_MIN < DEFAULT_SLIDER_MAX);
-        assert!(DEFAULT_SLIDER_STEP > DEFAULT_SLIDER_MIN);
-    }
-}

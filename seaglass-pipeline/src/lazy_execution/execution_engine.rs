@@ -5,25 +5,40 @@
 
 use super::{ExecutionContext, OptimizedTransformation};
 use crate::executor::ExecutorError;
-use crate::schema::{OutputMode, Transformation};
+use crate::schema::Transformation;
 use polars::prelude::*;
-use seaglass_dataframe_model::polars_engine::InMemoryCollect;
 use seaglass_sql::engine::SqlEngine;
 use seaglass_transform_polars::data_param_contracts::{
-    parse_aggregate_params, parse_deduplicate_params, parse_group_by_params, parse_sort_params,
-    AggregationSpec, DataParamContractError, DeduplicateKeep,
+    parse_aggregate_params, parse_column_list, parse_deduplicate_params, parse_group_by_params,
+    parse_sort_params, AggregationSpec, DataParamContractError, DeduplicateKeep,
 };
 
-/// Tiger Style: Fixed limit on number of aggregations to prevent unbounded processing.
+/// Fixed limit on number of aggregations to prevent unbounded processing.
 const MAX_AGGREGATIONS: usize = 1000;
 
-/// Tiger Style: Fixed limit on number of group-by columns.
 const MAX_GROUP_BY_COLUMNS: usize = 100;
 /// Delta degrees of freedom for sample standard deviation/variance.
 const SAMPLE_STAT_DDOF: u8 = 1;
 
 fn data_param_error(error: DataParamContractError) -> ExecutorError {
     ExecutorError::TransformationFailed(error.to_string())
+}
+
+/// Group in first-appearance order, the grouped-output contract.
+///
+/// Polars' plain `group_by` sets `maintain_order: false` and emits groups in
+/// hash-table order, which can differ between runs and thread counts. Every
+/// grouping surface (`Aggregate`, `GroupBy`, SQL `GROUP BY`, and GROUP BY
+/// validation rules) uses `group_by_stable` instead: one output row per group,
+/// in the order each group's first row appears in the input. See
+/// `docs/polars-engine-policy.md` ("Grouped output order").
+fn group_in_first_appearance_order(
+    lazy_df: LazyFrame,
+    group_by: &[String],
+    agg_exprs: Vec<Expr>,
+) -> LazyFrame {
+    let keys: Vec<&str> = group_by.iter().map(String::as_str).collect();
+    lazy_df.group_by_stable(keys).agg(agg_exprs)
 }
 
 fn deduplicate_keep_strategy(keep: DeduplicateKeep) -> UniqueKeepStrategy {
@@ -60,15 +75,6 @@ impl ExecutionEngine {
                     transform.type_name
                 )))
             }
-            OptimizedTransformation::Combined {
-                transformations: _,
-                expr,
-                output_column,
-            } => {
-                // Apply the pre-computed combined expression
-                let result = lazy_df.with_columns([expr.clone().alias(output_column)]);
-                Ok(result)
-            }
             OptimizedTransformation::RowOperation {
                 operation_type,
                 transformation,
@@ -99,16 +105,8 @@ impl ExecutionEngine {
             ))
         })?;
 
-        // Apply based on output mode
-        let result = match &transformation.output_mode {
-            OutputMode::Replace => lazy_df.with_columns([expr.alias(&transformation.column)]),
-            OutputMode::NewColumn => {
-                let new_col_name =
-                    format!("{}_{}", transformation.column, transformation.type_name);
-                lazy_df.with_columns([expr.alias(&new_col_name)])
-            }
-            OutputMode::CustomColumn(name) => lazy_df.with_columns([expr.alias(name)]),
-        };
+        // Apply the declared output column, including ComputedColumn's parameter
+        let result = lazy_df.with_columns([expr.alias(transformation.get_output_column_name())]);
 
         Ok(result)
     }
@@ -116,7 +114,7 @@ impl ExecutionEngine {
     /// Apply a row-level operation (filter, sort, deduplicate)
     pub fn apply_row_operation(
         &self,
-        lazy_df: LazyFrame,
+        mut lazy_df: LazyFrame,
         operation_type: &str,
         transformation: &Transformation,
         ctx: &ExecutionContext,
@@ -129,7 +127,7 @@ impl ExecutionEngine {
             "Sort" => {
                 let sort = self.get_sort_params(transformation)?;
 
-                // Tiger Style: Build sort expressions from normalized contracts so
+                // Build sort expressions from normalized contracts so
                 // factory, metadata, and executor paths share one parameter shape.
                 let sort_exprs: Vec<Expr> = sort
                     .columns
@@ -155,14 +153,25 @@ impl ExecutionEngine {
                     return Ok(lazy_df.unique_stable(None, keep));
                 }
 
+                let schema = lazy_df.collect_schema().map_err(|error| {
+                    ExecutorError::TransformationFailed(format!(
+                        "Failed to collect DataFrame for deduplicate: {error}"
+                    ))
+                })?;
+                let available: Vec<&str> = schema.iter_names().map(|name| name.as_str()).collect();
+                super::super::executor::transformations::row_ops::ensure_deduplicate_columns_exist(
+                    &deduplicate.columns,
+                    &available,
+                )?;
                 let names: std::sync::Arc<[PlSmallStr]> = deduplicate
                     .columns
                     .iter()
                     .map(|column| PlSmallStr::from(column.as_str()))
                     .collect();
+                // Strict: a misspelled key must fail, not silently dedup on the other keys.
                 let selector = Selector::ByName {
                     names,
-                    strict: false,
+                    strict: true,
                 };
                 Ok(lazy_df.unique_stable(Some(selector), keep))
             }
@@ -182,35 +191,42 @@ impl ExecutionEngine {
         &self,
         transformation: &Transformation,
     ) -> Result<Expr, ExecutorError> {
-        // First check if where_clause is directly set on transformation
-        if let Some(where_clause) = &transformation.where_clause {
-            if !where_clause.trim().is_empty() {
-                // Use the condition parser to parse where_clause
-                let adapter = seaglass_sql::WhereClauseAdapter::new();
-                return adapter.parse_where_clause(where_clause).map_err(|e| {
-                    ExecutorError::TransformationFailed(format!(
-                        "Failed to parse where_clause: {e}"
-                    ))
-                });
-            }
+        let top_level = transformation
+            .where_clause
+            .as_deref()
+            .filter(|text| !text.trim().is_empty());
+        let params = transformation.params.as_ref();
+        let condition = params
+            .and_then(|params| params.get("condition").map(String::as_str))
+            .filter(|text| !text.trim().is_empty());
+        let alias = params
+            .and_then(|params| params.get("where_clause").map(String::as_str))
+            .filter(|text| !text.trim().is_empty());
+        if condition.is_some() && alias.is_some() {
+            return Err(ExecutorError::TransformationFailed(
+                "Filter parameter 'where_clause': cannot be combined with 'condition'; set only one of them"
+                    .to_string(),
+            ));
+        }
+        if top_level.is_some() && (condition.is_some() || alias.is_some()) {
+            return Err(ExecutorError::TransformationFailed(
+                "Filter parameter 'where_clause': cannot be combined with params.condition or params.where_clause; set one predicate"
+                    .to_string(),
+            ));
         }
 
-        // Fall back to params.condition or params.where_clause for backward compatibility
-        let params = transformation.params.as_ref().ok_or_else(|| {
+        if let Some(where_clause) = top_level {
+            let adapter = seaglass_sql::WhereClauseAdapter::new();
+            return adapter.parse_where_clause(where_clause).map_err(|e| {
+                ExecutorError::TransformationFailed(format!("Failed to parse where_clause: {e}"))
+            });
+        }
+
+        let condition_str = condition.or(alias).ok_or_else(|| {
             ExecutorError::TransformationFailed(
                 "Filter transformation requires where_clause or params.condition".to_string(),
             )
         })?;
-
-        let condition_str = params
-            .get("condition")
-            .or_else(|| params.get("where_clause"))
-            .ok_or_else(|| {
-                ExecutorError::TransformationFailed(
-                    "Filter transformation requires 'where_clause' field or 'condition' parameter"
-                        .to_string(),
-                )
-            })?;
 
         // Use the full WhereClauseAdapter for params-based conditions too,
         // so >=, <=, AND, OR, etc. all work consistently.
@@ -255,7 +271,6 @@ impl ExecutionEngine {
         })?;
         let aggregate = parse_aggregate_params(params).map_err(data_param_error)?;
 
-        // Tiger Style: Validate group_by column count is within bounds.
         if aggregate.group_by.len() > MAX_GROUP_BY_COLUMNS {
             return Err(ExecutorError::TransformationFailed(format!(
                 "Too many group_by columns: {} exceeds maximum of {}",
@@ -269,9 +284,82 @@ impl ExecutionEngine {
         if aggregate.group_by.is_empty() {
             Ok(lazy_df.select(agg_exprs))
         } else {
-            let group_by_strs: Vec<&str> = aggregate.group_by.iter().map(String::as_str).collect();
-            Ok(lazy_df.group_by(group_by_strs).agg(agg_exprs))
+            Ok(group_in_first_appearance_order(
+                lazy_df,
+                &aggregate.group_by,
+                agg_exprs,
+            ))
         }
+    }
+
+    fn sum_is_narrow_integer(dtype: &DataType) -> bool {
+        matches!(
+            dtype,
+            DataType::Int8
+                | DataType::Int16
+                | DataType::Int32
+                | DataType::Int64
+                | DataType::UInt8
+                | DataType::UInt16
+                | DataType::UInt32
+                | DataType::UInt64
+        )
+    }
+
+    /// Sum narrow integers through Int128, then narrow the exact result to i64.
+    ///
+    /// Polars' i64 sum wraps and its grouped aggregation panics with "attempt to add
+    /// with overflow"; an overflowing total is a pipeline error instead.
+    fn checked_sum(base: Expr) -> Expr {
+        let widened = base.map(
+            |column| {
+                if Self::sum_is_narrow_integer(column.dtype()) {
+                    Ok(column.cast(&DataType::Int128)?)
+                } else {
+                    Ok(column)
+                }
+            },
+            |_, field| {
+                let dtype = if Self::sum_is_narrow_integer(field.dtype()) {
+                    DataType::Int128
+                } else {
+                    field.dtype().clone()
+                };
+                Ok(Field::new(field.name().clone(), dtype))
+            },
+        );
+        widened.sum().map(
+            |column| {
+                if column.dtype() != &DataType::Int128 {
+                    return Ok(column);
+                }
+                let name = column.name().clone();
+                let values: Vec<Option<i64>> = column
+                    .i128()?
+                    .iter()
+                    .map(|value| {
+                        value
+                            .map(|value| {
+                                i64::try_from(value).map_err(|_| {
+                                    PolarsError::ComputeError(
+                                        "SUM overflowed the 64-bit integer range".into(),
+                                    )
+                                })
+                            })
+                            .transpose()
+                    })
+                    .collect::<PolarsResult<Vec<_>>>()?;
+                Ok(Series::new(name, values).into_column())
+            },
+            |_, field| {
+                let dtype = if field.dtype() == &DataType::Int128 {
+                    DataType::Int64
+                } else {
+                    field.dtype().clone()
+                };
+                Ok(Field::new(field.name().clone(), dtype))
+            },
+        )
     }
 
     fn aggregation_exprs(
@@ -295,18 +383,19 @@ impl ExecutionEngine {
             };
 
             let agg_expr = match aggregation.function.as_str() {
-                "sum" => base_expr.sum(),
+                "sum" => Self::checked_sum(base_expr),
                 "avg" | "mean" => base_expr.mean(),
                 "min" => base_expr.min(),
                 "max" => base_expr.max(),
                 "count" => {
                     if aggregation.column == "*" {
-                        len()
+                        len().cast(DataType::Int64)
                     } else {
-                        base_expr.count()
+                        base_expr.count().cast(DataType::Int64)
                     }
                 }
-                "count_distinct" => base_expr.n_unique(),
+                // COUNT(DISTINCT x) ignores NULLs, like count.
+                "count_distinct" => base_expr.drop_nulls().n_unique().cast(DataType::Int64),
                 "stddev" | "std" => base_expr.std(SAMPLE_STAT_DDOF),
                 "variance" | "var" => base_expr.var(SAMPLE_STAT_DDOF),
                 "median" => base_expr.median(),
@@ -330,28 +419,34 @@ impl ExecutionEngine {
         operation_type: &str,
         transformation: &Transformation,
     ) -> Result<LazyFrame, ExecutorError> {
-        let params = transformation.params.as_ref().ok_or_else(|| {
-            ExecutorError::TransformationFailed(format!("{operation_type} requires parameters"))
-        })?;
+        // Every parameter of these aggregates is optional, and the pipeline contract makes
+        // `params` optional, so a missing map means the defaults: a table-wide broadcast with
+        // no grouping and the default alias. It used to fail with
+        // `Sum requires parameters`, which names a parameter the transformation does not have.
+        let empty_params = std::collections::HashMap::new();
+        let params = transformation.params.as_ref().unwrap_or(&empty_params);
 
         // Handle GroupBy specially - it always does traditional aggregation
         if operation_type == "GroupBy" {
             return self.apply_group_by(lazy_df, transformation);
         }
 
-        // Parse group_by columns if present
-        let group_by_columns = if let Some(group_by_str) = params.get("group_by") {
-            if group_by_str.trim().is_empty() {
-                Vec::new()
-            } else {
-                group_by_str
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .collect::<Vec<String>>()
-            }
-        } else {
-            Vec::new()
+        // `group_by` takes the same column list as the other data operations: a JSON array
+        // (`["dept","team"]`, which can name a column containing a comma) or comma-separated
+        // names (`dept, team`, what the multi-column selector writes).
+        let group_by_columns = match params.get("group_by") {
+            Some(group_by) => parse_column_list(group_by, "group_by").map_err(data_param_error)?,
+            None => Vec::new(),
         };
+        let mut seen_groups = std::collections::BTreeSet::new();
+        if let Some(duplicate) = group_by_columns
+            .iter()
+            .find(|column| !seen_groups.insert(column.as_str()))
+        {
+            return Err(ExecutorError::TransformationFailed(format!(
+                "{operation_type} parameter 'group_by': grouping column '{duplicate}' is listed more than once; name it once"
+            )));
+        }
 
         // Get the column to aggregate (use the transformation's target column)
         let column = &transformation.column;
@@ -370,19 +465,57 @@ impl ExecutionEngine {
             .get("alias")
             .map(|s| s.as_str())
             .unwrap_or(&default_alias);
+        if alias.trim().is_empty() {
+            return Err(ExecutorError::TransformationFailed(format!(
+                "{operation_type} parameter 'alias': must not be empty"
+            )));
+        }
+        if alias.trim() == "*" {
+            return Err(ExecutorError::TransformationFailed(format!(
+                "{operation_type} parameter 'alias': '*' is the whole-row placeholder, not an output column name"
+            )));
+        }
+        if let Some(group_column) = group_by_columns
+            .iter()
+            .find(|column| column.as_str() == alias.trim())
+        {
+            return Err(ExecutorError::TransformationFailed(format!(
+                "{operation_type} parameter 'alias': repeats grouping column '{group_column}'; choose a different alias"
+            )));
+        }
+        let input_schema = lazy_df.clone().collect_schema().map_err(|error| {
+            ExecutorError::TransformationFailed(format!(
+                "Failed to inspect the input schema for {operation_type}: {error}"
+            ))
+        })?;
+        if input_schema.get(alias.trim()).is_some() {
+            return Err(ExecutorError::TransformationFailed(format!(
+                "{operation_type} parameter 'alias': output column '{}' already exists in the input; choose a different alias",
+                alias.trim()
+            )));
+        }
 
         // Build the aggregation expression
         let agg_expr = match operation_type {
-            "Sum" => col(column).sum(),
+            "Sum" => Self::checked_sum(col(column)),
             "Count" => {
-                if params
-                    .get("count_nulls")
-                    .and_then(|s| s.parse::<bool>().ok())
-                    .unwrap_or(true)
-                {
-                    len() // Count all rows including nulls
+                // Absent means count every row; a value that is not `true` or `false` is an
+                // error, not a request for the default.
+                let count_nulls = match params.get("count_nulls") {
+                    None => true,
+                    Some(value) => value.parse::<bool>().map_err(|_| {
+                        ExecutorError::TransformationFailed(format!(
+                            "Invalid parameter value '{value}' for count_nulls: must be 'true' or 'false'"
+                        ))
+                    })?,
+                };
+                if count_nulls {
+                    // Count all rows including nulls; 64-bit like SQL COUNT.
+                    len().cast(DataType::Int64)
                 } else {
-                    col(column).count() // Count non-null values
+                    // Count non-null values; Polars returns UInt32, which would cap
+                    // large frames and disagree with the default count's type.
+                    col(column).count().cast(DataType::Int64)
                 }
             }
             "Average" => col(column).mean(),
@@ -428,14 +561,18 @@ impl ExecutionEngine {
         }
 
         let agg_exprs = self.aggregation_exprs(&group_by.aggregations)?;
-        let group_by_strs: Vec<&str> = group_by.columns.iter().map(String::as_str).collect();
-        Ok(lazy_df.group_by(group_by_strs).agg(agg_exprs))
+        Ok(group_in_first_appearance_order(
+            lazy_df,
+            &group_by.columns,
+            agg_exprs,
+        ))
     }
 
-    /// Execute a full SQL query against the node's input data via DataFusion.
+    /// Execute a full SQL query against the node's input data.
     ///
-    /// Materializes the LazyFrame (unavoidable — DataFusion needs concrete Arrow data),
-    /// registers it as a named table, executes the SQL, and returns the result as a LazyFrame.
+    /// Registers the input LazyFrame as a named table without collecting it, so
+    /// the SQL plan and the upstream transformations run in a single collect
+    /// inside the SQL engine. The result is returned as a LazyFrame.
     ///
     /// Multi-table support: if `additional_tables` param is set (JSON object mapping
     /// SQL table names to node IDs), those nodes' outputs are registered as additional
@@ -444,7 +581,7 @@ impl ExecutionEngine {
     /// Works on all targets (native + WASM) via the Polars-based statement translator.
     fn apply_sql_query(
         &self,
-        lazy_df: LazyFrame,
+        mut lazy_df: LazyFrame,
         transformation: &Transformation,
         ctx: &ExecutionContext,
     ) -> Result<LazyFrame, ExecutorError> {
@@ -461,8 +598,9 @@ impl ExecutionEngine {
             .map(|s| s.as_str())
             .unwrap_or("input");
 
-        // Materialize: LazyFrame → DataFrame (required for SQL execution)
-        let df = lazy_df.collect_in_memory().map_err(|e| {
+        // Resolve the input schema up front so a broken upstream plan keeps its
+        // pre-SQL error; the SQL engine collects the input rows exactly once.
+        lazy_df.collect_schema().map_err(|e| {
             ExecutorError::TransformationFailed(format!(
                 "Failed to collect DataFrame for SQL query: {e}"
             ))
@@ -470,13 +608,10 @@ impl ExecutionEngine {
 
         // Execute via SqlEngine — fresh engine per query (tables don't leak)
         let mut engine = seaglass_sql::engine::create_engine_at(ctx.now_utc);
-        engine.register_table(table_name, &df).map_err(|e| {
-            ExecutorError::TransformationFailed(format!(
-                "Failed to register table '{table_name}': {e}"
-            ))
-        })?;
+        engine.register_lazy_table(table_name, lazy_df);
 
-        // Register additional tables from other pipeline nodes
+        // Register additional tables from other pipeline nodes or named source endpoints
+        let mut explicit_sql_names = std::collections::HashSet::new();
         if let Some(additional) = params.get("additional_tables") {
             let table_map: std::collections::HashMap<String, String> =
                 serde_json::from_str(additional).map_err(|e| {
@@ -486,6 +621,7 @@ impl ExecutionEngine {
                 })?;
 
             for (sql_name, node_id) in &table_map {
+                explicit_sql_names.insert(sql_name.to_ascii_lowercase());
                 let node_df = ctx.node_outputs.get(node_id).ok_or_else(|| {
                     ExecutorError::TransformationFailed(format!(
                         "Node '{node_id}' not found in execution context for table '{sql_name}'. \
@@ -500,12 +636,67 @@ impl ExecutionEngine {
             }
         }
 
+        // Auto-register named external source_endpoints as SQL tables unless shadowed.
+        for source_alias in ctx.named_source_keys.iter() {
+            if source_alias.eq_ignore_ascii_case(table_name)
+                || explicit_sql_names.contains(&source_alias.to_ascii_lowercase())
+            {
+                continue;
+            }
+            if let Some(source_df) = ctx.node_outputs.get(source_alias) {
+                engine
+                    .register_table(source_alias, source_df)
+                    .map_err(|e| {
+                        ExecutorError::TransformationFailed(format!(
+                            "Failed to register named source table '{source_alias}': {e}"
+                        ))
+                    })?;
+            }
+        }
+
         let result = engine
             .execute_sql(query)
             .map_err(|e| ExecutorError::TransformationFailed(format!("SQL query failed: {e}")))?;
 
-        Ok(result.lazy())
+        Ok(unqualify_sql_result_columns(result).lazy())
     }
+}
+
+/// Strip table qualifiers from SQL result names when that keeps them unique.
+///
+/// `SELECT i.name FROM input i` should expose `name`, not `i.name`, so later
+/// pipeline steps can address the column normally. Qualified names stay intact
+/// when stripping would collide (for example `i.name` next to `r.name`).
+pub(crate) fn unqualify_sql_result_columns(dataframe: DataFrame) -> DataFrame {
+    let names = dataframe.get_column_names_owned();
+    let stripped: Vec<&str> = names
+        .iter()
+        .map(|name| match name.as_str().rsplit_once('.') {
+            Some((_, leaf)) if !leaf.is_empty() => leaf,
+            _ => name.as_str(),
+        })
+        .collect();
+
+    let mut seen = std::collections::HashSet::with_capacity(stripped.len());
+    if !stripped.iter().all(|name| seen.insert(*name)) {
+        return dataframe;
+    }
+
+    let renames: Vec<(String, String)> = names
+        .iter()
+        .zip(stripped.iter())
+        .filter(|(original, leaf)| original.as_str() != **leaf)
+        .map(|(original, leaf)| (original.to_string(), (*leaf).to_string()))
+        .collect();
+
+    let mut dataframe = dataframe;
+    for (original, leaf) in renames {
+        if let Err(error) = dataframe.rename(original.as_str(), PlSmallStr::from(leaf.as_str())) {
+            tracing::debug!(%error, "SQL result column kept its qualified name");
+            return dataframe;
+        }
+    }
+    dataframe
 }
 
 impl ExecutionEngine {
@@ -554,9 +745,440 @@ impl Default for ExecutionEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::OutputMode;
     use chrono::{TimeZone, Utc};
     use seaglass_transformations::factory::DataTransformationFactory;
     use std::collections::HashMap;
+
+    fn grouped_keys(transformation_type: &str, params: [(&str, &str); 2]) -> Vec<Option<String>> {
+        let dataframe = df! {
+            "dept" => [Some("SALES"), None, Some("ENG"), Some("SALES"), None, Some("ADMIN")],
+            "score" => [5_i64, 1, 10, 20, 2, 3],
+        }
+        .expect("fixture should build");
+        let mut transformation =
+            crate::schema::Transformation::new(transformation_type, "*", "group");
+        transformation.enabled = true;
+        transformation.params = Some(
+            params
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
+                .collect(),
+        );
+
+        let engine = ExecutionEngine::new();
+        let lazy = if transformation_type == "GroupBy" {
+            engine.apply_group_by(dataframe.lazy(), &transformation)
+        } else {
+            engine.apply_aggregate(dataframe.lazy(), &transformation)
+        };
+        let grouped = lazy
+            .expect("grouping should build")
+            .collect()
+            .expect("grouping should collect");
+        grouped
+            .column("dept")
+            .expect("group key column")
+            .str()
+            .expect("string group key")
+            .iter()
+            .map(|key| key.map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn grouping_emits_groups_in_first_appearance_order() {
+        let aggregations = r#"[{"column":"score","function":"sum","alias":"total"}]"#;
+        let expected = vec![
+            Some("SALES".to_string()),
+            None,
+            Some("ENG".to_string()),
+            Some("ADMIN".to_string()),
+        ];
+        assert_eq!(
+            grouped_keys(
+                "Aggregate",
+                [("group_by", r#"["dept"]"#), ("aggregations", aggregations)]
+            ),
+            expected
+        );
+        assert_eq!(
+            grouped_keys(
+                "GroupBy",
+                [("columns", "dept"), ("aggregations", aggregations)]
+            ),
+            expected
+        );
+    }
+
+    fn count_with(count_nulls: Option<&str>) -> Result<Vec<i64>, ExecutorError> {
+        let dataframe = df! {
+            "g" => ["a", "a", "b"],
+            "v" => [Some(1_i64), None, Some(3)],
+        }
+        .expect("fixture should build");
+        let mut transformation = crate::schema::Transformation::new("Count", "v", "count");
+        transformation.enabled = true;
+        let mut params = HashMap::from([("group_by".to_string(), "g".to_string())]);
+        if let Some(value) = count_nulls {
+            params.insert("count_nulls".to_string(), value.to_string());
+        }
+        transformation.params = Some(params);
+
+        let counted = ExecutionEngine::new()
+            .apply_simple_aggregate(dataframe.lazy(), "Count", &transformation)?
+            .collect()
+            .expect("count should collect");
+        let counts = counted
+            .column("count")
+            .and_then(|column| column.cast(&DataType::Int64))
+            .expect("count column");
+        Ok(counts
+            .i64()
+            .expect("integer counts")
+            .iter()
+            .flatten()
+            .collect())
+    }
+
+    #[test]
+    fn simple_aggregates_default_when_params_are_absent() {
+        // Every parameter of these aggregates is optional and the contract makes `params`
+        // optional, but a missing map failed with `Sum requires parameters`.
+        let dataframe = df! { "v" => [1_i64, 2, 3] }.expect("fixture should build");
+        for (operation, alias, expected) in [
+            ("Sum", "v_sum", "6"),
+            ("Count", "count", "3"),
+            ("Average", "v_avg", "2.0"),
+            ("Min", "v_min", "1"),
+            ("Max", "v_max", "3"),
+        ] {
+            let mut transformation = crate::schema::Transformation::new(operation, "v", "alias");
+            transformation.enabled = true;
+            transformation.params = None;
+
+            let aggregated = ExecutionEngine::new()
+                .apply_simple_aggregate(dataframe.clone().lazy(), operation, &transformation)
+                .expect("optional parameters may be omitted")
+                .collect()
+                .expect("the aggregate should collect");
+
+            assert_eq!(aggregated.height(), 3, "{operation} broadcasts");
+            let value = aggregated
+                .column(alias)
+                .unwrap_or_else(|_| panic!("{operation} should write '{alias}'"))
+                .get(0)
+                .expect("first row")
+                .to_string()
+                .trim_matches('"')
+                .to_string();
+            assert_eq!(value, expected, "{operation}");
+        }
+    }
+
+    #[test]
+    fn counts_are_64_bit() {
+        let dataframe = df! {
+            "v" => [Some(1_i64), None, Some(3)],
+        }
+        .expect("fixture should build");
+        for count_nulls in [true, false] {
+            let mut transformation = crate::schema::Transformation::new("Count", "v", "count");
+            transformation.enabled = true;
+            transformation.params = Some(HashMap::from([(
+                "count_nulls".to_string(),
+                count_nulls.to_string(),
+            )]));
+            let counted = ExecutionEngine::new()
+                .apply_simple_aggregate(dataframe.clone().lazy(), "Count", &transformation)
+                .expect("count should build")
+                .collect()
+                .expect("count should collect");
+            assert_eq!(
+                counted.column("count").expect("count column").dtype(),
+                &DataType::Int64,
+                "count_nulls = {count_nulls}"
+            );
+        }
+    }
+
+    #[test]
+    fn count_nulls_selects_between_all_rows_and_non_null_values() {
+        assert_eq!(count_with(None).expect("default counts"), [2, 2, 1]);
+        assert_eq!(count_with(Some("true")).expect("true counts"), [2, 2, 1]);
+        assert_eq!(count_with(Some("false")).expect("false counts"), [1, 1, 1]);
+    }
+
+    #[test]
+    fn count_refuses_a_count_nulls_value_that_is_not_a_boolean() {
+        // `no` used to be read as the default `true`, so nulls were counted anyway.
+        let error = count_with(Some("no")).expect_err("a non-boolean count_nulls is refused");
+
+        assert!(
+            error.to_string().contains(
+                "Invalid parameter value 'no' for count_nulls: must be 'true' or 'false'"
+            ),
+            "{error}"
+        );
+    }
+
+    fn sum_by(group_by: &str) -> Result<Vec<i64>, ExecutorError> {
+        let dataframe = df! {
+            "g" => ["a", "a", "b"],
+            "h, x" => ["p", "q", "p"],
+            "v" => [1_i64, 2, 3],
+        }
+        .expect("fixture should build");
+        let mut transformation = crate::schema::Transformation::new("Sum", "v", "sum");
+        transformation.enabled = true;
+        transformation.params = Some(HashMap::from([(
+            "group_by".to_string(),
+            group_by.to_string(),
+        )]));
+
+        let summed = ExecutionEngine::new()
+            .apply_simple_aggregate(dataframe.lazy(), "Sum", &transformation)?
+            .collect()
+            .expect("sum should collect");
+        let sums = summed
+            .column("v_sum")
+            .and_then(|column| column.cast(&DataType::Int64))
+            .expect("sum column");
+        Ok(sums.i64().expect("integer sums").iter().flatten().collect())
+    }
+
+    #[test]
+    fn integer_sum_fails_on_overflow_instead_of_wrapping_or_panicking() {
+        let dataframe = df! {
+            "g" => ["a", "a"],
+            "v" => [i64::MAX, 1_i64],
+        }
+        .expect("fixture should build");
+
+        for group_by in [None, Some("g")] {
+            let mut transformation = crate::schema::Transformation::new("Sum", "v", "sum");
+            transformation.enabled = true;
+            transformation.params = group_by
+                .map(|group_by| HashMap::from([("group_by".to_string(), group_by.to_string())]));
+
+            let collected = ExecutionEngine::new()
+                .apply_simple_aggregate(dataframe.clone().lazy(), "Sum", &transformation)
+                .expect("sum expression should build")
+                .collect();
+            let error = collected.expect_err("an overflowing sum must fail");
+            assert!(
+                error
+                    .to_string()
+                    .contains("SUM overflowed the 64-bit integer range"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn aggregate_sum_fails_on_overflow_instead_of_wrapping() {
+        let dataframe = df! {
+            "g" => ["a", "a"],
+            "v" => [i64::MAX, 1_i64],
+        }
+        .expect("fixture should build");
+        let mut transformation = crate::schema::Transformation::new("GroupBy", "", "sum");
+        transformation.enabled = true;
+        transformation.params = Some(HashMap::from([
+            ("columns".to_string(), "g".to_string()),
+            (
+                "aggregations".to_string(),
+                r#"[{"column":"v","function":"sum","alias":"total"}]"#.to_string(),
+            ),
+        ]));
+
+        let collected = ExecutionEngine::new()
+            .apply_group_by(dataframe.lazy(), &transformation)
+            .expect("grouped sum expression should build")
+            .collect();
+        let error = collected.expect_err("an overflowing group sum must fail");
+        assert!(
+            error
+                .to_string()
+                .contains("SUM overflowed the 64-bit integer range"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn all_null_groups_follow_the_documented_polars_values() {
+        // `docs/transformations.md`: `Sum` of an all-null group is 0 (Polars adds nulls as
+        // zeros), while `mean`/`min`/`max` are null and `count` counts rows unless
+        // `count_nulls = false`. `SqlQuery`'s SUM is NULL there instead, which the SQL tests
+        // cover.
+        use polars::prelude::DataType::Float64;
+
+        let run = |operation: &str, column: &str, params: HashMap<String, String>| {
+            let dataframe = df! {
+                "g" => ["a", "a", "b"],
+                "v" => [None::<i64>, None, Some(5)],
+            }
+            .expect("fixture should build");
+            let mut transformation = crate::schema::Transformation::new(operation, column, "agg");
+            transformation.enabled = true;
+            transformation.params = Some(params);
+            ExecutionEngine::new()
+                .apply_simple_aggregate(dataframe.lazy(), operation, &transformation)
+                .expect("aggregate should build")
+                .collect()
+                .expect("aggregate should collect")
+        };
+        let grouped = || HashMap::from([("group_by".to_string(), "g".to_string())]);
+
+        let sums = run("Sum", "v", grouped());
+        let sums = sums
+            .column("v_sum")
+            .and_then(|column| column.cast(&DataType::Int64))
+            .expect("sum column")
+            .i64()
+            .expect("integer sums")
+            .iter()
+            .collect::<Vec<_>>();
+        assert_eq!(sums, [Some(0), Some(0), Some(5)]);
+
+        for (operation, name) in [("Average", "v_avg"), ("Min", "v_min"), ("Max", "v_max")] {
+            let frame = run(operation, "v", grouped());
+            let column = frame.column(name).expect("aggregate column");
+            let values: Vec<Option<f64>> = if column.dtype() == &Float64 {
+                column.f64().expect("float column").iter().collect()
+            } else {
+                column
+                    .cast(&Float64)
+                    .expect("cast column")
+                    .f64()
+                    .expect("float column")
+                    .iter()
+                    .collect()
+            };
+            assert_eq!(
+                values,
+                [None, None, Some(5.0)],
+                "{operation} over an all-null group is null"
+            );
+        }
+
+        let counts = run("Count", "v", grouped());
+        let counts = counts
+            .column("count")
+            .and_then(|column| column.cast(&DataType::Int64))
+            .expect("count column")
+            .i64()
+            .expect("integer counts")
+            .iter()
+            .collect::<Vec<_>>();
+        assert_eq!(counts, [Some(2), Some(2), Some(1)]);
+
+        let non_null = run(
+            "Count",
+            "v",
+            HashMap::from([
+                ("group_by".to_string(), "g".to_string()),
+                ("count_nulls".to_string(), "false".to_string()),
+            ]),
+        );
+        let non_null = non_null
+            .column("count")
+            .and_then(|column| column.cast(&DataType::Int64))
+            .expect("count column")
+            .i64()
+            .expect("integer counts")
+            .iter()
+            .collect::<Vec<_>>();
+        assert_eq!(non_null, [Some(0), Some(0), Some(1)]);
+    }
+
+    #[test]
+    fn window_aggregates_read_group_by_as_a_json_array_or_a_comma_list() {
+        // A JSON array used to be split on commas, so `["g"]` looked for a column named `["g"]`.
+        assert_eq!(sum_by("g").expect("comma list"), [3, 3, 3]);
+        assert_eq!(sum_by(r#"["g"]"#).expect("JSON array"), [3, 3, 3]);
+        assert_eq!(
+            sum_by(r#"["g", "h, x"]"#).expect("a name with a comma"),
+            [1, 2, 3]
+        );
+        assert_eq!(sum_by("g, ").expect("a trailing comma"), [3, 3, 3]);
+
+        let error = sum_by(r#"["g""#).expect_err("malformed JSON is refused");
+        assert!(error.to_string().contains("group_by"), "{error}");
+    }
+
+    #[test]
+    fn count_distinct_ignores_nulls_like_count() {
+        let dataframe = df! {
+            "group" => ["a", "a", "a", "b", "b", "c"],
+            "value" => [Some(1_i64), Some(2), None, Some(5), Some(5), None],
+        }
+        .expect("fixture should build");
+        let mut transformation = crate::schema::Transformation::new("Aggregate", "*", "group");
+        transformation.enabled = true;
+        transformation.params = Some(HashMap::from([
+            ("group_by".to_string(), r#"["group"]"#.to_string()),
+            (
+                "aggregations".to_string(),
+                r#"[{"column":"value","function":"count_distinct","alias":"distinct_values"}]"#
+                    .to_string(),
+            ),
+        ]));
+
+        let grouped = ExecutionEngine::new()
+            .apply_aggregate(dataframe.lazy(), &transformation)
+            .expect("aggregate should build")
+            .collect()
+            .expect("aggregate should collect");
+
+        let distinct_values = grouped.column("distinct_values").expect("count column");
+        assert_eq!(distinct_values.dtype(), &DataType::Int64);
+        let counts = distinct_values
+            .clone()
+            .cast(&DataType::Int64)
+            .expect("count column");
+        let counts = counts
+            .i64()
+            .expect("integer counts")
+            .iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        assert_eq!(counts, [2, 1, 0]);
+    }
+
+    #[test]
+    fn sql_result_columns_drop_unique_table_qualifiers() {
+        let dataframe = df! {
+            "i.name" => ["ada"],
+            "r.dept" => ["eng"],
+        }
+        .expect("fixture should build");
+
+        let renamed = super::unqualify_sql_result_columns(dataframe);
+        let names = renamed
+            .get_column_names()
+            .iter()
+            .map(|name| name.as_str().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["name", "dept"]);
+    }
+
+    #[test]
+    fn sql_result_columns_keep_qualifiers_that_would_collide() {
+        let dataframe = df! {
+            "i.name" => ["ada"],
+            "r.name" => ["Ada"],
+        }
+        .expect("fixture should build");
+
+        let renamed = super::unqualify_sql_result_columns(dataframe);
+        let names = renamed
+            .get_column_names()
+            .iter()
+            .map(|name| name.as_str().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["i.name", "r.name"]);
+    }
 
     const SORT_PARAMS_LEGACY: &str = "column=amount,ascending=false";
     const DEDUPLICATE_PARAMS_LEGACY: &str = r#"columns=["email"]"#;
@@ -731,6 +1353,37 @@ mod tests {
             string_values(&result, EMAIL_COLUMN),
             vec!["a@example.com".to_string(), "b@example.com".to_string()]
         );
+    }
+
+    #[test]
+    fn deduplicate_refuses_a_key_column_the_input_lacks() {
+        // A misspelled key was dropped from the selector, so `columns = "email,amout"`
+        // deduplicated on `email` alone and removed rows with different amounts.
+        let input = df![
+            EMAIL_COLUMN => &["a@example.com", "a@example.com"],
+            AMOUNT_COLUMN => &[LOW_AMOUNT, MID_AMOUNT],
+        ]
+        .expect("test dataframe should build");
+
+        let transformation =
+            Transformation::new("Deduplicate", "*", "misspelled key").with_params(HashMap::from([
+                ("columns".to_string(), format!("{EMAIL_COLUMN},amout")),
+            ]));
+
+        let error = ExecutionEngine::new()
+            .apply_row_operation(
+                input.lazy(),
+                "Deduplicate",
+                &transformation,
+                &ExecutionContext::default(),
+            )
+            .and_then(|lazy| {
+                lazy.collect()
+                    .map_err(|error| ExecutorError::TransformationFailed(error.to_string()))
+            })
+            .expect_err("a missing key column must fail");
+
+        assert!(error.to_string().contains("amout"), "{error}");
     }
 
     #[test]

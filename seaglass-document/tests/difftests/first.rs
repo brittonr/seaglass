@@ -13,7 +13,7 @@ fn make_node(spec: NodeSpec<'_>) -> seaglass_types::pipeline::node::Node {
     debug_assert!(!spec.node_id.is_empty());
     debug_assert!(!spec.name.is_empty());
 
-    let mut n = seaglass_types::pipeline::node::Node::new(spec.node_id, spec.name);
+    let mut n = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from(spec.node_id).expect("valid fixture ID"), spec.name);
     n.input_source = seaglass_types::pipeline::input_source::InputSource::Original;
     n.position = Some(seaglass_types::pipeline::position::Position::new(
         10.0, 20.0,

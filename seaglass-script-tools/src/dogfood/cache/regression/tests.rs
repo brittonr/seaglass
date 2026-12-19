@@ -9,7 +9,7 @@ fn validates_expected_receipt_shape() {
     std::fs::write(
         &receipt,
         r#"{
-  "schema_version": 1,
+  "schema_version": 3,
   "cache_hits": 1,
   "cache_misses": 0,
   "options": { "enable_cache": true },
@@ -38,7 +38,7 @@ fn rejects_mismatched_receipt_counts() {
     std::fs::write(
         &receipt,
         r#"{
-  "schema_version": 1,
+  "schema_version": 3,
   "cache_hits": 0,
   "cache_misses": 1,
   "options": { "enable_cache": true },

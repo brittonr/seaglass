@@ -100,7 +100,7 @@ impl super::document::ProjectDocument {
                 .map_err(|e| crate::common::error::DocumentError::HydrateError(format!("insert pipeline node: {e}")))?;
             put_string(doc, &node_map, crate::pipeline::schema::ID, Some(node.node_id))?;
             put_string(doc, &node_map, crate::pipeline::schema::NAME, Some(node.label))?;
-            put_string(doc, &node_map, crate::pipeline::schema::INPUT_SOURCE, Some("original"))?;
+            crate::pipeline::source_codec::put_input_source(doc, &node_map, &seaglass_types::pipeline::InputSource::Original)?;
 
             let pos_obj = put_map(doc, &node_map, crate::pipeline::schema::POSITION)?;
             put_f64(doc, &pos_obj, crate::pipeline::schema::X, node.x as f64)?;
@@ -143,7 +143,7 @@ impl super::document::ProjectDocument {
                 node_id,
                 role: "removed graph node",
             })?;
-            let reset_input_source_nodes = collect_pipeline_nodes_with_input_source(
+            let (reset_input_source_nodes, clear_join_source_nodes) = collect_pipeline_nodes_with_input_source(
                 doc,
                 &pipeline_list,
                 node_id,
@@ -163,7 +163,10 @@ impl super::document::ProjectDocument {
 
             // Reset InputSource for any pipeline node that referenced this node
             for item_id in reset_input_source_nodes {
-                put_string(doc, &item_id, crate::pipeline::schema::INPUT_SOURCE, Some("original"))?;
+                crate::pipeline::source_codec::put_input_source(doc, &item_id, &seaglass_types::pipeline::InputSource::Original)?;
+            }
+            for item_id in clear_join_source_nodes {
+                crate::pipeline::source_codec::put_join_source(doc, &item_id, None)?;
             }
 
             Ok(())

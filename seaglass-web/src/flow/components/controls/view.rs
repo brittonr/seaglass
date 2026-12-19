@@ -16,9 +16,9 @@ fn FlowIconButton(
     rsx! {
         div {
             "data-testid": test_id,
-            seaglass_ui::components::button::Button {
-                variant: seaglass_ui::components::button::ButtonVariant::Secondary,
-                scale: seaglass_ui::components::button::ButtonSize::Small,
+            seaglass_ui::components::buttons::Button {
+                variant: seaglass_ui::components::buttons::ButtonVariant::Secondary,
+                scale: seaglass_ui::components::buttons::ButtonSize::Small,
                 onclick,
                 class: "btn-compact",
                 div {
@@ -74,6 +74,163 @@ fn ExecutionStatusBar(
                     title: "{seaglass_viewmodel::display::pipeline_run_logic::failure_receipt_action_label(receipt)}",
                     "Copy receipt"
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn DemoOperatorEvidence(
+    summary: seaglass_viewmodel::display::pipeline_run_logic::DemoOperatorEvidenceSummary,
+) -> Element {
+    rsx! {
+        div {
+            class: "demo-operator-evidence",
+            "data-testid": "demo-operator-evidence",
+            div {
+                class: "demo-operator-evidence-title",
+                "data-testid": "demo-evidence-title",
+                "{summary.title}"
+            }
+            ul {
+                li { "data-testid": "demo-evidence-completion", "Status: {summary.completion_status}" }
+                li { "data-testid": "demo-evidence-rows", "Rows: {summary.processed_rows}" }
+                li { "data-testid": "demo-evidence-validation", "Validation: {summary.validation_issues}" }
+                li { "data-testid": "demo-evidence-output", "Output: {summary.output_state}" }
+                li { "data-testid": "demo-evidence-export", "Export: {summary.export_state}" }
+                li { "data-testid": "demo-evidence-report", "Report: {summary.report_state}" }
+                li { "data-testid": "demo-evidence-receipt", "Receipt: {summary.receipt_state}" }
+            }
+            div {
+                class: "demo-operator-evidence-boundary",
+                "data-testid": "demo-evidence-boundary",
+                "{summary.boundary}"
+            }
+        }
+    }
+}
+
+#[component]
+fn DemoGuide(guide: seaglass_viewmodel::display::demo_mode_logic::DemoGuideModel) -> Element {
+    rsx! {
+        div {
+            class: "demo-guide",
+            "data-testid": "demo-guide",
+            div { class: "demo-guide-title", "data-testid": "demo-guide-title", "{guide.title}" }
+            ol {
+                for step in &guide.steps {
+                    li {
+                        key: "{step.id}",
+                        class: "demo-guide-step demo-guide-step-{step.status.label()}",
+                        "data-testid": "demo-guide-step-{step.id}",
+                        "data-status": "{step.status.label()}",
+                        strong { "{step.label}" }
+                        span { class: "demo-guide-status", " — {step.status.label()}" }
+                        div { class: "demo-guide-hint", "{step.hint}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn DemoDataStory(
+    story: seaglass_viewmodel::display::demo_mode_logic::DemoDataStoryModel,
+) -> Element {
+    rsx! {
+        div {
+            class: "demo-data-story",
+            "data-testid": "demo-data-story",
+            div { class: "demo-data-story-title", "data-testid": "demo-data-story-title", "{story.title}" }
+            div { "data-testid": "demo-data-story-row-summary", "{story.row_summary}" }
+            if let seaglass_viewmodel::display::demo_mode_logic::DemoDataStoryState::Unavailable { reason } = &story.state {
+                div {
+                    class: "demo-data-story-unavailable",
+                    "data-testid": "demo-data-story-state",
+                    "Unavailable: {reason}"
+                }
+            } else {
+                div {
+                    class: "demo-data-story-available",
+                    "data-testid": "demo-data-story-state",
+                    "Available"
+                }
+                div {
+                    class: "demo-data-story-labels",
+                    "data-testid": "demo-data-story-labels",
+                    "{story.input_label} → {story.output_label}"
+                }
+                ul {
+                    class: "demo-data-story-highlights",
+                    for highlight in &story.highlights {
+                        li {
+                            key: "{highlight.field}",
+                            "data-testid": "demo-data-story-highlight-{highlight.field}",
+                            strong { "{highlight.field}: " }
+                            span { "{highlight.before} → {highlight.after}" }
+                            div { class: "demo-data-story-highlight-note", "{highlight.explanation}" }
+                        }
+                    }
+                }
+                if let Some(callout) = &story.validation_callout {
+                    div {
+                        class: "demo-data-story-validation",
+                        "data-testid": "demo-data-story-validation-callout",
+                        strong { "{callout.title}: " }
+                        span { "{callout.field} — {callout.message}" }
+                    }
+                }
+                div {
+                    class: "demo-data-story-boundary",
+                    "data-testid": "demo-data-story-boundary",
+                    "{story.boundary}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn DemoEvidenceActions(
+    bundle: seaglass_viewmodel::display::demo_mode_logic::DemoEvidenceBundle,
+    share_url: String,
+    on_demo_reset: EventHandler<MouseEvent>,
+    on_demo_copy_summary: EventHandler<MouseEvent>,
+    on_demo_copy_url: EventHandler<MouseEvent>,
+    on_demo_download_bundle: EventHandler<MouseEvent>,
+) -> Element {
+    rsx! {
+        div {
+            class: "demo-evidence-actions",
+            "data-testid": "demo-evidence-actions",
+            button {
+                class: "demo-evidence-action",
+                "data-testid": "demo-reset",
+                onclick: on_demo_reset,
+                "Reset demo"
+            }
+            button {
+                class: "demo-evidence-action",
+                "data-testid": "demo-share-url-copy",
+                "data-demo-share-url": "{share_url}",
+                onclick: on_demo_copy_url,
+                "Copy demo URL"
+            }
+            button {
+                class: "demo-evidence-action",
+                "data-testid": "demo-evidence-bundle-copy",
+                "data-demo-bundle-summary": "{bundle.copy_summary}",
+                onclick: on_demo_copy_summary,
+                "Copy demo summary"
+            }
+            button {
+                class: "demo-evidence-action",
+                "data-testid": "demo-evidence-bundle-download",
+                "data-demo-bundle-json": "{bundle.export_json}",
+                "data-demo-bundle-fingerprint": "{bundle.fingerprint}",
+                onclick: on_demo_download_bundle,
+                "Download evidence bundle"
             }
         }
     }
@@ -364,6 +521,7 @@ pub(super) fn ControlsPanel(
     run_state: super::RunButtonState,
     exec_state: seaglass_viewmodel::display::pipeline_run_logic::ExecutionDisplayState,
     exec_status_text: String,
+    demo_models: Option<super::DemoControlModels>,
     navigation_query: String,
     navigation_filter: NavigationStatusFilter,
     navigation_results: Vec<NavigationSearchResult>,
@@ -375,6 +533,10 @@ pub(super) fn ControlsPanel(
     reset_view: EventHandler<MouseEvent>,
     fit_to_content: EventHandler<MouseEvent>,
     on_run: EventHandler<MouseEvent>,
+    on_demo_reset: EventHandler<MouseEvent>,
+    on_demo_copy_summary: EventHandler<MouseEvent>,
+    on_demo_copy_url: EventHandler<MouseEvent>,
+    on_demo_download_bundle: EventHandler<MouseEvent>,
     on_navigation_query: EventHandler<String>,
     on_navigation_filter_all: EventHandler<MouseEvent>,
     on_navigation_filter_running: EventHandler<MouseEvent>,
@@ -441,9 +603,9 @@ pub(super) fn ControlsPanel(
             span { class: "flow-controls-divider" }
             div {
                 "data-testid": "flow-run-pipeline",
-                seaglass_ui::components::button::Button {
-                    variant: seaglass_ui::components::button::ButtonVariant::Primary,
-                    scale: seaglass_ui::components::button::ButtonSize::Small,
+                seaglass_ui::components::buttons::Button {
+                    variant: seaglass_ui::components::buttons::ButtonVariant::Primary,
+                    scale: seaglass_ui::components::buttons::ButtonSize::Small,
                     onclick: on_run,
                     is_disabled: !run_state.can_run,
                     "{run_state.run_label}"
@@ -456,6 +618,19 @@ pub(super) fn ControlsPanel(
                 ExecutionStatusBar {
                     exec_state,
                     exec_status_text,
+                }
+            }
+            if let Some(models) = demo_models {
+                DemoGuide { guide: models.guide.clone() }
+                DemoDataStory { story: models.data_story.clone() }
+                DemoOperatorEvidence { summary: models.evidence_summary.clone() }
+                DemoEvidenceActions {
+                    bundle: models.evidence_bundle.clone(),
+                    share_url: models.share_url.clone(),
+                    on_demo_reset,
+                    on_demo_copy_summary,
+                    on_demo_copy_url,
+                    on_demo_download_bundle,
                 }
             }
         }

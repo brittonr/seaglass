@@ -22,10 +22,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[allow(dead_code, reason = "shared file fixture bindings are exercised by pipeline and daemon tests")]
-#[path = "../../seaglass-pipeline/tests/support/runtime_fixture.rs"]
-mod runtime_fixture;
-
 const CREATED_AT: &str = "2026-04-24T00:00:00Z";
 const FIXTURE_PIPELINE_SG: &str = "tests/fixtures/runtime/basic_uppercase_pipeline.sg";
 const CSV_DELIMITER: char = ',';
@@ -52,8 +48,9 @@ fn uppercase_pipeline() -> PipelineSpec {
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
     spec.pipeline.push(NodeSpec {
-        id: "upper".to_string(),
+        id: "upper".to_string().try_into().expect("valid fixture ID"),
         name: "Upper".to_string(),
+        role: None,
         input_source: InputSource::Original,
         join_source: None,
         position: None,
@@ -91,8 +88,9 @@ fn steel_pipeline_with(
 ) -> PipelineSpec {
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
     spec.pipeline.push(NodeSpec {
-        id: "steel".to_string(),
+        id: "steel".to_string().try_into().expect("valid fixture ID"),
         name: "Steel".to_string(),
+        role: None,
         input_source: InputSource::Original,
         join_source: None,
         position: None,
@@ -304,20 +302,6 @@ fn fixture_pipeline_path() -> PathBuf {
         .join(FIXTURE_PIPELINE_SG)
 }
 
-fn generated_uppercase_fixture() -> seaglass_runtime_fixtures::RuntimeFixture {
-    let mut fixture = basic_uppercase_fixture();
-    let names = runtime_fixture::generated_names();
-    fixture.input.rows = names.iter()
-        .map(|name| vec![FixtureValue::Text(name.clone())])
-        .collect();
-    fixture.expected.output.as_mut()
-        .expect("uppercase fixture should describe its output")
-        .rows = names.iter()
-        .map(|name| vec![FixtureValue::Text(name.to_ascii_uppercase())])
-        .collect();
-    fixture
-}
-
 #[test]
 fn in_memory_facade_matches_shared_uppercase_fixture() -> Result<(), String> {
     let fixture = basic_uppercase_fixture();
@@ -334,11 +318,41 @@ fn in_memory_facade_matches_shared_uppercase_fixture() -> Result<(), String> {
 }
 
 #[test]
+fn imported_legacy_and_colon_node_ids_execute_in_memory() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut serialized = serde_json::to_value(uppercase_pipeline())?;
+    let nodes = serialized["pipeline"]
+        .as_array_mut()
+        .expect("serialized fixture has a node array");
+    let mut first = nodes.pop().expect("uppercase fixture has one node");
+    first["id"] = serde_json::json!("legacy-process");
+    let mut colon = first.clone();
+    colon["id"] = serde_json::json!("node:with:colon");
+    colon["input_source"] = serde_json::json!("legacy-process");
+    let mut final_node = colon.clone();
+    final_node["id"] = serde_json::json!("final");
+    final_node["input_source"] = serde_json::json!({"Node": "node:with:colon"});
+    nodes.extend([first, colon, final_node]);
+
+    let imported: PipelineSpec = serde_json::from_value(serialized)?;
+    let input = RuntimeTable::new(vec![RuntimeColumn::text("name", ["alice", "bob"])?])?;
+    let result = execute_in_memory(InMemoryRuntimeRequest {
+        pipeline: imported,
+        input,
+        options: runtime_options(),
+    })?;
+    let values = result.output.column_display_values("name")?;
+    assert_eq!(values, vec!["ALICE", "BOB"]);
+    assert_eq!(result.metadata.nodes_executed, 3);
+    Ok(())
+}
+
+#[test]
 fn file_facade_matches_shared_uppercase_fixture() -> Result<(), String> {
     debug_assert!(FILE_INPUT_NAME.ends_with(".csv"));
     debug_assert!(FILE_OUTPUT_NAME.ends_with(".csv"));
 
-    let fixture = generated_uppercase_fixture();
+    let fixture = basic_uppercase_fixture();
     let temp_dir = tempfile::tempdir().map_err(|error| format!("tempdir failed: {error}"))?;
     let input_path = temp_dir.path().join(FILE_INPUT_NAME);
     let output_dir = tempfile::tempdir_in(".")
@@ -347,6 +361,8 @@ fn file_facade_matches_shared_uppercase_fixture() -> Result<(), String> {
     write_fixture_csv(&input_path, &fixture.input)?;
 
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_pipeline_path(),
         import_paths: Vec::new(),
         input_path_override: Some(input_path),
@@ -367,25 +383,21 @@ fn file_facade_matches_shared_uppercase_fixture() -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let written_csv = fs::read_to_string(&output_path)
         .map_err(|error| format!("file facade did not write its output: {error}"))?;
-    let mut expected_csv = String::from("name\n");
-    for name in runtime_fixture::generated_names() {
-        expected_csv.push_str(&name.to_ascii_uppercase());
-        expected_csv.push('\n');
-    }
-    assert_eq!(written_csv.lines().count() - 1, fixture.input.rows.len());
-    assert_eq!(written_csv, expected_csv);
+    assert_eq!(written_csv, "name\nALICE\nBOB\n");
     Ok(())
 }
 
 #[test]
 fn file_facade_rejects_absolute_sink_after_side_effect_free_preflight() -> Result<(), String> {
-    let fixture = generated_uppercase_fixture();
+    let fixture = basic_uppercase_fixture();
     let temp_dir = tempfile::tempdir().map_err(|error| format!("tempdir failed: {error}"))?;
     let input_path = temp_dir.path().join(FILE_INPUT_NAME);
     let output_path = temp_dir.path().join(FILE_OUTPUT_NAME);
     write_fixture_csv(&input_path, &fixture.input)?;
 
     let request = FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_pipeline_path(),
         import_paths: Vec::new(),
         input_path_override: Some(input_path),
@@ -425,6 +437,8 @@ fn sg_file_facade_rejects_corrupt_binary_fixture() -> Result<(), String> {
         .map_err(|error| format!("failed to write corrupt sg fixture: {error}"))?;
 
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: bad_path,
         import_paths: Vec::new(),
         input_path_override: None,
@@ -461,7 +475,7 @@ fn preflight_file_matches_shared_uppercase_fixture_without_side_effects() -> Res
     debug_assert!(FILE_INPUT_NAME.ends_with(".csv"));
     debug_assert!(FILE_OUTPUT_NAME.ends_with(".csv"));
 
-    let fixture = generated_uppercase_fixture();
+    let fixture = basic_uppercase_fixture();
     let temp_dir = tempfile::tempdir().map_err(|error| format!("tempdir failed: {error}"))?;
     let input_path = temp_dir.path().join(FILE_INPUT_NAME);
     let output_dir = tempfile::tempdir_in(".")
@@ -470,6 +484,8 @@ fn preflight_file_matches_shared_uppercase_fixture_without_side_effects() -> Res
     write_fixture_csv(&input_path, &fixture.input)?;
 
     let result = preflight_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_pipeline_path(),
         import_paths: Vec::new(),
         input_path_override: Some(input_path),
@@ -502,6 +518,8 @@ fn preflight_file_rejects_missing_input_file() -> Result<(), String> {
     let output_path = relative_output_path_in(&output_dir)?;
 
     let result = preflight_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_pipeline_path(),
         import_paths: Vec::new(),
         input_path_override: Some(missing_input_path),
@@ -539,7 +557,7 @@ fn preflight_prepared_file_matches_shared_uppercase_fixture_without_side_effects
     debug_assert!(FILE_INPUT_NAME.ends_with(".csv"));
     debug_assert!(FILE_OUTPUT_NAME.ends_with(".csv"));
 
-    let fixture = generated_uppercase_fixture();
+    let fixture = basic_uppercase_fixture();
     let temp_dir = tempfile::tempdir().map_err(|error| format!("tempdir failed: {error}"))?;
     let input_path = temp_dir.path().join(FILE_INPUT_NAME);
     let output_dir = tempfile::tempdir_in(".")
@@ -548,6 +566,8 @@ fn preflight_prepared_file_matches_shared_uppercase_fixture_without_side_effects
     write_fixture_csv(&input_path, &fixture.input)?;
 
     let prepared = prepare_file_runtime_request(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_pipeline_path(),
         import_paths: Vec::new(),
         input_path_override: Some(input_path),
@@ -578,8 +598,9 @@ fn preflight_prepared_file_matches_shared_uppercase_fixture_without_side_effects
 fn preflight_prepared_file_rejects_invalid_spec() -> Result<(), String> {
     let mut pipeline = uppercase_pipeline();
     pipeline.pipeline.push(NodeSpec {
-        id: "upper".to_string(),
+        id: "upper".to_string().try_into().expect("valid fixture ID"),
         name: "Duplicate Upper".to_string(),
+        role: None,
         input_source: InputSource::Original,
         join_source: None,
         position: None,
@@ -907,6 +928,8 @@ fn malformed_table_empty_column_name() -> Result<(), String> {
 #[test]
 fn file_runtime_missing_pipeline_returns_structured_error() -> Result<(), String> {
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: PathBuf::from("/nonexistent/pipeline.ncl"),
         import_paths: Vec::new(),
         input_path_override: None,
@@ -941,6 +964,8 @@ fn file_runtime_missing_pipeline_returns_structured_error() -> Result<(), String
 #[test]
 fn file_runtime_unsupported_extension_returns_structured_error() -> Result<(), String> {
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: PathBuf::from("pipeline.toml"),
         import_paths: Vec::new(),
         input_path_override: None,
@@ -981,6 +1006,8 @@ fn file_runtime_missing_input_file_policy_error() -> Result<(), String> {
     .map_err(|error| format!("failed to write missing-input fixture: {error}"))?;
 
     let result = prepare_file_runtime_request(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path,
         import_paths: Vec::new(),
         input_path_override: None,

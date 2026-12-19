@@ -2,9 +2,10 @@
 //!
 //! # FCIS: Functional Core
 //!
-//! Pure transformation: `execute_join()` takes a typed join request and
-//! returns the joined result. No I/O, no side effects.
-//! The executor resolves both input DataFrames and calls this function.
+//! Pure transformation: `execute_join()` takes a typed join request over two
+//! lazy inputs and returns the joined lazy plan. No I/O, no side effects.
+//! Key and column validation runs eagerly against the input schemas; rows
+//! are produced when the caller collects the plan.
 //! Seaglass promises deterministic row order for joins: inner, left, and full
 //! joins preserve left-input row order; right joins preserve right-input row
 //! order; cross joins use Polars' deterministic left-major cartesian order.
@@ -16,16 +17,13 @@
 
 use crate::registry::*;
 use polars::prelude::*;
-use seaglass_dataframe_model::polars_engine::InMemoryCollect;
 type HashMap<K, V> = std::collections::HashMap<K, V>;
 
-/// Tiger Style: Maximum number of join key columns.
 const MAX_JOIN_KEYS: usize = 16;
 
-/// Tiger Style: Cross join row count warning threshold.
 const CROSS_JOIN_WARNING_THRESHOLD: u64 = 10_000;
 
-/// Tiger Style: Maximum bytes accepted for join-key JSON arrays.
+/// Maximum bytes accepted for join-key JSON arrays.
 const MAX_COLUMN_LIST_JSON_BYTES: usize = 10_000;
 
 #[cfg_attr(
@@ -70,10 +68,10 @@ impl JoinKind {
     }
 }
 
-/// Typed request for executing a join between two DataFrames.
+/// Typed request for planning a join between two lazy inputs.
 pub struct JoinExecution<'a> {
-    pub left: &'a DataFrame,
-    pub right: &'a DataFrame,
+    pub left: LazyFrame,
+    pub right: LazyFrame,
     pub join_kind: JoinKind,
     pub left_on: &'a [String],
     pub right_on: &'a [String],
@@ -81,15 +79,15 @@ pub struct JoinExecution<'a> {
 }
 
 struct StandardJoinExecution<'a> {
-    left: &'a DataFrame,
-    right: &'a DataFrame,
+    left: LazyFrame,
+    right: LazyFrame,
     join_kind: JoinKind,
     left_exprs: Vec<Expr>,
     right_exprs: Vec<Expr>,
     suffix: &'a str,
 }
 
-// Execute a join between two DataFrames.
+// Plan a join between two lazy inputs.
 //
 // Functional core: pure computation, no I/O.
 include!("relations/execute.rs");

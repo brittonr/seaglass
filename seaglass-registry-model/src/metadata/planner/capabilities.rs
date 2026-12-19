@@ -4,6 +4,8 @@ const PARAMETER_ADDITIONAL_TABLES: &str = "additional_tables";
 const STREAMING_REASON_SORT: &str = "sort needs all rows before producing output";
 const STREAMING_REASON_DEDUPLICATE: &str = "deduplicate needs all rows to find duplicates";
 const STREAMING_REASON_AGGREGATE: &str = "aggregate transformation needs the full dataset";
+const STREAMING_REASON_EXPORT: &str =
+    "export publishes one file per run, so it needs the whole dataset";
 const CAPABILITY_PLANNER: &str = "planner_capabilities";
 const CAPABILITY_ADDITIONAL_TABLES: &str = "cross_node_dependencies.additional_tables_parameter";
 const DUPLICATE_CAPABILITY_NAME: &str = "duplicate capability record";
@@ -61,7 +63,6 @@ const KNOWN_COMPATIBLE_TRANSFORMS: &[&str] = &[
     "ExtractQuarter",
     "ExtractWeekday",
     "Filter",
-    "Export",
     "ComputedColumn",
     "Join",
     "ConditionalSplit",
@@ -240,6 +241,13 @@ pub fn builtin_planner_capabilities_for_name(
         "Deduplicate" => {
             capabilities.streaming = PlannerStreamingCapability::RequiresFullDataset {
                 reason: STREAMING_REASON_DEDUPLICATE.to_string(),
+            };
+        }
+        "Export" => {
+            // Each chunk would publish its own rows to the same path, so the second chunk
+            // refused the file its own run had just written and the export stayed partial.
+            capabilities.streaming = PlannerStreamingCapability::RequiresFullDataset {
+                reason: STREAMING_REASON_EXPORT.to_string(),
             };
         }
         "SqlQuery" => {

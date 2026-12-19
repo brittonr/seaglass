@@ -24,25 +24,23 @@ fn uppercase_spec() -> PipelineSpec {
     debug_assert!(!CREATED_AT.is_empty());
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: "upper".to_string(),
-        name: "Upper".to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![TransformationSpec {
-            type_name: "UpperCase".to_string(),
-            column: "name".to_string(),
-            description: String::new(),
-            enabled: true,
-            params: None,
-            where_clause: None,
-            validate: None,
-            output_mode: OutputMode::Replace,
-            order: 0,
-        }],
-    });
+    spec.pipeline.push(NodeSpec { id: "upper".to_string().try_into().expect("valid fixture ID"), name: "Upper".to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![TransformationSpec {
+        type_name: "UpperCase".to_string(),
+        column: "name".to_string(),
+        description: String::new(),
+        enabled: true,
+        params: None,
+        where_clause: None,
+        validate: None,
+        output_mode: OutputMode::Replace,
+        order: 0,
+    }], });
     debug_assert_eq!(spec.pipeline.len(), 1);
     spec
 }
@@ -65,6 +63,17 @@ fn replay_options() -> Result<ExecutionOptions, String> {
     Ok(options)
 }
 
+/// File policy for a fixture pipeline that reads an input override and writes no output file.
+fn input_only_policy() -> RuntimeFilePolicy {
+    RuntimeFilePolicy {
+        require_input_file: true,
+        require_output_file: false,
+        verify_input_paths: true,
+        allow_output_overwrite: false,
+        input_load_policy: None,
+    }
+}
+
 #[test]
 fn in_memory_and_file_json_produce_same_output() -> Result<(), String> {
     let in_memory_result = execute_in_memory(InMemoryRuntimeRequest {
@@ -74,49 +83,37 @@ fn in_memory_and_file_json_produce_same_output() -> Result<(), String> {
     })
     .map_err(|error| format!("in-memory runtime failed: {error}"))?;
 
+    // The fixture once used the Nickel field `index` instead of the JSON field `order` and had
+    // no input, so this run always failed to load and the comparison never happened.
     let file_result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_path("uppercase.json"),
         import_paths: Vec::new(),
-        input_path_override: None,
+        input_path_override: Some(fixture_path("names.csv")),
         output_path_override: None,
         options: replay_options()?,
-        file_policy: RuntimeFilePolicy {
-            require_input_file: false,
-            require_output_file: false,
-            verify_input_paths: false,
-            allow_output_overwrite: false,
-            input_load_policy: None,
-        },
-    });
+        file_policy: input_only_policy(),
+    })
+    .map_err(|error| format!("file runtime failed: {error}"))?;
 
     let in_memory_names = in_memory_result
         .output
         .column_display_values("name")
         .map_err(|error| format!("failed to read name column: {error}"))?;
     assert_eq!(in_memory_names, vec!["ALICE", "BOB"]);
+    let file_names = file_result
+        .output
+        .column_display_values("name")
+        .map_err(|error| format!("failed to read file name column: {error}"))?;
+    assert_eq!(file_names, in_memory_names, "the JSON file matches the in-memory spec");
 
     assert_eq!(
         in_memory_result.metadata.backend.as_str(),
         "polars",
         "backend should be polars"
     );
-
-    match file_result {
-        Ok(result) => {
-            assert_eq!(result.metadata.backend.as_str(), "polars");
-        }
-        Err(err) => {
-            let msg = err.to_string();
-            assert!(
-                !msg.contains("Polars"),
-                "file runtime errors should not leak Polars backend type: {msg}"
-            );
-            assert!(
-                !msg.contains("DataFrame"),
-                "file runtime errors should not leak DataFrame backend type: {msg}"
-            );
-        }
-    }
+    assert_eq!(file_result.metadata.backend.as_str(), "polars");
 
     Ok(())
 }
@@ -124,36 +121,23 @@ fn in_memory_and_file_json_produce_same_output() -> Result<(), String> {
 #[test]
 fn json_compatibility_format_loads_successfully() -> Result<(), String> {
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_path("passthrough.json"),
         import_paths: Vec::new(),
-        input_path_override: None,
+        input_path_override: Some(fixture_path("names.csv")),
         output_path_override: None,
         options: replay_options()?,
-        file_policy: RuntimeFilePolicy {
-            require_input_file: false,
-            require_output_file: false,
-            verify_input_paths: false,
-            allow_output_overwrite: false,
-            input_load_policy: None,
-        },
-    });
+        file_policy: input_only_policy(),
+    })
+    .map_err(|error| format!("passthrough JSON runtime failed: {error}"))?;
 
-    match result {
-        Ok(result) => {
-            assert_eq!(result.metadata.backend.as_str(), "polars");
-        }
-        Err(err) => {
-            let msg = err.to_string();
-            assert!(
-                !msg.contains("Polars"),
-                "compatibility format errors should not leak Polars backend type: {msg}"
-            );
-            assert!(
-                !msg.contains("DataFrame"),
-                "compatibility format errors should not leak DataFrame backend type: {msg}"
-            );
-        }
-    }
+    let names = result
+        .output
+        .column_display_values("name")
+        .map_err(|error| format!("failed to read name column: {error}"))?;
+    assert_eq!(names, vec!["alice", "bob"], "a pipeline with no nodes passes rows through");
+    assert_eq!(result.metadata.backend.as_str(), "polars");
 
     Ok(())
 }
@@ -161,6 +145,8 @@ fn json_compatibility_format_loads_successfully() -> Result<(), String> {
 #[test]
 fn negative_missing_file_returns_structured_error() -> Result<(), String> {
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: fixture_path("nonexistent.json"),
         import_paths: Vec::new(),
         input_path_override: None,
@@ -196,6 +182,8 @@ fn negative_invalid_syntax_returns_structured_error() -> Result<(), String> {
         .map_err(|error| format!("failed to write invalid json fixture: {error}"))?;
 
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path: bad_path,
         import_paths: Vec::new(),
         input_path_override: None,

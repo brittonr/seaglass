@@ -19,8 +19,8 @@ fn canary_app_loads() {
             "shared session"
         );
         common::ok_or_return!(
-            session.assert_test_id_visible("file-menu").await,
-            "application file menu should be visible"
+            session.assert_text_contains("customer_id").await,
+            "page should contain customer_id"
         );
     });
 }

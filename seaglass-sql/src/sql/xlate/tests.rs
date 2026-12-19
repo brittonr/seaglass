@@ -78,27 +78,78 @@ mod tests {
     }
 
     #[test]
+    fn clock_precision_helpers_reject_extra_ast_arguments_instead_of_ignoring_them() {
+        use sqlparser::ast::{Expr, FunctionArg, FunctionArgExpr, Value};
+        let now = chrono::DateTime::parse_from_rfc3339("2026-05-08T00:00:00Z")
+            .expect("fixed timestamp").with_timezone(&chrono::Utc);
+        for name in ["CURRENT_TIMESTAMP", "LOCALTIMESTAMP", "CURRENT_TIME", "LOCALTIME"] {
+            let mut expression = parse(&format!("{name}(3)"));
+            let Expr::Function(function) = &mut expression else { panic!("expected clock function") };
+            function.args.push(FunctionArg::Unnamed(FunctionArgExpr::Expr(Expr::Value(Value::Number("9".to_string(), false)))));
+            assert!(matches!(translate_at(&expression, now), Err(ExpressionError::InvalidArgumentCount { expected: 1, actual: 2, .. })), "{name}");
+        }
+    }
+
+    #[test]
+    fn distinct_window_aggregates_without_a_distinct_form_are_refused() {
+        let expr = parse("MEDIAN(DISTINCT salary) OVER ()");
+        match translate(&expr) {
+            Err(ExpressionError::UnsupportedOperation(message)) => {
+                assert!(message.contains("DISTINCT"), "got {message}");
+            }
+            other => panic!("expected DISTINCT refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn window_helpers_refuse_unsupported_windows() {
+        for sql in [
+            "LAST_VALUE(salary) OVER (ORDER BY name, id RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING)",
+            "NTH_VALUE(salary, 2) OVER (ORDER BY name, id RANGE 1 PRECEDING)",
+            "SUM(salary) OVER (ORDER BY name, id RANGE BETWEEN 1 PRECEDING AND CURRENT ROW)",
+            "MEDIAN(salary) OVER (ORDER BY name)",
+        ] {
+            let expr = parse(sql);
+            match translate(&expr) {
+                Err(ExpressionError::FeatureNotSupported(message)) => {
+                    assert!(
+                        message.contains("current SQL engine"),
+                        "expected current-engine diagnostic for {sql}, got {message}"
+                    );
+                }
+                other => {
+                    panic!("expected {sql} to fail closed, got {other:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mod_rejects_a_literal_zero_divisor() {
+        let expr = parse("MOD(7, 0)");
+        match translate(&expr) {
+            Err(ExpressionError::UnsupportedOperation(message)) => {
+                assert!(
+                    message.contains("Modulo by zero"),
+                    "expected a zero-divisor diagnostic, got {message}"
+                );
+            }
+            other => panic!("expected MOD with zero to fail closed, got {other:?}"),
+        }
+    }
+
+
+    #[test]
+    fn split_part_allows_an_empty_literal_separator() {
+        let sql = "SPLIT_PART(name, '', 1)";
+        let expr = parse(sql);
+        assert!(translate(&expr).is_ok(), "expected {sql} to split into characters");
+    }
+
+    #[test]
     fn registry_only_functions_fail_closed() {
         let registry = crate::engine::function_registry::all_functions();
         for (registry_name, sql) in [
-            ("is_null", "IS_NULL(name)"),
-            ("is_not_null", "IS_NOT_NULL(name)"),
-            ("split", "SPLIT(name, ',')"),
-            ("log", "LOG(amount)"),
-            ("mode", "MODE(amount)"),
-            ("percentile", "PERCENTILE(amount, 0.95)"),
-            ("count_distinct", "COUNT_DISTINCT(amount)"),
-            ("date_diff", "DATE_DIFF(end_date, start_date)"),
-            ("date_add", "DATE_ADD(created_at, 1)"),
-            ("today", "TODAY()"),
-            ("to_int", "TO_INT(amount)"),
-            ("to_datetime", "TO_DATETIME(created_at)"),
-            ("if", "IF(flag, yes_value, no_value)"),
-            ("nullif", "NULLIF(left_value, right_value)"),
-            ("is_email", "IS_EMAIL(email)"),
-            ("regex_extract", "REGEX_EXTRACT(name, 'x')"),
-            ("regex_replace", "REGEX_REPLACE(name, 'x', 'y')"),
-            ("fuzzy_match", "FUZZY_MATCH(left_name, right_name)"),
             ("row_number", "ROW_NUMBER()"),
             ("lag", "LAG(amount)"),
         ] {

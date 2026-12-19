@@ -88,6 +88,15 @@ fn validate_aggregations(aggregations: &[AggregationSpec]) -> Result<(), DataPar
         validate_aggregation_field(PARAM_AGGREGATIONS, "column", &aggregation.column)?;
         validate_aggregation_field(PARAM_AGGREGATIONS, "function", &aggregation.function)?;
         validate_aggregation_field(PARAM_AGGREGATIONS, "alias", &aggregation.alias)?;
+        // A `*` aggregation column is the count-all-rows form; a `*` alias would publish a
+        // column the placeholder rules make unusable downstream.
+        if aggregation.alias.trim() == "*" {
+            return Err(invalid(
+                PARAM_AGGREGATIONS,
+                "aggregation alias '*' is the whole-row placeholder, not an output column name"
+                    .to_string(),
+            ));
+        }
         if !VALID_AGGREGATION_FUNCTIONS.contains(&aggregation.function.as_str()) {
             return Err(invalid(
                 PARAM_AGGREGATIONS,

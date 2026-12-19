@@ -14,6 +14,18 @@ pub fn materialize_graph_from(
     graph_obj: &automerge::ObjId,
 ) -> Result<seaglass_types::pipeline::editor_graph::EditorGraph, crate::common::error::DocumentError> {
     let mut graph = seaglass_types::pipeline::editor_graph::EditorGraph::new();
+    use seaglass_types::pipeline::editor_graph::CompatibilityPolicy;
+    let policy = match get_string(doc, graph_obj, crate::project::graph_schema::COMPATIBILITY_POLICY)?.as_deref() {
+        None | Some(crate::project::graph_schema::POLICY_STRICT) => CompatibilityPolicy::Strict,
+        Some(crate::project::graph_schema::POLICY_SEAGLASS) => CompatibilityPolicy::Seaglass,
+        Some(_) => return Err(crate::common::error::DocumentError::MaterializeError(
+            "unknown editor graph compatibility policy".to_string(),
+        )),
+    };
+    graph.set_compatibility_policy(policy).map_err(|error|
+        crate::common::error::DocumentError::MaterializeError(format!("invalid editor graph compatibility policy: {error}"))
+    )?;
+
 
     let nodes_obj = match get_map(doc, graph_obj, crate::project::graph_schema::NODES)? {
         Some(obj) => obj,

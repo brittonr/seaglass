@@ -19,18 +19,38 @@ fn emit_pipeline_with_stdlib(val: &serde_json::Value) -> String {
 }
 
 /// Emit the main pipeline content using stdlib helpers where possible.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
-fn emit_pipeline_content(val: &serde_json::Value, out: &mut String, analysis: &PipelineAnalysis) {
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
+fn emit_pipeline_content(
+    val: &serde_json::Value,
+    out: &mut String,
+    analysis: &PipelineAnalysis<'_>,
+) {
     if analysis.can_use_pipeline_wrapper {
         emit_with_pipeline_wrapper(val, out, analysis);
     } else {
-        out.push_str(&seaglass_nickel_eval::serialize::render_value(val, 0));
+        emit_lossless_value(val, 0, out);
     }
 }
 
 /// Emit pipeline using P.pipeline wrapper.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
-fn emit_with_pipeline_wrapper(val: &serde_json::Value, out: &mut String, analysis: &PipelineAnalysis) {
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
+fn emit_with_pipeline_wrapper(
+    val: &serde_json::Value,
+    out: &mut String,
+    analysis: &PipelineAnalysis<'_>,
+) {
     debug_assert!(val.is_object(), "pipeline value should be a JSON object");
     debug_assert!(
         analysis.can_use_pipeline_wrapper,
@@ -46,9 +66,11 @@ fn emit_with_pipeline_wrapper(val: &serde_json::Value, out: &mut String, analysi
         .and_then(|d| d.as_str())
         .unwrap_or("Pipeline");
 
-    out.push_str("P.pipeline ");
-    out.push_str(&format!("\"{}\" ", seaglass_nickel_eval::nickel_utils::escape_nickel_string(version)));
-    out.push_str(&format!("\"{}\" ", seaglass_nickel_eval::nickel_utils::escape_nickel_string(description)));
+    out.push_str("P.pipeline \"");
+    emit_nickel_literal(version, out);
+    out.push_str("\" \"");
+    emit_nickel_literal(description, out);
+    out.push_str("\" ");
 
     // Emit nodes array
     if let Some(pipeline_nodes) = val.get("pipeline").and_then(|p| p.as_array()) {
@@ -86,46 +108,71 @@ fn emit_with_pipeline_wrapper(val: &serde_json::Value, out: &mut String, analysi
             let output_file = io.get("output_file").and_then(|f| f.as_str()).unwrap_or("");
 
             out.push('\n');
-            out.push_str("& P.csv_io ");
-            out.push_str(&format!("\"{}\" ", seaglass_nickel_eval::nickel_utils::escape_nickel_string(input)));
-            out.push_str(&format!("\"{}\"", seaglass_nickel_eval::nickel_utils::escape_nickel_string(output_file)));
+            out.push_str("& P.csv_io \"");
+            emit_nickel_literal(input, out);
+            out.push_str("\" \"");
+            emit_nickel_literal(output_file, out);
+            out.push('"');
         }
     }
 }
 
 /// Emit a node using stdlib helpers.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn emit_node_with_stdlib(node: &serde_json::Value, node_analysis: &NodeAnalysis, out: &mut String) {
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
+fn emit_node_with_stdlib(
+    node: &serde_json::Value,
+    node_analysis: &NodeAnalysis<'_>,
+    out: &mut String,
+) {
     match &node_analysis.node_match {
         NodeMatch::Simple { id, name } => {
-            out.push_str(&format!(
-                "P.node \"{}\" \"{}\" ",
-                seaglass_nickel_eval::nickel_utils::escape_nickel_string(id),
-                seaglass_nickel_eval::nickel_utils::escape_nickel_string(name),
-            ));
+            out.push_str("P.node \"");
+            emit_nickel_literal(id, out);
+            out.push_str("\" \"");
+            emit_nickel_literal(name, out);
+            out.push_str("\" ");
             emit_transformations_array(node, &node_analysis.transform_calls, out);
         }
         NodeMatch::FromNode { id, name, source } => {
-            out.push_str(&format!(
-                "P.node_from \"{}\" \"{}\" \"{}\" ",
-                seaglass_nickel_eval::nickel_utils::escape_nickel_string(id),
-                seaglass_nickel_eval::nickel_utils::escape_nickel_string(name),
-                seaglass_nickel_eval::nickel_utils::escape_nickel_string(source),
-            ));
+            out.push_str("P.node_from \"");
+            emit_nickel_literal(id, out);
+            out.push_str("\" \"");
+            emit_nickel_literal(name, out);
+            out.push_str("\" \"");
+            emit_nickel_literal(source, out);
+            out.push_str("\" ");
             emit_transformations_array(node, &node_analysis.transform_calls, out);
         }
         NodeMatch::None => {
-            out.push_str(&seaglass_nickel_eval::serialize::render_value(node, 1));
+            emit_lossless_value(node, 1, out);
         }
     }
 }
 
 /// Emit transformations array using stdlib helpers where possible.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
 fn emit_transformations_array(
     node: &serde_json::Value,
-    transform_calls: &[Option<TransformCall>],
+    transform_calls: &[Option<TransformCall<'_>>],
     out: &mut String,
 ) {
     debug_assert!(node.is_object(), "node should be a JSON object");
@@ -150,9 +197,9 @@ fn emit_transformations_array(
     for (transform_index, transform) in transforms.iter().enumerate() {
         out.push_str("    ");
         if let Some(Some(tc)) = transform_calls.get(transform_index) {
-            emit_stdlib_call(out, "T", &tc.call, &[&tc.column]);
+            emit_stdlib_call(out, "T", &tc.call, &[tc.column]);
         } else {
-            out.push_str(&seaglass_nickel_eval::serialize::render_value(transform, 2));
+            emit_lossless_value(transform, 2, out);
         }
         if has_following_item(SequencePosition {
             item_index: transform_index,

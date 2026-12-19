@@ -8,26 +8,51 @@ pub(super) fn start_http_server(
     debug_assert!(!config.serve_endpoint_text.is_empty());
 
     println!(
-        "Starting http-server on port {}...",
+        "Starting app HTTP server on port {}...",
         config.serve_endpoint_text
     );
-    let http = std::process::Command::new("npx")
+    let address = format!("127.0.0.1:{}", config.serve_endpoint_text);
+    // Refuse an existing listener before probing readiness: otherwise a
+    // stale app could answer the probe while our new server fails to bind.
+    let port_reservation = std::net::TcpListener::bind(address.as_str())
+        .map_err(|error| Error::Message(format!("app HTTP port {address} unavailable: {error}")))?;
+    drop(port_reservation);
+    // Serve the freshly built WASM without network-dependent npx resolution.
+    // Keep the child detached from a daemon caller's pipes without losing its
+    // request logs or startup tracebacks.
+    let log_dir = config.target.join("serve-app");
+    std::fs::create_dir_all(&log_dir)?;
+    let log_path = log_dir.join(format!("http-server-{}.log", config.serve_endpoint_text));
+    let log = std::fs::File::create(&log_path)?;
+    println!("  HTTP server log: {}", log_path.display());
+    let mut http = std::process::Command::new("python3")
         .current_dir(repo)
         .args([
-            "-y",
-            "http-server",
-            config.build_dir.to_str().unwrap_or(""),
-            "-p",
+            "-m",
+            "http.server",
             &config.serve_endpoint_text,
-            "-c-1",
-            "--silent",
+            "--bind",
+            "127.0.0.1",
+            "--directory",
+            config.build_dir.to_str().unwrap_or(""),
         ])
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(log.try_clone()?))
+        .stderr(std::process::Stdio::from(log))
         .spawn()?;
-    wait_for_url(
-        &format!("http://localhost:{}/", config.serve_endpoint_text),
+    if let Err(error) = wait_for_url(
+        &format!("http://127.0.0.1:{}/index.html", config.serve_endpoint_text),
+        &mut http,
         15,
-    )?;
+    ) {
+        let _ = http.kill();
+        let _ = http.wait();
+        let log_contents = std::fs::read_to_string(&log_path)
+            .unwrap_or_else(|log_error| format!("<could not read log: {log_error}>"));
+        return Err(Error::Message(format!(
+            "{error}\nHTTP server log ({}):\n{log_contents}",
+            log_path.display()
+        )));
+    }
     println!("  http://localhost:{}/ ready", config.serve_endpoint_text);
     Ok(http)
 }
@@ -73,14 +98,25 @@ pub(super) fn stop_servers() -> Result<()> {
     }
     Ok(())
 }
-fn wait_for_url(url: &str, attempts: u64) -> Result<()> {
+fn wait_for_url(url: &str, child: &mut std::process::Child, attempts: u64) -> Result<()> {
     for _ in 0..attempts {
+        if let Some(status) = child.try_wait()? {
+            return Err(Error::CommandFailed {
+                program: "python3 -m http.server".to_string(),
+                status: status.code().unwrap_or(1),
+            });
+        }
         if std::process::Command::new("curl")
-            .args(["-s", "-o", "/dev/null", url])
+            .args(["--fail", "--silent", "--max-time", "2", "-o", "/dev/null", url])
             .status()
-            .is_ok_and(|s| s.success())
+            .is_ok_and(|status| status.success())
         {
-            return Ok(());
+            // A preexisting server on this port must not impersonate the
+            // newly spawned one while it is still failing to bind.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if child.try_wait()?.is_none() {
+                return Ok(());
+            }
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
@@ -102,5 +138,35 @@ pub(super) fn wait_children(mut children: Vec<std::process::Child>) -> Result<()
             program: "server child".to_string(),
             status,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn occupied_browser_app_port_cannot_claim_readiness() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind occupied port");
+        let port = listener.local_addr().expect("bound address").port();
+        let repo = tempfile::tempdir().expect("temporary app");
+        let config = ServeAppConfig {
+            serve_endpoint_text: port.to_string(),
+            build_profile: "wasm-dev".to_string(),
+            target: repo.path().to_path_buf(),
+            build_dir: repo.path().to_path_buf(),
+        };
+        let error = match start_http_server(repo.path(), &config) {
+            Ok(mut child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("an occupied port cannot serve the browser app");
+            }
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, Error::Message(_)),
+            "occupied port must be rejected before a stale server can answer readiness"
+        );
     }
 }

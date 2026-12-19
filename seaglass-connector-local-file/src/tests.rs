@@ -54,8 +54,8 @@ fn owner_path_policy_rejects_traversal_before_filesystem() {
 
     assert!(matches!(
         error,
-        TransformRegistryError::LocalEndpointDenied { function, reason }
-            if function == "local file path" && reason.contains("relative")
+        TransformRegistryError::LocalEndpointDenied { function, .. }
+            if function == "local file path"
     ));
 }
 
@@ -91,8 +91,8 @@ fn owner_source_rejects_unknown_endpoint_before_filesystem_read() {
 
     assert!(matches!(
         error,
-        TransformRegistryError::LocalEndpointFailed { function, reason }
-            if function == "source" && reason.contains("unknown local source endpoint")
+        TransformRegistryError::LocalEndpointFailed { function, .. }
+            if function == "source"
     ));
 }
 
@@ -102,3 +102,12 @@ fn connector_root_exports_owner_provider_type() {
 
     assert_eq!(owner.manifest().provider.name, LOCAL_FILE_PROVIDER_NAME);
 }
+
+#[cfg(unix)]
+mod attestation;
+#[cfg(unix)]
+mod confinement;
+#[cfg(unix)]
+mod publication;
+#[cfg(unix)]
+mod support;

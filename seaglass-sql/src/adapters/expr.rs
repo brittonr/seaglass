@@ -20,7 +20,6 @@ impl ExpressionAdapter {
     }
 
     /// Parse an expression string into a ParsedExpr.
-    /// Tiger Style: No memory leaks - proper lifetime management.
     pub fn parse(&self, expression: &str) -> crate::error::Result<crate::engine::ParsedExpr> {
         crate::engine::expression_core::expression_backend_input(expression)
             .map(|input| input.into_parsed())

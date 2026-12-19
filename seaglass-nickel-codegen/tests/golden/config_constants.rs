@@ -79,6 +79,7 @@ pub const STORAGE_KEY_THEME: &str = "seaglass_theme";
 pub const STORAGE_KEY_LAYOUT: &str = "seaglass_layout";
 pub const STORAGE_KEY_CACHE_METADATA: &str = "seaglass_cache_metadata";
 
+pub const ENV_SAMPLE_DATA: &str = "SEAGLASS_SAMPLE_DATA";
 pub const ENV_DEBUG_MODE: &str = "SEAGLASS_DEBUG";
 pub const ENV_CACHE_DIR: &str = "SEAGLASS_CACHE_DIR";
 pub const ENV_LOG_LEVEL: &str = "SEAGLASS_LOG_LEVEL";

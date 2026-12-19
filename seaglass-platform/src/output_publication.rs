@@ -20,6 +20,8 @@ pub enum OutputPublicationClass {
     PrivateReceipt,
     /// A user-requested data or summary export.
     UserExport,
+    /// A user export that must not replace an existing destination entry.
+    NewUserExport,
 }
 
 /// Platform capability used by the pure planner.
@@ -36,6 +38,8 @@ pub enum OutputPublicationPlatform {
 pub enum OutputReplacementPolicy {
     /// Replace an existing non-directory destination.
     Replace,
+    /// Atomically refuse replacement of any existing destination entry.
+    NoReplace,
 }
 
 /// Pure planner input.
@@ -115,6 +119,8 @@ pub struct OutputPublicationReceipt {
 pub struct OutputPublicationError {
     /// Whether this attempt committed the destination.
     pub commit_state: OutputCommitState,
+    /// I/O category; only clean destination conflicts use `AlreadyExists`.
+    pub kind: std::io::ErrorKind,
     /// Stable diagnostic text.
     pub reason: String,
 }
@@ -153,6 +159,11 @@ const fn class_policy(class: OutputPublicationClass) -> (usize, u32, OutputRepla
             USER_EXPORT_MAXIMUM_PAYLOAD_BYTES,
             USER_EXPORT_FILE_MODE,
             OutputReplacementPolicy::Replace,
+        ),
+        OutputPublicationClass::NewUserExport => (
+            USER_EXPORT_MAXIMUM_PAYLOAD_BYTES,
+            USER_EXPORT_FILE_MODE,
+            OutputReplacementPolicy::NoReplace,
         ),
     }
 }
@@ -238,6 +249,7 @@ fn current_platform() -> OutputPublicationPlatform {
 fn plan_error(error: OutputPublicationPlanError) -> OutputPublicationError {
     OutputPublicationError {
         commit_state: OutputCommitState::NotCommitted,
+        kind: std::io::ErrorKind::Other,
         reason: error.to_string(),
     }
 }
@@ -340,6 +352,7 @@ fn publication_request(
 
     let replacement = match plan.replacement {
         OutputReplacementPolicy::Replace => ReplacementMode::Replace,
+        OutputReplacementPolicy::NoReplace => ReplacementMode::NoReplace,
     };
     PublicationRequest {
         destination_leaf: plan.destination_leaf.clone(),
@@ -355,6 +368,7 @@ fn publication_request(
 fn publication_error(reason: String) -> OutputPublicationError {
     OutputPublicationError {
         commit_state: OutputCommitState::NotCommitted,
+        kind: std::io::ErrorKind::Other,
         reason,
     }
 }
@@ -374,12 +388,30 @@ fn map_disposition(
         PublicationDisposition::NotCommitted { failure, cleanup } => Err(publication_error(
             format!("destination not committed: {failure:?}; stage cleanup: {cleanup:?}"),
         )),
-        PublicationDisposition::DestinationExists { cleanup } => Err(publication_error(format!(
-            "destination exists; stage cleanup: {cleanup:?}"
-        ))),
+        PublicationDisposition::DestinationExists { cleanup } => {
+            Err(destination_exists_error(cleanup))
+        }
         PublicationDisposition::CommittedVisibilityOnly => Err(durability_error(
             "destination committed without required parent synchronization",
         )),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn destination_exists_error(
+    cleanup: durable_file_publication::core::CleanupDisposition,
+) -> OutputPublicationError {
+    use durable_file_publication::core::CleanupDisposition;
+
+    OutputPublicationError {
+        commit_state: OutputCommitState::NotCommitted,
+        kind: match cleanup {
+            CleanupDisposition::Failed => std::io::ErrorKind::Other,
+            CleanupDisposition::NotNeeded | CleanupDisposition::Removed => {
+                std::io::ErrorKind::AlreadyExists
+            }
+        },
+        reason: format!("destination exists; stage cleanup: {cleanup:?}"),
     }
 }
 
@@ -394,6 +426,7 @@ fn committed_receipt(plan: &OutputPublicationPlan) -> OutputPublicationReceipt {
 fn durability_error(reason: &'static str) -> OutputPublicationError {
     OutputPublicationError {
         commit_state: OutputCommitState::CommittedDurabilityUnknown,
+        kind: std::io::ErrorKind::Other,
         reason: reason.to_string(),
     }
 }

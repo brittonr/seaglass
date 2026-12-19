@@ -105,6 +105,24 @@ fn run_surface(
     run_command(
         repo_root,
         state,
+        "Example fixture inventory coverage",
+        commands::example_fixture_coverage_gate(),
+    )?;
+    run_command(
+        repo_root,
+        state,
+        "Example fixture execution coverage",
+        commands::example_fixture_execution_gate(),
+    )?;
+    run_command(
+        repo_root,
+        state,
+        "Dogfood evidence index",
+        commands::evidence_index_gate(),
+    )?;
+    run_command(
+        repo_root,
+        state,
         "Readiness promotion profile",
         commands::profile_gate(&options.readiness_profile),
     )

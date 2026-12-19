@@ -128,6 +128,12 @@ fn column_i64_values(df: &DataFrame, name: &str) -> Vec<i64> {
         .collect()
 }
 
+fn column_optional_i64_values(df: &DataFrame, name: &str) -> Vec<Option<i64>> {
+    must_ok(named_column(df, name).i64(), "view column as i64")
+        .iter()
+        .collect()
+}
+
 fn column_i32_values(df: &DataFrame, name: &str) -> Vec<i32> {
     must_ok(named_column(df, name).i32(), "view column as i32")
         .into_no_null_iter()
@@ -148,13 +154,6 @@ fn column_optional_string_values<'a>(df: &'a DataFrame, name: &str) -> Vec<Optio
     )
     .iter()
     .collect()
-}
-
-fn first_u32(df: &DataFrame, name: &str) -> u32 {
-    must_some(
-        must_ok(named_column(df, name).u32(), "view column as u32").get(0),
-        "expected first u32 value",
-    )
 }
 
 // --- Basic SELECT ---
@@ -204,6 +203,23 @@ fn mixed_column_and_scalar_projection_preserves_from_cardinality() {
         vec!["Alice", "Bob", "Carol", "Dave", "Eve"]
     );
     assert_eq!(column_i32_values(&result, "one"), vec![1, 1, 1, 1, 1]);
+}
+
+#[test]
+fn unknown_column_errors_list_only_relation_columns() {
+    // Every plain projection used to anchor itself to an internal row index, so Polars
+    // listed `__seaglass_internal_scalar_projection_row_anchor` among the valid columns.
+    let error = execute_err("SELECT nope FROM employees", &tables());
+    let message = error.to_string();
+    assert!(
+        message.contains("unable to find column \"nope\""),
+        "{message}"
+    );
+    assert!(!message.contains("__seaglass_internal"), "{message}");
+    assert!(
+        message.contains("\"name\"") && message.contains("\"dept\""),
+        "the real relation columns should be listed: {message}"
+    );
 }
 
 #[test]

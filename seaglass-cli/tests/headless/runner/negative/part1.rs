@@ -39,8 +39,14 @@ fn runner_missing_required_flags_exits_2() {
 
 #[test]
 fn runner_unsupported_extension_exits_3() {
+    let dir = temp_dir();
+    let pipeline = dir.path().join("pipeline.toml");
+    must_ok(
+        std::fs::write(&pipeline, "version = \"0.1.0\"\n"),
+        "write unsupported-format pipeline",
+    );
     let result = runner()
-        .args(["-p", "pipeline.toml"])
+        .args(["-p", pipeline.utf8_or_abort("pipeline path should be UTF-8")])
         .output_or_abort("runner should start");
 
     assert_eq!(
@@ -71,6 +77,48 @@ fn runner_invalid_json_pipeline_exits_3() {
         "invalid syntax should exit 3 or 4, got: {:?}",
         result.status.code()
     );
+}
+
+#[test]
+fn runner_option_values_that_do_not_parse_exit_3_without_output() {
+    // These used to print "Warning: ... Ignoring." or "... Falling back to shell-captured
+    // time." and run anyway, so a replay time or an output limit was silently dropped.
+    let dir = temp_dir();
+    let input = create_csv(dir.path(), "input.csv", &basic_uppercase_input_csv());
+    let output = dir.path().join("output.csv");
+    let config = PipelineConfig::csv_single(
+        &input,
+        &output,
+        NodeConfig::single("upper", TransformConfig::simple("UpperCase", "name")),
+    );
+    let pipeline = create_pipeline(dir.path(), &config);
+
+    for (flag, value) in [
+        ("--execution-timestamp", "yesterday"),
+        ("--max-output-rows", "abc"),
+        ("--max-output-rows", "0"),
+    ] {
+        let result = runner()
+            .args([
+                "-p",
+                pipeline.utf8_or_abort("pipeline path should be UTF-8"),
+                flag,
+                value,
+            ])
+            .output_or_abort("runner should start");
+
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(
+            result.status.code(),
+            Some(LOAD_FAILURE_EXIT_CODE),
+            "{flag} {value}: {stderr}"
+        );
+        assert!(
+            stderr.contains(&format!("Invalid {flag} value '{value}'")),
+            "{flag} {value}: {stderr}"
+        );
+        assert!(!output.exists(), "{flag} {value}: a refused run writes nothing");
+    }
 }
 
 #[test]
@@ -200,7 +248,7 @@ fn assert_failure_receipt_status_file(receipt: &std::path::Path, status_file: &s
         serde_json::from_str(&receipt_content),
         "failure receipt should be valid JSON",
     );
-    assert_eq!(receipt_json["schema_version"], 1);
+    assert_eq!(receipt_json["schema_version"], 3);
     let failed_phase = must_some(
         receipt_json["failed_phase"].as_str(),
         "failed_phase should decode as string",

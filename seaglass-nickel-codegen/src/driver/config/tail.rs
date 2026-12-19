@@ -58,6 +58,7 @@ fn emit_storage_env_version_constants(
     pushln!(out);
     crate::codegen::engine::emit_str_pairs(
         &[
+            ("ENV_SAMPLE_DATA", "sample_data"),
             ("ENV_DEBUG_MODE", "debug_mode"),
             ("ENV_CACHE_DIR", "cache_dir"),
             ("ENV_LOG_LEVEL", "log_level"),

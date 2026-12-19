@@ -123,10 +123,6 @@ pub fn resolve_node_inputs<T: Clone>(
     initial_input: &T,
 ) -> Result<(T, Option<T>), ExecutorError> {
     debug_assert!(
-        !node.id.trim().is_empty(),
-        "input node id must not be empty"
-    );
-    debug_assert!(
         !node.name.trim().is_empty(),
         "input node name must not be empty"
     );
@@ -134,7 +130,10 @@ pub fn resolve_node_inputs<T: Clone>(
     let request = NodeInputResolutionRequest {
         node_name: &node.name,
         primary_source: &node.input_source,
-        join_source: node.join_source.as_ref(),
+        join_source: node
+            .join_source
+            .as_ref()
+            .filter(|_| node.has_enabled_join()),
     };
     let plan = plan_node_input_resolution(request);
     let adapter = HashMapInputAdapter {
@@ -171,13 +170,13 @@ fn slot_for_source(node_name: &str, source: &InputSource, input_use: InputUse) -
     match source {
         InputSource::File | InputSource::Original => InputSlot::Initial,
         InputSource::Node(source_id) => InputSlot::NodeOutput {
-            key: source_id.clone(),
+            key: source_id.to_string(),
             missing: missing_node(source_id, node_name, input_use),
         },
         InputSource::NodeUnmatched(source_id) => InputSlot::SplitUnmatched {
             key: unmatched_key(source_id),
             missing: MissingInput::SplitUnmatched {
-                source_id: source_id.clone(),
+                source_id: source_id.to_string(),
                 node_name: node_name.to_string(),
             },
         },
@@ -311,10 +310,27 @@ mod tests {
         map
     }
 
+    fn joined_node() -> Node {
+        let mut node = Node::new(
+            (TARGET_NODE_ID).try_into().expect("valid fixture ID"),
+            TARGET_NODE_NAME,
+        );
+        node.transformations
+            .push(seaglass_types::pipeline::Transformation::new(
+                "Join",
+                "*",
+                "join inputs",
+            ));
+        node
+    }
+
     #[test]
     fn pure_plan_describes_primary_and_join_slots() {
-        let primary_source = InputSource::Node(NODE_ONE.to_string());
-        let join_source = InputSource::NodeUnmatched(NODE_ONE.to_string());
+        let primary_source =
+            InputSource::Node((NODE_ONE.to_string()).try_into().expect("valid fixture ID"));
+        let join_source = InputSource::NodeUnmatched(
+            (NODE_ONE.to_string()).try_into().expect("valid fixture ID"),
+        );
         let plan = plan_node_input_resolution(NodeInputResolutionRequest {
             node_name: TARGET_NODE_NAME,
             primary_source: &primary_source,
@@ -345,7 +361,8 @@ mod tests {
 
     #[test]
     fn adapter_seam_resolves_valid_plan_with_fake_adapter() {
-        let primary_source = InputSource::Node(NODE_ONE.to_string());
+        let primary_source =
+            InputSource::Node((NODE_ONE.to_string()).try_into().expect("valid fixture ID"));
         let plan = plan_node_input_resolution(NodeInputResolutionRequest {
             node_name: TARGET_NODE_NAME,
             primary_source: &primary_source,
@@ -361,7 +378,11 @@ mod tests {
 
     #[test]
     fn adapter_seam_reports_missing_output_without_panicking() {
-        let primary_source = InputSource::Node(MISSING_NODE.to_string());
+        let primary_source = InputSource::Node(
+            (MISSING_NODE.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         let plan = plan_node_input_resolution(NodeInputResolutionRequest {
             node_name: TARGET_NODE_NAME,
             primary_source: &primary_source,
@@ -384,7 +405,10 @@ mod tests {
 
     #[test]
     fn file_source_returns_initial() {
-        let node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
+        let node = Node::new(
+            (TARGET_NODE_ID).try_into().expect("valid fixture ID"),
+            TARGET_NODE_NAME,
+        );
         // Default input_source is Original
         let initial = empty_df();
         let (primary, _) = resolve_node_inputs(&node, &HashMap::new(), &initial).unwrap();
@@ -393,8 +417,12 @@ mod tests {
 
     #[test]
     fn node_source_looks_up_output() {
-        let mut node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
-        node.input_source = InputSource::Node(NODE_ONE.to_string());
+        let mut node = Node::new(
+            (TARGET_NODE_ID).try_into().expect("valid fixture ID"),
+            TARGET_NODE_NAME,
+        );
+        node.input_source =
+            InputSource::Node((NODE_ONE.to_string()).try_into().expect("valid fixture ID"));
         let outputs = make_outputs();
         let initial = empty_df();
         let (primary, _) = resolve_node_inputs(&node, &outputs, &initial).unwrap();
@@ -404,8 +432,13 @@ mod tests {
 
     #[test]
     fn node_unmatched_source_uses_key_convention() {
-        let mut node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
-        node.input_source = InputSource::NodeUnmatched(NODE_ONE.to_string());
+        let mut node = Node::new(
+            (TARGET_NODE_ID).try_into().expect("valid fixture ID"),
+            TARGET_NODE_NAME,
+        );
+        node.input_source = InputSource::NodeUnmatched(
+            (NODE_ONE.to_string()).try_into().expect("valid fixture ID"),
+        );
         let outputs = make_outputs();
         let initial = empty_df();
         let (primary, _) = resolve_node_inputs(&node, &outputs, &initial).unwrap();
@@ -414,8 +447,15 @@ mod tests {
 
     #[test]
     fn missing_node_source_errors() {
-        let mut node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
-        node.input_source = InputSource::Node(MISSING_NODE.to_string());
+        let mut node = Node::new(
+            (TARGET_NODE_ID).try_into().expect("valid fixture ID"),
+            TARGET_NODE_NAME,
+        );
+        node.input_source = InputSource::Node(
+            (MISSING_NODE.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         let result = resolve_node_inputs(
             &node,
             &HashMap::<String, SharedDataFrame>::new(),
@@ -431,8 +471,15 @@ mod tests {
 
     #[test]
     fn missing_unmatched_errors() {
-        let mut node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
-        node.input_source = InputSource::NodeUnmatched(MISSING_UNMATCHED_NODE.to_string());
+        let mut node = Node::new(
+            (TARGET_NODE_ID).try_into().expect("valid fixture ID"),
+            TARGET_NODE_NAME,
+        );
+        node.input_source = InputSource::NodeUnmatched(
+            (MISSING_UNMATCHED_NODE.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         let result = resolve_node_inputs(
             &node,
             &HashMap::<String, SharedDataFrame>::new(),
@@ -447,7 +494,10 @@ mod tests {
 
     #[test]
     fn no_join_source_returns_none() {
-        let node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
+        let node = Node::new(
+            (TARGET_NODE_ID).try_into().expect("valid fixture ID"),
+            TARGET_NODE_NAME,
+        );
         let (_, join) = resolve_node_inputs(
             &node,
             &HashMap::<String, SharedDataFrame>::new(),
@@ -459,8 +509,10 @@ mod tests {
 
     #[test]
     fn join_source_node_looks_up_output() {
-        let mut node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
-        node.join_source = Some(InputSource::Node(NODE_TWO.to_string()));
+        let mut node = joined_node();
+        node.join_source = Some(InputSource::Node(
+            (NODE_TWO.to_string()).try_into().expect("valid fixture ID"),
+        ));
         let outputs = make_outputs();
         let initial = empty_df();
         let (_, join) = resolve_node_inputs(&node, &outputs, &initial).unwrap();
@@ -470,7 +522,7 @@ mod tests {
 
     #[test]
     fn join_source_original_returns_initial() {
-        let mut node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
+        let mut node = joined_node();
         node.join_source = Some(InputSource::Original);
         let initial = named_df("init");
         let (_, join) = resolve_node_inputs(&node, &HashMap::new(), &initial).unwrap();
@@ -480,8 +532,12 @@ mod tests {
 
     #[test]
     fn join_source_missing_errors() {
-        let mut node = Node::new(TARGET_NODE_ID, TARGET_NODE_NAME);
-        node.join_source = Some(InputSource::Node(MISSING_JOIN_NODE.to_string()));
+        let mut node = joined_node();
+        node.join_source = Some(InputSource::Node(
+            (MISSING_JOIN_NODE.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ));
         let result = resolve_node_inputs(
             &node,
             &HashMap::<String, SharedDataFrame>::new(),

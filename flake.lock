@@ -974,16 +974,17 @@
     "nickel-eval": {
       "flake": false,
       "locked": {
-        "lastModified": 1786130204,
-        "narHash": "sha256-nceubLaAvs4/lel8SJrivpRbfwvJE2eRi+qBzoU2k6o=",
-        "ref": "refs/heads/main",
-        "rev": "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1",
-        "revCount": 1,
+        "lastModified": 1793241749,
+        "narHash": "sha256-VemDPnZBkcTcMMKStBgBS0//QgVXZmv+PuD+JG3nBZM=",
+        "ref": "refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028",
+        "rev": "d718bb544dfea9fdccf2d2844b55fd045df61bbf",
+        "revCount": 3,
         "type": "git",
         "url": "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git"
       },
       "original": {
-        "rev": "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1",
+        "ref": "refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028",
+        "rev": "d718bb544dfea9fdccf2d2844b55fd045df61bbf",
         "type": "git",
         "url": "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git"
       }

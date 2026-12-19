@@ -9,7 +9,9 @@ edition = "2021"
 //! Classify ambient facts that would otherwise undermine deterministic claims.
 //!
 //! Functional core: parse the Nickel-shaped allowlist, detect pattern families in
-//! in-memory files, and validate classification. The shell only walks the repo.
+//! in-memory files, and validate classification. Every allowlist entry must
+//! classify at least one current finding, so entries whose code moved or was
+//! fixed are removed instead of lingering. The shell only walks the repo.
 
 use std::env;
 use std::fs;
@@ -76,8 +78,9 @@ fn run_shell(root: &Path, allowlist_path: &Path) -> Result<String, String> {
     let files = collect_repository_files(root)?;
     let findings = scan_files(&files)?;
     let unclassified = unclassified_findings(&findings, &allowlist);
-    if !unclassified.is_empty() {
-        return Err(render_unclassified(&unclassified));
+    let unused = unused_entries(&findings, &allowlist);
+    if !unclassified.is_empty() || !unused.is_empty() {
+        return Err(render_violations(&unclassified, &unused));
     }
     Ok(format!(
         "ambient fact boundary ok: {} findings classified by {} allowlist entries",
@@ -225,12 +228,16 @@ fn should_skip_path(file_name: &str) -> bool {
     matches!(
         file_name,
         ".git" | ".jj" | ".pi" | "target" | "node_modules" | "dist" | "build" | ".direnv"
+            | "vendor"
     )
 }
 
 fn is_scanned_file(root: &Path, path: &Path) -> bool {
     let relative = normalize_path(root, path);
-    if relative.starts_with("target/") || relative.starts_with(".pi/") {
+    if relative.starts_with("target/")
+        || relative.starts_with(".pi/")
+        || relative.starts_with("vendor/")
+    {
         return false;
     }
     matches!(
@@ -296,7 +303,18 @@ fn contains_ambient_clock(line: &str) -> bool {
 }
 
 fn contains_randomness(line: &str) -> bool {
-    line.contains("rand::") || line.contains("thread_rng(") || line.contains("from_entropy(")
+    contains_path_root(line, "rand::") || line.contains("thread_rng(") || line.contains("from_entropy(")
+}
+
+/// True when `root` occurs as a path root, not as the tail of a longer
+/// identifier (`Operand::` must not match `rand::`).
+fn contains_path_root(line: &str, root: &str) -> bool {
+    line.match_indices(root).any(|(index, _)| {
+        !line[..index]
+            .chars()
+            .next_back()
+            .is_some_and(|previous| previous.is_alphanumeric() || previous == '_')
+    })
 }
 
 fn unclassified_findings(findings: &[Finding], allowlist: &[AllowlistEntry]) -> Vec<Finding> {
@@ -308,9 +326,18 @@ fn unclassified_findings(findings: &[Finding], allowlist: &[AllowlistEntry]) -> 
 }
 
 fn is_classified(finding: &Finding, allowlist: &[AllowlistEntry]) -> bool {
-    allowlist.iter().any(|entry| {
-        entry.pattern_family == finding.family && matches_glob(&entry.path_glob, &finding.path)
-    })
+    allowlist.iter().any(|entry| entry_classifies(entry, finding))
+}
+
+fn entry_classifies(entry: &AllowlistEntry, finding: &Finding) -> bool {
+    entry.pattern_family == finding.family && matches_glob(&entry.path_glob, &finding.path)
+}
+
+fn unused_entries<'a>(findings: &[Finding], allowlist: &'a [AllowlistEntry]) -> Vec<&'a AllowlistEntry> {
+    allowlist
+        .iter()
+        .filter(|entry| !findings.iter().any(|finding| entry_classifies(entry, finding)))
+        .collect()
 }
 
 fn matches_glob(pattern: &str, path: &str) -> bool {
@@ -357,17 +384,33 @@ fn matches_star_pattern(pattern: &str, path: &str) -> bool {
     pattern.ends_with('*') || remaining.is_empty()
 }
 
-fn render_unclassified(findings: &[Finding]) -> String {
-    let mut output = format!(
-        "ambient fact boundary found {} unclassified findings; add narrow entries to {}:\n",
-        findings.len(),
-        ALLOWLIST_PATH
-    );
-    for finding in findings.iter().take(MAX_FINDINGS_TO_PRINT) {
+fn render_violations(unclassified: &[Finding], unused: &[&AllowlistEntry]) -> String {
+    let mut output = String::new();
+    if !unclassified.is_empty() {
         output.push_str(&format!(
-            "{}:{} [{}] {}\n",
-            finding.path, finding.line, finding.family, finding.snippet
+            "ambient fact boundary found {} unclassified findings; add narrow entries to {}:\n",
+            unclassified.len(),
+            ALLOWLIST_PATH
         ));
+        for finding in unclassified.iter().take(MAX_FINDINGS_TO_PRINT) {
+            output.push_str(&format!(
+                "{}:{} [{}] {}\n",
+                finding.path, finding.line, finding.family, finding.snippet
+            ));
+        }
+    }
+    if !unused.is_empty() {
+        output.push_str(&format!(
+            "ambient fact boundary found {} allowlist entries that classify no finding; remove them from {}:\n",
+            unused.len(),
+            ALLOWLIST_PATH
+        ));
+        for entry in unused {
+            output.push_str(&format!(
+                "path_glob={} pattern_family={}\n",
+                entry.path_glob, entry.pattern_family
+            ));
+        }
     }
     output
 }
@@ -419,6 +462,24 @@ entries | Array AllowlistEntry = [
     let core_findings = scan_text("src/core.rs", "let now = Utc::now();");
     if unclassified_findings(&core_findings, &parsed).is_empty() {
         return Err("self-test expected core clock finding to fail".to_string());
+    }
+
+    if !unused_entries(&shell_findings, &parsed).is_empty() {
+        return Err("self-test expected the shell entry to be used".to_string());
+    }
+    let unused = unused_entries(&core_findings, &parsed);
+    let rendered = render_violations(&[], &unused);
+    if unused.len() != 1
+        || !rendered.contains("path_glob=src/shell.rs pattern_family=ambient_clock")
+    {
+        return Err("self-test expected an entry with no finding to fail".to_string());
+    }
+
+    if !scan_text("src/core.rs", "Operand::Const(value) => value,").is_empty() {
+        return Err("self-test expected `Operand::` not to match `rand::`".to_string());
+    }
+    if scan_text("src/core.rs", "let x: u8 = rand::random();").is_empty() {
+        return Err("self-test expected `rand::` to match".to_string());
     }
 
     let missing_reason = allowlist.replace(

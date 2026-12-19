@@ -47,12 +47,6 @@ pub struct NodePositionUpdateFacts<'a> {
     pub position: NodePositionFacts,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InputSourceUpdateFacts<'a> {
-    pub node_id: &'a str,
-    pub source_node_id: Option<&'a str>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
@@ -76,9 +70,6 @@ pub enum PipelineCodecError {
 
     #[error("maximum pipeline nodes reached")]
     NodeCapacityExceeded,
-
-    #[error("pipeline node '{node_id}' input source node id must not be empty")]
-    EmptyInputSourceNodeId { node_id: String },
 }
 
 pub fn plan_add_node(facts: NodeAddFacts<'_>) -> Result<NodeAddPlan, PipelineCodecError> {
@@ -129,21 +120,8 @@ pub fn plan_node_position_update(
     })
 }
 
-pub fn plan_input_source_update(
-    facts: InputSourceUpdateFacts<'_>,
-) -> Result<NodeUpdatePlan, PipelineCodecError> {
-    if facts.source_node_id == Some("") {
-        return Err(PipelineCodecError::EmptyInputSourceNodeId {
-            node_id: facts.node_id.to_string(),
-        });
-    }
-    Ok(NodeUpdatePlan {
-        node_id: facts.node_id.to_string(),
-    })
-}
-
 fn validate_node_identity(facts: NodeIdentityFacts<'_>) -> Result<(), PipelineCodecError> {
-    if facts.id.is_empty() {
+    if facts.id.trim().is_empty() {
         return Err(PipelineCodecError::EmptyNodeId);
     }
     if facts.name.is_empty() {

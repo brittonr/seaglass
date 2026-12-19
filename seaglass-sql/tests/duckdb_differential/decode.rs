@@ -91,7 +91,7 @@ fn epoch_days_to_date(days: i32) -> String {
 
 /// Renders a DuckDB time or timestamp unit tuple in the engine's canonical
 /// date surface: a whole-day timestamp renders as `YYYY-MM-DD` (matching the
-/// official-answer date tokens), otherwise as a UTC datetime string.
+/// pinned HF date tokens), otherwise as a UTC datetime string.
 fn format_time_unit(unit: duckdb::types::TimeUnit, value: i64) -> String {
     const MICROS_PER_SECOND: i64 = 1_000_000;
     const MICROS_PER_MILLIS: i64 = 1_000;

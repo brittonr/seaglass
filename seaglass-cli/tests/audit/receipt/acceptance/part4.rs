@@ -1,5 +1,5 @@
 fn assert_replay_receipt_identity(receipt: &serde_json::Value) {
-    assert_eq!(receipt["schema_version"], 1);
+    assert_eq!(receipt["schema_version"], 3);
     assert_eq!(
         receipt["execution_timestamp"],
         NORMALIZED_EXECUTION_TIMESTAMP

@@ -37,15 +37,15 @@ fn Toggle(mode: String, toggle_output_mode: EventHandler<MouseEvent>) -> Element
             button { class: copy.button_class, onclick: toggle_output_mode,
                 seaglass_ui::components::Icon {
                     icon,
-                    dimension_px: seaglass_ui::components::icon::IconSize::Small,
+                    dimension_px: seaglass_ui::components::icons::IconSize::Small,
                 }
                 span { "{copy.label_text}" }
             }
             seaglass_ui::components::Tooltip { tooltip: copy.tooltip,
                 div { class: "inline-flex",
                     seaglass_ui::components::Icon {
-                        icon: seaglass_ui::components::icon::IconName::Info,
-                        dimension_px: seaglass_ui::components::icon::IconSize::Small,
+                        icon: seaglass_ui::components::icons::IconName::Info,
+                        dimension_px: seaglass_ui::components::icons::IconSize::Small,
                     }
                 }
             }
@@ -81,10 +81,10 @@ fn ColumnInput(
     }
 }
 
-fn icon_for_mode(mode: &str) -> seaglass_ui::components::icon::IconName {
+fn icon_for_mode(mode: &str) -> seaglass_ui::components::icons::IconName {
     match mode {
-        "replace" => seaglass_ui::components::icon::IconName::Refresh,
-        "new_column" => seaglass_ui::components::icon::IconName::Add,
-        _ => seaglass_ui::components::icon::IconName::Info,
+        "replace" => seaglass_ui::components::icons::IconName::Refresh,
+        "new_column" => seaglass_ui::components::icons::IconName::Add,
+        _ => seaglass_ui::components::icons::IconName::Info,
     }
 }

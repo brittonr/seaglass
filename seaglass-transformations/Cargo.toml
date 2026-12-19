@@ -14,9 +14,6 @@ seaglass-types = { path = "../seaglass-types" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
 seaglass-transform-polars = { path = "../seaglass-transform-polars" }
 
-# Nickel evaluation
-seaglass-nickel = { path = "../seaglass-nickel" }
-
 # Expression evaluation
 seaglass-sql = { path = "../seaglass-sql" }
 sqlparser = "0.39"

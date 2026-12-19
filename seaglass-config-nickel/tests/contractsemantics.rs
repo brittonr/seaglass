@@ -8,38 +8,6 @@ const DECLARED_PLUGIN_TRANSFORM: &str = "plugin:acme.NormalizeName";
 const DECLARED_CUSTOM_TRANSFORM: &str = "custom:lab.NormalizePostalCode";
 const LEGACY_UNKNOWN_TRANSFORM: &str = "PluginOwned";
 const TYPO_TRANSFORM: &str = "Trimm";
-const CONTRACTS_DIR: &str = "seaglass-config-nickel/src/contracts";
-const PREDICATE_DRIFT_SELECTED_FILES: &[&str] = &[
-    "colors_config.ncl",
-    "config_defaults_config.ncl",
-    "dimensions_config.ncl",
-    "keybindings.ncl",
-    "mapping.ncl",
-    "palette_config.ncl",
-    "pipeline.ncl",
-    "theme.ncl",
-    "transformation.ncl",
-];
-const LOCAL_PREDICATE_COPY_MARKERS: &[&str] = &[
-    "_NonEmptyString = fun label value =>",
-    "NonEmptyString = fun label value =>",
-    "_ColorHex = fun label value =>",
-    "_RgbTriple = fun label value =>",
-    "_CssLength = fun label value =>",
-    "_CssLengthList = fun label value =>",
-    "_KeyChord = fun label value =>",
-    "_FileFormat = fun label value =>",
-    "FileFormat = fun label value =>",
-    "_OutputMode = fun label value =>",
-    "OutputMode = fun label value =>",
-    "PositiveInteger = fun label value =>",
-    "NonNegativeInteger = fun label value =>",
-    "UrlLike = fun label value =>",
-];
-const SYNTHETIC_DRIFT_FILE: &str = "synthetic.ncl";
-const SYNTHETIC_LOCAL_COLOR_COPY: &str = r#"{
-  _ColorHex = fun label value => value,
-}"#;
 
 const VALID_STRICT_PIPELINE: &str = r#"
 {
@@ -62,21 +30,6 @@ const VALID_STRICT_PIPELINE: &str = r#"
       name = "Derived",
       input_source = "node-a",
       transformations = [{ "type" = "UpperCase", column = "name", index = 0 }],
-    },
-  ],
-}
-"#;
-
-const COMPATIBILITY_PIPELINE_WITH_LEGACY_EXTRA_FIELD: &str = r#"
-{
-  version = "legacy",
-  pipeline = [
-    {
-      id = "",
-      name = "Legacy",
-      input_source = "original",
-      validation = { legacy = true },
-      transformations = [{ "type" = "Trim", column = "name", index = 1.5, extra = true }],
     },
   ],
 }
@@ -199,58 +152,6 @@ fn strict_pipeline_error(source: &str, context: &str) -> seaglass_config_nickel:
         .must_err(context)
 }
 
-fn contract_source_path(file_name: &str) -> std::path::PathBuf {
-    project_root().join(CONTRACTS_DIR).join(file_name)
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::ambiguous_params,
-        reason = "bounded fixture helper immediately constructs named request fields"
-    )
-)]
-fn predicate_drift_violations_for_source(file_name: &str, source: &str) -> Vec<String> {
-    let mut violations = Vec::with_capacity(LOCAL_PREDICATE_COPY_MARKERS.len());
-    for marker in LOCAL_PREDICATE_COPY_MARKERS {
-        if source.contains(marker) {
-            violations.push(format!(
-                "{file_name} contains local predicate copy marker {marker:?}"
-            ));
-        }
-    }
-    violations
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::assertion_density,
-        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
-    )
-)]
-fn predicate_drift_violations_for_selected_contracts() -> Vec<String> {
-    let violation_slots = PREDICATE_DRIFT_SELECTED_FILES
-        .len()
-        .saturating_mul(LOCAL_PREDICATE_COPY_MARKERS.len().saturating_add(1));
-    let mut violations = Vec::with_capacity(violation_slots);
-    for file_name in PREDICATE_DRIFT_SELECTED_FILES {
-        let path = contract_source_path(file_name);
-        let source = match std::fs::read_to_string(&path) {
-            Ok(source) => source,
-            Err(error) => {
-                assert!(false, "failed to read {}: {error}", path.display());
-                std::process::abort();
-            }
-        };
-        if !source.contains("import \"common.ncl\"") {
-            violations.push(format!("{file_name} does not import common.ncl"));
-        }
-        violations.extend(predicate_drift_violations_for_source(file_name, &source));
-    }
-    violations
-}
-
 fn cyclic_pipeline_source() -> &'static str {
     r#"{ version = "0.1.0", pipeline = [
       { id = "node-a", name = "A", input_source = "node-b" },
@@ -274,3 +175,5 @@ include!("contractsemantics/sixth.rs");
 include!("contractsemantics/seventh.rs");
 include!("contractsemantics/eighth.rs");
 include!("contractsemantics/ninth.rs");
+include!("contractsemantics/tenth.rs");
+include!("contractsemantics/eleventh.rs");

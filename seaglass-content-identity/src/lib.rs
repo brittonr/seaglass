@@ -54,6 +54,8 @@ pub use writer::{FieldName, HashMaterialWriter};
 pub const BLAKE3_256_ALGORITHM: &str = "blake3-256";
 pub const BLAKE3_KEYED_256_ALGORITHM: &str = "blake3-keyed-256";
 pub const CANONICAL_BYTES_CANONICALIZATION: &str = "seaglass.raw-bytes.v2";
+/// Typed, chunk-layout-independent column value streams for DataFrame digests.
+pub const DATAFRAME_TYPED_COLUMNS_CANONICALIZATION: &str = "seaglass.dataframe-typed-columns.v1";
 pub const FRAMED_MATERIAL_CANONICALIZATION: &str = "seaglass.framed-material.v2";
 pub const PRESERVES_PACKED_CANONICALIZATION: &str = "seaglass.preserves-packed.v2";
 pub const RUNTIME_CACHE_KEY_VERSION: &str = "v3";

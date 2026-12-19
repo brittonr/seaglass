@@ -70,14 +70,14 @@ const COMPOSED_TEMPLATE: &str = r#"let T = import "transforms.ncl" in
 let P = import "patterns.ncl" in
 
 # Reusable node template: trim + uppercase a column
-let clean_node = fun id_val col_name source =>
-  P.node_from id_val "Clean %{col_name}" source (T.clean_text col_name)
+let clean_node = fun id_val col_name =>
+  P.node id_val "Clean %{col_name}" (T.clean_text col_name)
 in
 
-P.pipeline "0.1.0" "Composed pipeline" [
-  clean_node "node_1" "name" "original",
-  clean_node "node_2" "address" "node_1",
-]
+P.pipeline "0.1.0" "Composed pipeline" (P.chain_from "original" [
+  clean_node "node_1" "name",
+  clean_node "node_2" "address",
+])
 & P.csv_io "input.csv" "output.csv"
 "#;
 
@@ -88,13 +88,11 @@ let P = import "patterns.ncl" in
 let columns = ["name", "email", "address"] in
 
 let make_node = fun idx col =>
-  let id_val = "node_%{std.to_string (idx + 1)}" in
-  let source = if idx == 0 then "original" else "node_%{std.to_string idx}" in
-  P.node_from id_val "Clean %{col}" source (T.clean_text col)
+  P.node "node_%{std.to_string (idx + 1)}" "Clean %{col}" (T.clean_text col)
 in
 
 P.pipeline "0.1.0" "Parameterized cleaning pipeline" (
-  std.array.map_with_index make_node columns
+  P.chain_from "original" (std.array.map_with_index make_node columns)
 )
 & P.csv_io "input.csv" "output.csv"
 "#;

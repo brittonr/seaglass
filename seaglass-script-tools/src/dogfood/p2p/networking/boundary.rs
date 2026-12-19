@@ -4,7 +4,7 @@ const CHECKLIST_DOC: &str = "docs/dogfood-p2p-networking-readiness.md";
 const RELEASE_READINESS_DOC: &str = "docs/dogfood-release-readiness.md";
 const SUPPORTED_SURFACE_DOC: &str = "docs/dogfood-supported-surface.md";
 const RELEASE_RAIL_LAUNCHER: &str = "scripts/dogfood-release-readiness.sh";
-const RELEASE_RAIL_SOURCE: &str = "seaglass-script-tools/src/dogfood/release/readiness.rs";
+const RELEASE_RAIL_SOURCE_DIR: &str = "seaglass-script-tools/src/dogfood/release/readiness";
 const HARNESS_GATE: &str = "scripts/check-dogfood-p2p-networking-harness.sh";
 const CAPTURE_GATE: &str = "scripts/capture-dogfood-p2p-networking.sh";
 const TARGET_BOUNDARY: &str = "local-iroh-two-peer-agent-rpc-no-relay";
@@ -130,7 +130,7 @@ pub fn check(repo_root: &std::path::Path) -> Result<Report> {
     let readiness_text = io::text(repo_root, RELEASE_READINESS_DOC)?;
     let surface_doc_text = io::text(repo_root, SUPPORTED_SURFACE_DOC)?;
     let release_launcher = io::text(repo_root, RELEASE_RAIL_LAUNCHER)?;
-    let release_source = io::text(repo_root, RELEASE_RAIL_SOURCE)?;
+    let release_source = io::rust_tree(repo_root, RELEASE_RAIL_SOURCE_DIR)?;
     let release_contract = format!("{release_launcher}\n{release_source}");
     let checklist_doc = io::text(repo_root, CHECKLIST_DOC)?;
 

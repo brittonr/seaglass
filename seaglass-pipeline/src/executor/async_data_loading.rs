@@ -6,9 +6,10 @@
 use crate::schema::IoConfig;
 use polars::prelude::*;
 use seaglass_data_io::file_formats::{
-    FileFormat, TabularFileBoundary, TabularFileDirection, TabularFilePlatform,
-    ensure_tabular_path_supported,
+    ensure_tabular_path_supported, FileFormat, TabularFileBoundary, TabularFileDirection,
+    TabularFilePlatform,
 };
+use seaglass_platform_core::download::payload::{CsvFormulaPolicy, Exported};
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
@@ -23,14 +24,11 @@ use tokio::task::JoinHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::time::timeout;
 
-use super::ExecutorError;
 #[cfg(not(target_arch = "wasm32"))]
 use super::data_loading::admit_multi_input_file_set;
-use super::data_loading::{
-    FileLoadPolicy, append_matching_input_frame, csv_read_options, load_json_from_file_with_policy,
-    validate_input_path,
-};
+use super::data_loading::{append_matching_input_frame, validate_input_path, FileLoadPolicy};
 use super::output_path_policy::RelativeOutputPath;
+use super::ExecutorError;
 
 /// Timeout duration for file operations (30 seconds)
 #[cfg(not(target_arch = "wasm32"))]
@@ -159,6 +157,9 @@ pub enum DataFormat {
     Parquet,
     Json,
     Excel,
+    Xml,
+    /// Arrow IPC; native only.
+    Arrow,
 }
 
 impl DataFormat {
@@ -170,6 +171,8 @@ impl DataFormat {
             "parquet" => Some(DataFormat::Parquet),
             "json" => Some(DataFormat::Json),
             "xlsx" | "xls" | "xlsm" => Some(DataFormat::Excel),
+            "xml" => Some(DataFormat::Xml),
+            "arrow" | "ipc" | "feather" => Some(DataFormat::Arrow),
             _ => None,
         }
     }
@@ -181,7 +184,21 @@ impl DataFormat {
             "parquet" => Ok(DataFormat::Parquet),
             "json" => Ok(DataFormat::Json),
             "excel" | "xlsx" | "xls" => Ok(DataFormat::Excel),
+            "xml" => Ok(DataFormat::Xml),
+            "arrow" | "ipc" | "feather" => Ok(DataFormat::Arrow),
             _ => Err(ExecutorError::UnsupportedFormat(format.to_string())),
+        }
+    }
+
+    /// Functional core: get string representation of the format.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DataFormat::Csv => "CSV",
+            DataFormat::Parquet => "Parquet",
+            DataFormat::Json => "JSON",
+            DataFormat::Excel => "Excel",
+            DataFormat::Xml => "XML",
+            DataFormat::Arrow => "Arrow IPC",
         }
     }
 
@@ -190,7 +207,9 @@ impl DataFormat {
             DataFormat::Csv => Some(FileFormat::Csv),
             DataFormat::Parquet => Some(FileFormat::Parquet),
             DataFormat::Excel => Some(FileFormat::Excel),
-            DataFormat::Json => None,
+            DataFormat::Json => Some(FileFormat::Json),
+            DataFormat::Xml => Some(FileFormat::Xml),
+            DataFormat::Arrow => None,
         }
     }
 
@@ -237,16 +256,40 @@ fn ensure_tabular_boundary_supported(
 pub struct DataLoadConfig {
     pub format: DataFormat,
     pub has_header: bool,
+    pub csv_delimiter: u8,
     pub excel_sheet_name: Option<String>,
+    pub json_row_pointer: Option<String>,
+    pub json_column_paths: Option<std::collections::BTreeMap<String, String>>,
+    pub xml_row_path: Option<String>,
+    pub xml_column_paths: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl DataLoadConfig {
     /// Functional core: create from IoConfig.
     pub fn from_io_config(io_config: &IoConfig) -> Result<Self, ExecutorError> {
+        let format = DataFormat::from_config_string(io_config.input_format.as_str())?;
+        super::data_loading::validate_structured_selectors(
+            format.as_str(),
+            io_config.json_row_pointer.is_some(),
+            io_config.json_column_paths.is_some(),
+            io_config.xml_row_path.is_some(),
+            io_config.xml_column_paths.is_some(),
+        )?;
+        super::data_loading::validate_selector_syntax(io_config)?;
+        let csv_delimiter = if matches!(format, DataFormat::Csv) {
+            super::data_loading::pipeline_csv_delimiter(&io_config.delimiter)?
+        } else {
+            b','
+        };
         Ok(Self {
-            format: DataFormat::from_config_string(io_config.input_format.as_str())?,
+            format,
             has_header: io_config.has_header,
+            csv_delimiter,
             excel_sheet_name: io_config.excel_sheet_name.clone(),
+            json_row_pointer: io_config.json_row_pointer.clone(),
+            json_column_paths: io_config.json_column_paths.clone(),
+            xml_row_path: io_config.xml_row_path.clone(),
+            xml_column_paths: io_config.xml_column_paths.clone(),
         })
     }
 }
@@ -258,6 +301,8 @@ pub enum AsyncFileLoadAdapter {
     Parquet,
     Json,
     Excel,
+    Xml,
+    Arrow,
 }
 
 impl AsyncFileLoadAdapter {
@@ -267,6 +312,8 @@ impl AsyncFileLoadAdapter {
             DataFormat::Parquet => Self::Parquet,
             DataFormat::Json => Self::Json,
             DataFormat::Excel => Self::Excel,
+            DataFormat::Xml => Self::Xml,
+            DataFormat::Arrow => Self::Arrow,
         }
     }
 }
@@ -277,7 +324,12 @@ pub struct AsyncFileLoadFacts {
     pub requested_path: String,
     pub format: DataFormat,
     pub has_header: bool,
+    pub csv_delimiter: u8,
     pub excel_sheet_name: Option<String>,
+    pub json_row_pointer: Option<String>,
+    pub json_column_paths: Option<std::collections::BTreeMap<String, String>>,
+    pub xml_row_path: Option<String>,
+    pub xml_column_paths: Option<std::collections::BTreeMap<String, String>>,
     pub adapter: AsyncFileLoadAdapter,
 }
 
@@ -290,12 +342,24 @@ pub fn plan_async_file_load(
     ensure_tabular_path_supported(path)
         .map_err(|error| ExecutorError::UnsupportedFormat(error.to_string()))?;
     ensure_tabular_boundary_supported(&config.format, TabularFileDirection::Source)?;
+    super::data_loading::validate_structured_selectors(
+        config.format.as_str(),
+        config.json_row_pointer.is_some(),
+        config.json_column_paths.is_some(),
+        config.xml_row_path.is_some(),
+        config.xml_column_paths.is_some(),
+    )?;
 
     Ok(AsyncFileLoadFacts {
         requested_path: path.to_string(),
         format: config.format,
         has_header: config.has_header,
+        csv_delimiter: config.csv_delimiter,
         excel_sheet_name: config.excel_sheet_name.clone(),
+        json_row_pointer: config.json_row_pointer.clone(),
+        json_column_paths: config.json_column_paths.clone(),
+        xml_row_path: config.xml_row_path.clone(),
+        xml_column_paths: config.xml_column_paths.clone(),
         adapter: AsyncFileLoadAdapter::from_format(config.format),
     })
 }
@@ -353,13 +417,27 @@ async fn load_planned_data_from_path_async(
     timeout(FILE_OPERATION_TIMEOUT, async {
         match facts.adapter {
             AsyncFileLoadAdapter::Csv => {
-                load_csv_async(&facts.requested_path, facts.has_header, policy, budget).await
+                load_csv_async(
+                    &facts.requested_path,
+                    facts.has_header,
+                    policy,
+                    budget,
+                    facts.csv_delimiter,
+                )
+                .await
             }
             AsyncFileLoadAdapter::Parquet => {
                 load_parquet_async(&facts.requested_path, policy, budget).await
             }
             AsyncFileLoadAdapter::Json => {
-                load_json_async(&facts.requested_path, policy, budget).await
+                load_json_async(
+                    &facts.requested_path,
+                    policy,
+                    budget,
+                    facts.json_row_pointer.as_deref(),
+                    facts.json_column_paths.as_ref(),
+                )
+                .await
             }
             AsyncFileLoadAdapter::Excel => {
                 load_excel_async(
@@ -370,10 +448,77 @@ async fn load_planned_data_from_path_async(
                 )
                 .await
             }
+            AsyncFileLoadAdapter::Arrow => {
+                load_arrow_async(&facts.requested_path, policy, budget).await
+            }
+            AsyncFileLoadAdapter::Xml => {
+                load_xml_async(
+                    &facts.requested_path,
+                    policy,
+                    budget,
+                    facts.xml_row_path.as_deref(),
+                    facts.xml_column_paths.as_ref(),
+                )
+                .await
+            }
         }
     })
     .await
     .map_err(|_| async_file_load_timeout_error(&requested_path))?
+}
+
+/// Native Arrow IPC read on the blocking pool.
+#[cfg(not(target_arch = "wasm32"))]
+async fn load_arrow_async(
+    path: &str,
+    policy: &FileLoadPolicy,
+    budget: &BlockingDataLoadBudget,
+) -> Result<DataFrame, ExecutorError> {
+    let approved_path = validate_input_path(path, policy)?;
+    spawn_blocking_with_budget(budget, "Arrow IPC load", move || {
+        let file = std::fs::File::open(&approved_path)
+            .map_err(|e| ExecutorError::IoError(format!("Failed to open Arrow IPC file: {e}")))?;
+        IpcReader::new(file)
+            .finish()
+            .map_err(|e| ExecutorError::DataLoading(format!("Failed to parse Arrow IPC: {e}")))
+    })
+    .await
+}
+
+/// Native Arrow IPC write on the blocking pool.
+#[cfg(not(target_arch = "wasm32"))]
+async fn save_arrow_async(df: &DataFrame, path: RelativeOutputPath) -> Result<(), ExecutorError> {
+    use tokio::task;
+
+    let mut dataframe = df.clone();
+    task::spawn_blocking(move || -> Result<(), ExecutorError> {
+        let file = crate::executor::output_path_policy::open_default_output_file(&path, false)
+            .map_err(|e| ExecutorError::IoError(format!("Failed to create Arrow IPC file: {e}")))?;
+        IpcWriter::new(file)
+            .finish(&mut dataframe)
+            .map_err(|e| ExecutorError::DataLoading(format!("Failed to write Arrow IPC: {e}")))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ExecutorError::IoError(format!("Task join error: {e}")))?
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn load_arrow_async(
+    _path: &str,
+    _policy: &FileLoadPolicy,
+    _budget: &BlockingDataLoadBudget,
+) -> Result<DataFrame, ExecutorError> {
+    Err(ExecutorError::UnsupportedFormat(
+        "Arrow IPC files are not read in the web build; use parquet or csv".to_string(),
+    ))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn save_arrow_async(_df: &DataFrame, _path: RelativeOutputPath) -> Result<(), ExecutorError> {
+    Err(ExecutorError::UnsupportedFormat(
+        "Arrow IPC files are not written in the web build; use parquet or csv".to_string(),
+    ))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -401,7 +546,7 @@ pub async fn load_data_from_path_async(
 pub async fn load_input_data_async(
     pipeline: &crate::schema::Pipeline,
 ) -> Result<DataFrame, ExecutorError> {
-    let policy = FileLoadPolicy::for_input_files(&pipeline.io.input_files);
+    let policy = FileLoadPolicy::for_input_files(pipeline.io.input_files());
     load_input_data_async_with_policy(pipeline, &policy).await
 }
 
@@ -411,22 +556,22 @@ pub async fn load_input_data_async_with_policy(
 ) -> Result<DataFrame, ExecutorError> {
     validate_io_config(&pipeline.io)?;
     let config = DataLoadConfig::from_io_config(&pipeline.io)?;
-    let mut input_files = pipeline.io.input_files.iter();
+    let mut input_files = pipeline.io.input_files().iter();
     let first_input = input_files
         .next()
         .ok_or_else(|| ExecutorError::Configuration("No input files specified".to_string()))?;
     info!("Loading data from: {}", first_input);
 
-    if pipeline.io.input_files.len() == 1 {
-        return load_data_from_file_async_with_policy(first_input, &config, policy).await;
+    if pipeline.io.input_files().len() == 1 {
+        return load_data_from_path_async_with_policy(first_input, &config, policy).await;
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    admit_multi_input_file_set(&pipeline.io.input_files, policy)?;
-    let mut combined = load_data_from_file_async_with_policy(first_input, &config, policy).await?;
+    admit_multi_input_file_set(pipeline.io.input_files(), policy)?;
+    let mut combined = load_data_from_path_async_with_policy(first_input, &config, policy).await?;
     for input_file in input_files {
         info!("Loading data from: {}", input_file);
-        let next = load_data_from_file_async_with_policy(input_file, &config, policy).await?;
+        let next = load_data_from_path_async_with_policy(input_file, &config, policy).await?;
         append_matching_input_frame(&mut combined, next, input_file)?;
     }
     Ok(combined)
@@ -477,15 +622,17 @@ async fn load_csv_async(
     has_header: bool,
     policy: &FileLoadPolicy,
     budget: &BlockingDataLoadBudget,
+    delimiter: u8,
 ) -> Result<DataFrame, ExecutorError> {
     let approved_path = validate_input_path(path, policy)?;
+    let approved_label = super::data_loading::input_file_label(&approved_path);
 
     spawn_blocking_with_budget(budget, "CSV load", move || {
-        let file = std::fs::File::open(&approved_path)
+        let mut file = std::fs::File::open(&approved_path)
             .map_err(|e| ExecutorError::IoError(format!("Failed to open CSV file: {e}")))?;
-        csv_read_options(has_header)
-            .into_reader_with_file_handle(file)
-            .finish()
+        super::data_loading::ensure_supported_csv_file(&mut file, &approved_label)?;
+        let options = super::data_loading::csv_read_options_with_delimiter(has_header, delimiter);
+        super::data_loading::read_csv_with_sampled_types(options, file)
             .map_err(|e| ExecutorError::DataLoading(format!("Failed to parse CSV: {e}")))
     })
     .await
@@ -516,14 +663,46 @@ async fn load_json_async(
     path: &str,
     policy: &FileLoadPolicy,
     budget: &BlockingDataLoadBudget,
+    row_pointer: Option<&str>,
+    column_paths: Option<&std::collections::BTreeMap<String, String>>,
 ) -> Result<DataFrame, ExecutorError> {
     let approved_path = validate_input_path(path, policy)?;
     let policy = policy.clone();
+    let row_pointer = row_pointer.map(str::to_owned);
+    let column_paths = column_paths.cloned();
 
     spawn_blocking_with_budget(budget, "JSON load", move || {
         let file = std::fs::File::open(&approved_path)
             .map_err(|e| ExecutorError::IoError(format!("Failed to open JSON file: {e}")))?;
-        load_json_from_file_with_policy(file, &approved_path, &policy)
+        super::data_loading::load_json_from_file_with_mapping(
+            file,
+            &approved_path,
+            &policy,
+            row_pointer.as_deref(),
+            column_paths.as_ref(),
+        )
+    })
+    .await
+}
+#[cfg(not(target_arch = "wasm32"))]
+async fn load_xml_async(
+    path: &str,
+    policy: &FileLoadPolicy,
+    budget: &BlockingDataLoadBudget,
+    row_path: Option<&str>,
+    column_paths: Option<&std::collections::BTreeMap<String, String>>,
+) -> Result<DataFrame, ExecutorError> {
+    let approved_path = validate_input_path(path, policy)?;
+    let policy = policy.clone();
+    let row_path = row_path.map(str::to_owned);
+    let column_paths = column_paths.cloned();
+    spawn_blocking_with_budget(budget, "XML load", move || {
+        super::data_loading::load_generated_xml_data(
+            &approved_path,
+            &policy,
+            row_path.as_deref(),
+            column_paths.as_ref(),
+        )
     })
     .await
 }
@@ -537,6 +716,7 @@ async fn load_excel_async(
     budget: &BlockingDataLoadBudget,
 ) -> Result<DataFrame, ExecutorError> {
     let approved_path = validate_input_path(file_path, policy)?;
+    super::data_loading::ensure_native_excel_source_path_is_supported(&approved_path)?;
     let sheet_name = sheet_name.map(String::from);
 
     // Excel reading is CPU-intensive, offload to blocking thread
@@ -553,15 +733,15 @@ async fn load_excel_async(
 
 /// Functional core: validate pipeline IO configuration.
 pub fn validate_io_config(io_config: &IoConfig) -> Result<(), ExecutorError> {
-    if io_config.input_files.is_empty() {
+    if io_config.input_files().is_empty() {
         return Err(ExecutorError::Configuration(
             "No input files specified".to_string(),
         ));
     }
 
     // Validate format and every configured input path before executor I/O.
-    DataFormat::from_config_string(io_config.input_format.as_str())?;
-    for input_file in &io_config.input_files {
+    DataLoadConfig::from_io_config(io_config)?;
+    for input_file in io_config.input_files() {
         ensure_tabular_path_supported(input_file)
             .map_err(|error| ExecutorError::UnsupportedFormat(error.to_string()))?;
     }
@@ -575,7 +755,7 @@ pub async fn save_output_async(
     df: &DataFrame,
     output_file: &str,
     format: Option<&str>,
-) -> Result<(), ExecutorError> {
+) -> Result<Exported<()>, ExecutorError> {
     debug_assert!(
         !output_file.trim().is_empty(),
         "output file must not be empty"
@@ -607,10 +787,16 @@ pub async fn save_output_async(
             DataFormat::Parquet => save_parquet_async(df, output_path.clone()).await,
             DataFormat::Json => save_json_async(df, output_path.clone()).await,
             DataFormat::Excel => save_excel_async(df, output_path).await,
+            DataFormat::Xml => save_xml_async(df, output_path).await,
+            DataFormat::Arrow => save_arrow_async(df, output_path).await,
         }
     })
     .await
-    .map_err(|_| ExecutorError::IoError(format!("Timeout saving file: {output_file}")))?
+    .map_err(|_| ExecutorError::IoError(format!("Timeout saving file: {output_file}")))??;
+    Ok(match format {
+        DataFormat::Csv => Exported::csv((), CsvFormulaPolicy::Escape),
+        _ => Exported::other(()),
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -633,12 +819,19 @@ async fn save_csv_async(df: &DataFrame, path: RelativeOutputPath) -> Result<(), 
 
     let dataframe = df.clone();
     task::spawn_blocking(move || {
+        let mut write_df = seaglass_dataframe_model::csv_formula::apply_csv_formula_policy(
+            &dataframe,
+            seaglass_platform_core::download::payload::CsvFormulaPolicy::Escape,
+        )
+        .map_err(|error| {
+            ExecutorError::DataLoading(format!("Failed to apply CSV formula policy: {error}"))
+        })?;
         let file = crate::executor::output_path_policy::open_default_output_file(&path, false)
             .map_err(|e| ExecutorError::IoError(format!("Failed to create CSV file: {e}")))?;
 
         CsvWriter::new(file)
             .include_header(true)
-            .finish(&mut dataframe.clone())
+            .finish(&mut write_df)
             .map_err(|e| ExecutorError::DataLoading(format!("Failed to write CSV: {e}")))
     })
     .await
@@ -684,27 +877,34 @@ async fn save_json_async(df: &DataFrame, path: RelativeOutputPath) -> Result<(),
     .map_err(|e| ExecutorError::IoError(format!("Task join error: {e}")))?
 }
 
-/// Imperative shell: save DataFrame as native Excel XLSX format asynchronously.
+/// Imperative shell: save native XLSX or BIFF8 XLS asynchronously.
 #[cfg(not(target_arch = "wasm32"))]
 async fn save_excel_async(df: &DataFrame, path: RelativeOutputPath) -> Result<(), ExecutorError> {
-    use crate::executor::data_format::write_excel_file;
+    use crate::executor::data_format::{write_dataframe_to_file, DataFrameWriteTarget};
     use tokio::task;
 
-    if path
-        .as_path()
-        .to_string_lossy()
-        .to_lowercase()
-        .ends_with(".xls")
-    {
-        return Err(ExecutorError::UnsupportedFormat(
-            "legacy .xls export is not supported; write .xlsx Excel workbooks instead".to_string(),
-        ));
-    }
-
     let mut dataframe = df.clone();
-    task::spawn_blocking(move || write_excel_file(&mut dataframe, &path))
-        .await
-        .map_err(|e| ExecutorError::IoError(format!("Task join error: {e}")))?
+    let exported = task::spawn_blocking(move || {
+        write_dataframe_to_file(&mut dataframe, DataFrameWriteTarget::new(&path, "excel"))
+    })
+    .await
+    .map_err(|e| ExecutorError::IoError(format!("Task join error: {e}")))??;
+    debug_assert_eq!(exported.csv_formula_policy, None);
+    let () = exported.content;
+    Ok(())
+}
+#[cfg(not(target_arch = "wasm32"))]
+async fn save_xml_async(df: &DataFrame, path: RelativeOutputPath) -> Result<(), ExecutorError> {
+    use crate::executor::data_format::{write_dataframe_to_file, DataFrameWriteTarget};
+    let mut dataframe = df.clone();
+    let exported = tokio::task::spawn_blocking(move || {
+        write_dataframe_to_file(&mut dataframe, DataFrameWriteTarget::new(&path, "xml"))
+    })
+    .await
+    .map_err(|error| ExecutorError::IoError(format!("Task join error: {error}")))??;
+    debug_assert_eq!(exported.csv_formula_policy, None);
+    let () = exported.content;
+    Ok(())
 }
 
 /// Functional core: WASM stub — file saving not supported.
@@ -713,7 +913,7 @@ pub async fn save_output_async(
     _df: &DataFrame,
     output_file: &str,
     _format: Option<&str>,
-) -> Result<(), ExecutorError> {
+) -> Result<Exported<()>, ExecutorError> {
     ensure_tabular_path_supported(output_file)
         .map_err(|error| ExecutorError::UnsupportedFormat(error.to_string()))?;
     Err(ExecutorError::UnsupportedFormat(
@@ -732,7 +932,12 @@ mod tests {
         let config = DataLoadConfig {
             format: DataFormat::Csv,
             has_header: true,
+            csv_delimiter: b',',
             excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
         };
         let error = plan_async_file_load("missing-source.pr", &config)
             .expect_err("Preserves async source must fail during pure planning");
@@ -775,7 +980,12 @@ mod tests {
         DataLoadConfig {
             format: DataFormat::Csv,
             has_header: true,
+            csv_delimiter: b',',
             excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
         }
     }
 
@@ -783,7 +993,12 @@ mod tests {
         DataLoadConfig {
             format: DataFormat::Json,
             has_header: true,
+            csv_delimiter: b',',
             excel_sheet_name: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
         }
     }
 
@@ -804,7 +1019,12 @@ mod tests {
         let config = DataLoadConfig {
             format: DataFormat::Excel,
             has_header: true,
+            csv_delimiter: b',',
             excel_sheet_name: Some(TEST_EXCEL_SHEET.to_string()),
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
         };
         let facts = plan_async_file_load(TEST_CSV_PATH, &config)?;
 
@@ -826,18 +1046,15 @@ mod tests {
     }
 
     #[test]
-    fn async_file_load_config_rejects_unsupported_format() {
+    fn async_file_load_config_accepts_the_arrow_format() {
         let io_config = IoConfig {
-            input_format: seaglass_types::parsed::ParsedFileFormat::Arrow,
+            input_format: seaglass_kernel::pipeline::ParsedFileFormat::Arrow,
             ..IoConfig::default()
         };
-        let error = DataLoadConfig::from_io_config(&io_config)
-            .expect_err("unsupported async input format should fail before loading");
+        let config =
+            DataLoadConfig::from_io_config(&io_config).expect("arrow is an accepted file format");
 
-        assert!(
-            matches!(error, ExecutorError::UnsupportedFormat(ref format) if format == "arrow"),
-            "unexpected error: {error}"
-        );
+        assert!(matches!(config.format, DataFormat::Arrow));
     }
 
     #[tokio::test]
@@ -856,13 +1073,83 @@ mod tests {
         .await?;
 
         assert_eq!(dataframe.height(), EXPECTED_CSV_ROW_COUNT);
-        assert!(
-            dataframe
-                .column(TEST_NAME_COLUMN)?
-                .get(0)?
-                .to_string()
-                .contains("Ada")
+        assert!(dataframe
+            .column(TEST_NAME_COLUMN)?
+            .get(0)?
+            .to_string()
+            .contains("Ada"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn async_csv_load_refuses_utf16_input() {
+        let input = test_async_input_file("utf16-csv", ".csv", "");
+        let mut utf16 = vec![0xFF, 0xFE];
+        for unit in "id,name\n1,Ada\n".encode_utf16() {
+            utf16.extend(unit.to_le_bytes());
+        }
+        std::fs::write(input.path(), utf16).expect("write UTF-16 fixture");
+        let input_path = input.path().to_string_lossy().to_string();
+        let policy = FileLoadPolicy::for_input_files(std::slice::from_ref(&input_path));
+        let budget = BlockingDataLoadBudget::default_native();
+
+        let error = load_data_from_path_async_with_policy_and_budget(
+            &input_path,
+            &csv_load_config(),
+            &policy,
+            &budget,
+        )
+        .await
+        .expect_err("a UTF-16 file is refused");
+
+        assert!(error.to_string().contains("UTF-16"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn async_csv_load_widens_columns_after_the_type_sample() -> Result<(), ExecutorError> {
+        let rows: Vec<String> = (0..150).map(|row| row.to_string()).collect();
+        let csv = format!("reading\n{}\nn/a\n", rows.join("\n"));
+        let input = test_async_input_file("late-text", ".csv", &csv);
+        let input_path = input.path().to_string_lossy().to_string();
+        let policy = FileLoadPolicy::for_input_files(std::slice::from_ref(&input_path));
+        let budget = BlockingDataLoadBudget::default_native();
+
+        let dataframe = load_data_from_path_async_with_policy_and_budget(
+            &input_path,
+            &csv_load_config(),
+            &policy,
+            &budget,
+        )
+        .await?;
+
+        assert_eq!(dataframe.height(), 151);
+        assert_eq!(
+            dataframe.column("reading")?.dtype(),
+            &polars::prelude::DataType::String
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn async_csv_load_keeps_zero_padded_identifiers_as_text() -> Result<(), ExecutorError> {
+        let input = test_async_input_file("zero-padded", ".csv", "zip\n01234\n90210\n");
+        let input_path = input.path().to_string_lossy().to_string();
+        let policy = FileLoadPolicy::for_input_files(std::slice::from_ref(&input_path));
+        let budget = BlockingDataLoadBudget::default_native();
+
+        let dataframe = load_data_from_path_async_with_policy_and_budget(
+            &input_path,
+            &csv_load_config(),
+            &policy,
+            &budget,
+        )
+        .await?;
+
+        assert_eq!(
+            dataframe.column("zip")?.dtype(),
+            &polars::prelude::DataType::String
+        );
+        assert_eq!(dataframe.column("zip")?.str()?.get(0), Some("01234"));
         Ok(())
     }
 
@@ -875,8 +1162,8 @@ mod tests {
             second.path().to_string_lossy().to_string(),
         ];
         let mut pipeline = crate::schema::Pipeline::new();
-        pipeline.io.input_files = input_files.clone();
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(input_files.clone());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         pipeline.io.has_header = true;
         let policy = FileLoadPolicy::for_input_files(&input_files);
 
@@ -1105,5 +1392,93 @@ mod tests {
         })
         .await
         .expect("permit should be released after blocking work completes");
+    }
+    #[tokio::test]
+    async fn async_excel_sink_writes_real_biff8_and_rejects_nested_values() {
+        use calamine::{Data, Reader, Xls};
+
+        std::fs::create_dir_all("target/tmp").unwrap();
+        let directory = tempfile::Builder::new().tempdir_in("target/tmp").unwrap();
+        let relative_directory = directory
+            .path()
+            .strip_prefix(std::env::current_dir().unwrap())
+            .expect("test directory should be beneath the working directory");
+        let output = relative_directory.join("async.xls");
+        let output = output.to_string_lossy().into_owned();
+        let dataframe = df!("name" => ["Ada"], "score" => [3_i32]).unwrap();
+        let exported = save_output_async(&dataframe, &output, Some("excel"))
+            .await
+            .unwrap();
+        assert_eq!(exported.csv_formula_policy, None);
+        let bytes = std::fs::read(&output).unwrap();
+        assert!(bytes.starts_with(&seaglass_data_io::spreadsheet::XLS_COMPOUND_FILE_SIGNATURE));
+        let mut reader = Xls::new(std::io::Cursor::new(bytes)).unwrap();
+        let sheet = reader.worksheet_range("Data").unwrap();
+        assert_eq!(sheet.get((1, 0)), Some(&Data::String("Ada".to_string())));
+
+        let rejected = relative_directory
+            .join("rejected.xls")
+            .to_string_lossy()
+            .into_owned();
+        let nested = DataFrame::new(
+            1,
+            vec![Series::new("tags".into(), [Series::new("".into(), [1_i32])]).into()],
+        )
+        .unwrap();
+
+        let error = save_output_async(&nested, &rejected, Some("xls"))
+            .await
+            .expect_err("nested cells should be rejected");
+        assert!(matches!(error, ExecutorError::DataLoading(_)));
+        assert!(!std::path::Path::new(&rejected).exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn async_csv_export_escapes_decoded_formula_before_creating_output() {
+        std::fs::create_dir_all("target/tmp").expect("test directory");
+        let directory = tempfile::Builder::new()
+            .tempdir_in("target/tmp")
+            .expect("temporary output directory");
+        let cwd = std::env::current_dir().expect("current directory");
+        let relative_directory = directory
+            .path()
+            .strip_prefix(&cwd)
+            .unwrap_or(directory.path());
+        let output = relative_directory
+            .join("result.csv")
+            .to_string_lossy()
+            .into_owned();
+        let dataframe = df!(
+            "text" => ["\r=HYPERLINK(\"https://example.invalid\",\"click\")", "benign"],
+            "amount" => [-7_i32, 2_i32]
+        )
+        .expect("fixture");
+        let exported = save_output_async(&dataframe, &output, Some("csv"))
+            .await
+            .expect("CSV export");
+        assert_eq!(exported.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
+        let decoded = CsvReader::new(std::fs::File::open(&output).expect("published CSV file"))
+            .finish()
+            .expect("CSV should decode");
+        let text = decoded
+            .column("text")
+            .expect("text")
+            .str()
+            .expect("strings");
+        assert_eq!(
+            text.get(0),
+            Some("'\r=HYPERLINK(\"https://example.invalid\",\"click\")")
+        );
+        assert_eq!(text.get(1), Some("benign"));
+        assert_eq!(
+            decoded
+                .column("amount")
+                .expect("amount")
+                .i64()
+                .expect("integers")
+                .get(0),
+            Some(-7)
+        );
     }
 }

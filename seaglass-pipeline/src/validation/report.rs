@@ -1,17 +1,18 @@
 //! Validation reports from the model owner with a Polars conversion extension.
 
-pub use seaglass_types::pipeline::validation_report::LogLevel;
 pub use seaglass_types::pipeline::validation_report::LogEntry;
-pub use seaglass_types::pipeline::validation_report::ValidationReportBoundaryOwner;
+pub use seaglass_types::pipeline::validation_report::LogLevel;
+pub use seaglass_types::pipeline::validation_report::ValidationReport;
 pub use seaglass_types::pipeline::validation_report::ValidationReportBoundaryError;
+pub use seaglass_types::pipeline::validation_report::ValidationReportBoundaryOwner;
 pub use seaglass_types::pipeline::validation_report::ValidationReportIssueCounts;
 pub use seaglass_types::pipeline::validation_report::ValidationReportSummaryFacts;
-pub use seaglass_types::pipeline::validation_report::ValidationReport;
 
 use polars::prelude::*;
 type ErrorRecord = seaglass_types::pipeline::validation_error::ValidationErrorRecord;
 
-/// Extension: export validation errors as a DataFrame for analysis (requires Polars).
+/// Extension: export sampled validation errors as a DataFrame for analysis.
+/// Use `issue_counts` and `omitted_issue_counts` to distinguish samples from totals.
 pub trait ValidationReportDataFrame {
     fn to_dataframe(&self) -> Result<DataFrame, PolarsError>;
 }

@@ -17,9 +17,10 @@
 )]
 //! TPC-H scale-1 SQL correctness rail.
 //!
-//! Loads the hash-verified fixture cache, registers the eight TPC-H tables,
-//! runs the supported adapted query set through the public SQL engine, and
-//! compares results to the official answer files. Skips with an explicit
+//! Loads the pinned fixture cache, registers the eight TPC-H tables, and
+//! runs all 22 adapted queries through the public SQL engine. Compares
+//! 21 against pinned HF answers and q17 against the TPC-H v2.17.2
+//! qualification sample. Skips with an explicit
 //! diagnostic when fixtures are absent unless SEAGLASS_TPCH_REQUIRE=1.
 //!
 //! Run:
@@ -74,19 +75,13 @@ fn main_result() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut failures = Vec::new();
     for (query_id, sql) in SUPPORTED_QUERIES {
-        let answer_path = fixture_dir
-            .join(ANSWERS_DIR_NAME)
-            .join(format!("{query_id}.out"));
+        let answer_path = answer_path_for_query(&repo_root, &fixture_dir, query_id)?;
         match run_supported_query(&mut engine, sql, query_id, &answer_path) {
             Ok(summary) => {
                 println!("tpch {query_id}: PASS ({summary})");
             }
             Err(reason) => failures.push(format!("{query_id}: {reason}")),
         }
-    }
-
-    for (query_id, reason) in DEFERRED_QUERIES {
-        println!("tpch {query_id}: DEFERRED ({reason})");
     }
 
     if failures.is_empty() {
@@ -108,6 +103,50 @@ fn main_result() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn tpch_supported_queries_match_reference_answers() -> Result<(), Box<dyn std::error::Error>> {
     main_result()
+}
+
+/// Keeps a second, independently computed numeric oracle for q17's inputs.
+/// The main correctness rail validates q17 against TPC-H v2.17.2 §2.4.17.4–5.
+#[test]
+fn tpch_q17_matches_independent_pinned_data_reference(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let repo_root = find_repo_root().ok_or("could not locate repository root")?;
+    let Some(fixture_dir) = resolve_fixture_dir(&repo_root) else {
+        return skip_or_require("q17 independent reference requires the pinned TPC-H fixture");
+    };
+    let mut engine = seaglass_sql::engine::create_engine();
+    register_tables(&mut engine, &fixture_dir)?;
+    let actual = engine.execute_sql(Q17_INDEPENDENT_SQL)?;
+    let expected_headers = ["matched_lines", "extendedprice_sum", "avg_yearly"];
+    if actual.get_column_names() != expected_headers {
+        return Err(format!(
+            "q17 independent-reference column order {:?} != {expected_headers:?}",
+            actual.get_column_names()
+        )
+        .into());
+    }
+    let rows = frame_to_rows(&actual)?;
+    if rows.len() != 1 {
+        return Err(format!("q17 independent-reference row count {} != 1", rows.len()).into());
+    }
+    let matched_lines: u64 = rows[0][0].parse()?;
+    let sum: f64 = rows[0][1].parse()?;
+    let avg_yearly: f64 = rows[0][2].parse()?;
+    if matched_lines != 587
+        || (sum - 2_438_842.38).abs() > 0.000_001
+        || (avg_yearly - 348_406.054_285_714_3).abs() > 0.000_000_01
+    {
+        return Err(format!(
+            "q17 independent DuckDB reference mismatch: \
+             lines {matched_lines}, sum {sum}, avg_yearly {avg_yearly}"
+        )
+        .into());
+    }
+    println!(
+        "tpch q17: INDEPENDENT REFERENCE PASS (587 lines, sum 2438842.38, \
+         avg_yearly {avg_yearly}); TPC validation sample is 348406.05"
+    );
+    Ok(())
 }
 
 fn skip_or_require(reason: &str) -> Result<(), Box<dyn std::error::Error>> {

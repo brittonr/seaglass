@@ -1,23 +1,15 @@
 //! Parallel scheduling support for pipeline DAG groups.
 //!
-//! This module exposes parallel planning metadata, scheduler utilities, and
-//! progress hooks. Node semantics stay in the unified orchestrator.
+//! This module exposes parallel planning metadata and configuration. Node
+//! semantics and group scheduling stay in the unified orchestrator.
 
 use crate::Pipeline;
 use seaglass_types::pipeline::Node;
-use tracing::{debug, info};
-
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(unused_imports)]
-use rayon::prelude::*;
-
-pub mod scheduler;
 
 // Re-export PipelineDag (formerly DependencyGraph) from the top-level dag module
 pub use crate::dag::{NodeGroup, PipelineDag};
 /// Backward compatibility alias
 pub type DependencyGraph = PipelineDag;
-pub use scheduler::ExecutionScheduler;
 
 /// Configuration for parallel execution
 #[derive(Debug, Clone)]
@@ -101,40 +93,6 @@ fn estimate_speedup(groups: &[NodeGroup]) -> f64 {
     // Speedup = 1 / ((1 - P) + P/N)
     // Where P is parallel fraction and N is number of cores
     1.0 / ((1.0 - parallel_fraction) + parallel_fraction / num_cores)
-}
-
-/// Progress tracking for parallel execution
-pub trait ParallelProgress: Send + Sync {
-    fn on_node_start(&self, node_id: &str, group_index: usize);
-    fn on_node_complete(&self, node_id: &str, group_index: usize);
-    fn on_group_complete(&self, group_index: usize, total_groups: usize);
-}
-
-/// Imperative shell: default console progress reporter (logging is its purpose).
-pub struct ConsoleProgressReporter;
-
-impl ParallelProgress for ConsoleProgressReporter {
-    fn on_node_start(&self, node_id: &str, group_index: usize) {
-        debug!(
-            "Starting node {} in parallel group {}",
-            node_id, group_index
-        );
-    }
-
-    fn on_node_complete(&self, node_id: &str, group_index: usize) {
-        debug!(
-            "Completed node {} in parallel group {}",
-            node_id, group_index
-        );
-    }
-
-    fn on_group_complete(&self, group_index: usize, total_groups: usize) {
-        info!(
-            "Completed parallel group {}/{}",
-            group_index.saturating_add(1),
-            total_groups
-        );
-    }
 }
 
 // Re-export num_cpus for convenience

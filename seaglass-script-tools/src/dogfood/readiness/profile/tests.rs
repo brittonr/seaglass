@@ -128,10 +128,15 @@ fn rejects_typed_profile_live_substitution() {
 
 #[test]
 fn rejects_typed_profile_missing_failure_handoff() {
+    // The shared contract requires `failure_handoff`, and `decode_export`
+    // deliberately redacts serde/contract detail so evaluated values cannot
+    // leak, so the failure surfaces as a fail-closed projection error rather
+    // than a field name.
     let temp = fixture_repo_with_typed_profiles(typed_profile_missing_failure_handoff());
     let error = run(temp.path(), &[]).expect_err("missing failure handoff");
 
-    assert!(error.to_string().contains("failure_handoff"));
+    assert!(error.to_string().contains("readiness-profiles.ncl"));
+    assert!(error.to_string().contains("invalid typed Nickel projection"));
 }
 
 #[test]
@@ -232,7 +237,7 @@ fn manifest_json(default_gate: &str) -> String {
     "public-production": {{"status":"unsupported-fail-closed","required_by_default":false,"surfaces":["public-production-sla"],"gate":null,"blocker_gate":"scripts/blocker.sh"}}
   }},
   "support_claim_rules": {{
-    "supported_requires_executable_gate": true,
+    "supported_requires_executable_gate_or_archived_evidence": true,
     "unsupported_profiles_must_fail_closed": true,
     "blocked_profiles_must_not_pass_as_promotion_evidence": true,
     "public_production_must_not_be_inferred_from_dogfood": true

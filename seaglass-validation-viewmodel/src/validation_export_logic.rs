@@ -4,6 +4,7 @@
 
 use crate::numeric_casts::usize_to_u64;
 use chrono::{DateTime, Utc};
+use seaglass_platform_core::download::payload::Exported;
 use seaglass_ui_model::Severity;
 use seaglass_validation_core::advanced::{ValidationRuleDetails, ValidationRuleResult};
 use seaglass_validation_core::validation::{
@@ -13,8 +14,8 @@ use seaglass_validation_core::validation::{
 use seaglass_validation_io::validation_export::ValidationExportService;
 use seaglass_validation_io::{ExportOptions as RuleExportOptions, ValidationRuleExportService};
 
-pub use seaglass_validation_io::validation_export::ExportFormat;
 pub use seaglass_validation_io::ExportFormat as RuleExportFormat;
+pub use seaglass_validation_io::validation_export::ExportFormat;
 
 const DEFAULT_REPORT_PIPELINE_NAME: &str = "Column Validation";
 
@@ -209,15 +210,14 @@ pub fn export_format_icon(format: ExportFormat) -> &'static str {
     }
 }
 
-/// Build the export content string for a validation result.
-/// Returns `(content, filename)` or an error message.
+/// Build the export content and filename for a validation result, retaining CSV policy.
 pub fn build_validation_export(
     validation_result: &core_validation::ValidationResult,
     format: ExportFormat,
     pipeline_name: Option<String>,
     operation_context: Option<String>,
     timestamp: DateTime<Utc>,
-) -> Result<(String, String), String> {
+) -> Result<(Exported<String>, String), String> {
     let plan = build_validation_report_export_plan(
         validation_result,
         pipeline_name,
@@ -356,7 +356,8 @@ mod tests {
         let Ok((content, filename)) = export else {
             panic!("core validation result should export through validation I/O owner");
         };
-        assert!(content.contains(ISSUE_MESSAGE));
+        assert!(content.content.contains(ISSUE_MESSAGE));
+        assert_eq!(content.csv_formula_policy, None);
         assert!(filename.ends_with(JSON_EXTENSION));
     }
 

@@ -493,6 +493,8 @@ impl Expr {
         }
     }
 
+    /// Extract an integer from a literal, integer cast, or subtraction expression.
+    /// Unsupported expressions and subtraction overflow return errors.
     pub fn extract_i64(&self) -> PolarsResult<i64> {
         match self {
             Expr::Literal(n) => n.extract_i64(),
@@ -500,9 +502,12 @@ impl Expr {
                 Operator::Minus => {
                     let left = left.extract_i64()?;
                     let right = right.extract_i64()?;
-                    Ok(left - right)
+                    match left.checked_sub(right) {
+                        Some(value) => Ok(value),
+                        None => polars_bail!(ComputeError: "integer literal subtraction overflowed i64"),
+                    }
                 },
-                _ => unreachable!(),
+                _ => polars_bail!(InvalidOperation: "expression must be constant literal to extract integer"),
             },
             Expr::Cast { expr, dtype, .. }
                 if dtype.as_literal().is_some_and(|dt| dt.is_integer()) =>

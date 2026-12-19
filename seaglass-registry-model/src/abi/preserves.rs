@@ -1,7 +1,9 @@
 use seaglass_preserves::{
-    decode_preserves, encode_preserves, CanonicalPreservesArtifact, PreservesError,
+    decode_json_preserves, encode_json_preserves, CanonicalPreservesArtifact, PreservesError,
     PreservesLimits, PreservesProfile, PreservesSyntax,
 };
+#[cfg(test)]
+use seaglass_preserves::encode_preserves;
 
 /// Versioned Preserves Schema identity for the selected plugin-manifest slice.
 pub const PLUGIN_ABI_PRESERVES_SCHEMA_VERSION: &str = "seaglass.plugin-abi-preserves.v1";
@@ -72,7 +74,7 @@ pub fn encode_plugin_manifest_preserves(
     let projection = serde_json::to_value(manifest).map_err(|error| {
         PluginAbiPreservesError::Codec(PreservesError::TypedEncode(error.to_string()))
     })?;
-    encode_preserves(
+    encode_json_preserves(
         &projection,
         plugin_abi_preserves_profile(),
         preserves_limits,
@@ -87,7 +89,7 @@ pub fn decode_plugin_manifest_preserves(
     abi_limits: AbiLimits,
     preserves_limits: PreservesLimits,
 ) -> Result<PluginManifest, PluginAbiPreservesError> {
-    let projection: serde_json::Value = decode_preserves(
+    let projection: serde_json::Value = decode_json_preserves(
         input,
         syntax,
         plugin_abi_preserves_profile(),

@@ -1,5 +1,7 @@
 //! Product-owned profile and error adapter over Kamacite codec mechanics.
 
+mod json;
+
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename = "seaglass-preserves-envelope-v1", deny_unknown_fields)]
 struct PreservesEnvelope<T> {
@@ -108,6 +110,8 @@ fn validate_envelope_profile<T>(
     Ok(())
 }
 
+mod text;
+
 fn artifact_from_kamacite(
     artifact: kamacite_core::CanonicalPreservesArtifact,
     profile: crate::PreservesProfile<'_>,
@@ -117,9 +121,12 @@ fn artifact_from_kamacite(
         kind: profile.kind.to_string(),
         canonical_codec: crate::PRESERVES_CANONICAL_CODEC.to_string(),
         packed_bytes: artifact.packed_bytes,
-        text_projection: artifact.text_projection,
+        text_projection: text::projection_controls(
+            artifact.text_projection,
+        ),
     }
 }
+
 
 type CoreError = kamacite_core::PreservesCodecError;
 type ProductError = crate::PreservesError;
@@ -226,6 +233,14 @@ pub(crate) fn encode_preserves<T: serde::Serialize>(
     Ok(artifact_from_kamacite(artifact, profile))
 }
 
+pub(crate) fn encode_json_preserves(
+    payload: &serde_json::Value,
+    profile: crate::PreservesProfile<'_>,
+    limits: crate::PreservesLimits,
+) -> Result<crate::CanonicalPreservesArtifact, crate::PreservesError> {
+    encode_preserves(&json::ValueRef(payload), profile, limits)
+}
+
 pub(crate) fn decode_preserves<T: serde::de::DeserializeOwned>(
     input: &[u8],
     syntax: crate::PreservesSyntax,
@@ -240,6 +255,19 @@ pub(crate) fn decode_preserves<T: serde::de::DeserializeOwned>(
         kamacite_core::decode_typed_preserves(&artifact).map_err(map_codec_error)?;
     validate_envelope_profile(&envelope, profile)?;
     Ok(envelope.payload)
+}
+
+pub(crate) fn decode_json_preserves(
+    input: &[u8],
+    syntax: crate::PreservesSyntax,
+    profile: crate::PreservesProfile<'_>,
+    limits: crate::PreservesLimits,
+) -> Result<serde_json::Value, crate::PreservesError> {
+    validate_request(profile, limits)?;
+    let artifact =
+        kamacite_core::canonicalize_preserves(input, syntax.into(), schema(profile), limits.into())
+            .map_err(map_codec_error)?;
+    json::decode_envelope(artifact.value.into(), profile, limits)
 }
 
 pub(crate) fn canonicalize_preserves<T: serde::de::DeserializeOwned>(

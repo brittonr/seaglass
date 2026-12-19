@@ -35,6 +35,8 @@ pub struct TerminalCheckboxProps {
     pub testid: Option<&'static str>,
 }
 
+/// Closed checkbox scales used by the legacy class mapping.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum CheckboxSize {
     Small,

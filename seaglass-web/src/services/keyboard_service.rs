@@ -253,7 +253,7 @@ fn load_keybindings_from_file(path: &str) -> Result<KeyBindings, KeybindingsErro
         file_path.with_extension("ncl")
     };
 
-    seaglass_nickel::evaluate_keybindings_file::<KeyBindings>(&ncl_path).map_err(|e| {
+    seaglass_config_nickel::evaluate_keybindings_file::<KeyBindings>(&ncl_path).map_err(|e| {
         KeybindingsError::ParseError(format!(
             "Nickel evaluation failed for {}: {e}",
             ncl_path.display()

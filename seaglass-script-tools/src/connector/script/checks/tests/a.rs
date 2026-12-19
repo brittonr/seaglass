@@ -298,7 +298,7 @@ fn support_bundle(connector_id: &str, endpoint_mode: impl AsRef<str>) -> serde_j
         "authority_hashes": {
             "endpoint_hash": "fixture"
         },
-        "artifact_refs": ["docs/connector-support-artifacts.md"],
+        "artifact_refs": ["docs/fixtures/connector-support-artifacts.json"],
         "diagnostics": {
             "message_class": "fixture",
             "redaction": "hash_only",
@@ -308,39 +308,4 @@ fn support_bundle(connector_id: &str, endpoint_mode: impl AsRef<str>) -> serde_j
         },
         "production_supported": false
     })
-}
-
-fn valid_hardening_boundary_doc() -> String {
-    "hardened external connectors remain non-promoting\n\
-         hardening evidence does not change production support labels\n\
-         support-label transition rules\n\
-         eligible_for_promotion=true\n\
-         connector-specific promotion checker acceptance\n\
-         production_supported=true\n\
-         separate reviewed support-label transition\n\
-         s3, http/webhook, and postgres require separate promotion acceptance\n"
-        .to_string()
-}
-
-#[test]
-
-fn hardening_boundary_doc_accepts_nonpromotion_contract() {
-    crate::connector_promotion_boundary_checks::validate_hardening_doc(
-        &valid_hardening_boundary_doc(),
-    )
-    .expect("valid hardening non-promotion contract should pass");
-}
-
-#[test]
-
-fn hardening_boundary_doc_rejects_premature_support_wording() {
-    let doc = format!(
-        "{}\nhardening evidence promotes support\n",
-        valid_hardening_boundary_doc()
-    );
-
-    let error = crate::connector_promotion_boundary_checks::validate_hardening_doc(&doc)
-        .expect_err("premature support wording should fail");
-
-    assert!(error.contains("forbidden marker"));
 }

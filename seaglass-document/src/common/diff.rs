@@ -8,11 +8,16 @@ const CONFIG_CHANGE_VARIANT_COUNT: usize = 4;
 #[derive(Debug, Clone)]
 pub enum PipelineChange {
     /// A node was added.
-    NodeAdded(seaglass_types::pipeline::node::Node),
+    NodeAdded(Box<seaglass_types::pipeline::node::Node>),
     /// A node was removed (by ID).
     NodeRemoved(String),
     /// A node's display name changed.
     NodeNameChanged { node_id: String, name: String },
+    /// A node's declared execution role changed.
+    NodeRoleChanged {
+        node_id: String,
+        role: Option<seaglass_types::pipeline::node_role::NodeRoleKind>,
+    },
     /// A node's position changed.
     NodePositionChanged {
         node_id: String,
@@ -22,6 +27,11 @@ pub enum PipelineChange {
     NodeInputSourceChanged {
         node_id: String,
         source: seaglass_types::pipeline::input_source::InputSource,
+    },
+    /// A node's optional join source changed.
+    NodeJoinSourceChanged {
+        node_id: String,
+        source: Option<seaglass_types::pipeline::input_source::InputSource>,
     },
     /// A node's transformation list changed (full replacement).
     TransformationsReplaced {
@@ -100,7 +110,7 @@ fn diff_nodes(
     for (id, after_node) in &after_map {
         match before_map.get(id) {
             None => {
-                changes.push(PipelineChange::NodeAdded((*after_node).clone()));
+                changes.push(PipelineChange::NodeAdded(Box::new((*after_node).clone())));
             }
             Some(before_node) => {
                 changes.extend(diff_single_node(before_node, after_node));
@@ -140,35 +150,49 @@ fn diff_single_node(
 
     if before.name != after.name {
         changes.push(PipelineChange::NodeNameChanged {
-            node_id: id.clone(),
+            node_id: id.to_string(),
             name: after.name.clone(),
+        });
+    }
+
+    if before.role != after.role {
+        changes.push(PipelineChange::NodeRoleChanged {
+            node_id: id.to_string(),
+            role: after.role,
         });
     }
 
     if before.position != after.position {
         changes.push(PipelineChange::NodePositionChanged {
-            node_id: id.clone(),
+            node_id: id.to_string(),
             position: after.position,
         });
     }
 
     if before.input_source != after.input_source {
         changes.push(PipelineChange::NodeInputSourceChanged {
-            node_id: id.clone(),
+            node_id: id.to_string(),
             source: after.input_source.clone(),
+        });
+    }
+
+    if before.join_source != after.join_source {
+        changes.push(PipelineChange::NodeJoinSourceChanged {
+            node_id: id.to_string(),
+            source: after.join_source.clone(),
         });
     }
 
     if before.transformations != after.transformations {
         changes.push(PipelineChange::TransformationsReplaced {
-            node_id: id.clone(),
+            node_id: id.to_string(),
             transformations: after.transformations.clone(),
         });
     }
 
     if before.validations != after.validations {
         changes.push(PipelineChange::ValidationsReplaced {
-            node_id: id.clone(),
+            node_id: id.to_string(),
             validations: after.validations.clone(),
         });
     }

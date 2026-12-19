@@ -1,23 +1,3 @@
-    #[test]
-    #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::path_segment_repetition, reason = "test oracle keeps the document domain visible in its searchable name"))]
-    fn add_node_rejects_empty_id_without_creating_missing_pipeline_list() {
-        let mut doc = make_doc();
-        delete_pipeline_list(&mut doc);
-
-        let mut node = make_node(NodeFixture {
-            id: "valid",
-            name: "Invalid",
-        });
-        node.id.clear();
-
-        let err = doc.add_node(&node).unwrap_err();
-        assert!(matches!(
-            err,
-            crate::common::error::DocumentError::ValidationError(message)
-                if message == "pipeline node id must not be empty"
-        ));
-        assert_pipeline_list_missing(&doc);
-    }
 
     #[test]
     fn add_node_rejects_empty_name_without_mutating() {

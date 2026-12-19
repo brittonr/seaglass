@@ -20,7 +20,7 @@ Steel Lisp support is a staged Seaglass integration for bounded scripted transfo
 - Explicit runtime opt-in through `RuntimeExtensionPolicy::allow_steel_scripted_transformations(policy_fingerprint)` for the built-in evaluator path.
 - Runtime cache/provenance identity that records script fingerprint, declared input/output schemas, evaluator version, prelude version, policy fingerprint, and a combined cache identity fingerprint.
 - Opt-in `seaglass-pipeline` / `seaglass-runtime` test feature `steel-engine` for executing Steel scalar, row, and table fixtures through `seaglass-steel`.
-- Runtime integration contract tests under `seaglass-runtime/tests/`, enabled with `--features steel-engine`; standalone runtime examples are not distributed.
+- Product-facing runtime example `seaglass-runtime/examples/steel_runtime.rs`, whose example test runs scalar, row, and table Steel outputs when invoked with `--features steel-engine`.
 
 ## Runtime opt-in policy
 

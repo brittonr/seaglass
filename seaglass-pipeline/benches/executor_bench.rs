@@ -6,14 +6,20 @@
 //! Criterion benchmarks for pipeline execution.
 //!
 //! Measures wall-clock time of `execute_pipeline_with_options` at various row counts
-//! and pipeline depths. All in-memory — no file I/O.
+//! and pipeline depths in the default (checkpoint) and eager materialization modes,
+//! next to the same transformation expressions run as one raw Polars plan and the
+//! DataFrame content digest. All in-memory — no file I/O.
 
 use chrono::{DateTime, TimeZone, Utc};
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use polars::prelude::*;
-use seaglass_pipeline::executor::{execute_pipeline_with_options, ExecutionOptions};
+use seaglass_dataframe_model::polars_engine::InMemoryCollect;
+use seaglass_pipeline::executor::{ExecutionOptions, execute_pipeline_with_options};
+use seaglass_pipeline::transformation_bridge::{
+    execute_transformation_expr_at, try_init_transformations,
+};
 use seaglass_types::pipeline::input_source::InputSource;
-use seaglass_types::pipeline::node::Node;
+use seaglass_types::pipeline::node::{Node, dataframe_content_digest};
 use seaglass_types::pipeline::pipeline::Pipeline;
 use seaglass_types::pipeline::transformation::Transformation;
 use std::collections::HashMap;
@@ -40,9 +46,18 @@ const DECIMALS_PARAM: &str = "decimals";
 const DECIMALS_TWO: &str = "2";
 const DECIMALS_ZERO: &str = "0";
 const BENCHMARK_GROUP_ROWS: &str = "pipeline_execute_rows";
+const BENCHMARK_GROUP_EAGER_ROWS: &str = "pipeline_execute_eager_rows";
+const BENCHMARK_GROUP_POLARS_ROWS: &str = "polars_baseline_rows";
 const BENCHMARK_GROUP_STEPS: &str = "pipeline_execute_steps";
+const BENCHMARK_GROUP_DIGEST: &str = "dataframe_content_digest";
 const BENCHMARK_NAME_TEN_STEPS: &str = "10_steps_100k_rows";
+const BENCHMARK_NAME_TEN_STEPS_EAGER: &str = "10_steps_100k_rows_eager";
+const BENCHMARK_NAME_TEN_STEPS_POLARS: &str = "10_steps_100k_rows_polars_baseline";
 const BENCHMARK_SAMPLE_SIZE: usize = 10;
+const POLARS_BASELINE_CONTEXT: &str = "raw Polars baseline failed in benchmark";
+const EXPRESSION_BUILD_CONTEXT: &str = "benchmark transformation expression should build";
+const REGISTRY_INIT_CONTEXT: &str = "transformation registry should initialize";
+const DIGEST_CONTEXT: &str = "benchmark DataFrame digest should succeed";
 const DEFAULT_COLUMN_COUNT: u32 = 10;
 const DEFAULT_BENCHMARK_SEED: u64 = 42;
 const ROWS_SMALL: u32 = 100_000;
@@ -120,31 +135,21 @@ fn benchmark_execution_timestamp() -> DateTime<Utc> {
         .expect("fixed benchmark execution timestamp is valid")
 }
 
-fn benchmark_execution_options() -> ExecutionOptions {
-    ExecutionOptions {
-        skip_unchanged: false,
-        verbose: false,
-        enable_cache: false,
-        cache: Default::default(),
-        enable_streaming: false,
-        streaming_config: None,
-        track_memory: false,
-        enable_type_inference: false,
-        dry_run: false,
-        enable_memory_budget: false,
-        memory_budget_mb: None,
-        max_output_rows: None,
-        max_output_estimated_bytes: None,
-        enable_parallel: false,
-        parallel_config: None,
-        fully_lazy_execution: false,
-        allow_output_overwrite: false,
-        input_load_policy: None,
-        execution_timestamp: Some(benchmark_execution_timestamp()),
-        execution_facts: None,
-        require_explicit_execution_timestamp: true,
-        extension_policy: Default::default(),
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MaterializationMode {
+    /// `ExecutionOptions::new()` default: fused lazy chain, collected at checkpoints.
+    Default,
+    /// `fully_lazy_execution = false`: every node is materialized (also forced by
+    /// cache and memory tracking).
+    Eager,
+}
+
+fn benchmark_execution_options(mode: MaterializationMode) -> ExecutionOptions {
+    let mut options = ExecutionOptions::new();
+    options.fully_lazy_execution = mode == MaterializationMode::Default;
+    options.execution_timestamp = Some(benchmark_execution_timestamp());
+    options.require_explicit_execution_timestamp = true;
+    options
 }
 
 fn decimal_params(decimals: &str) -> HashMap<String, String> {
@@ -252,7 +257,7 @@ fn build_3_step_pipeline() -> Pipeline {
     debug_assert!(!COLUMN_STR_0.is_empty());
     let mut pipeline = Pipeline::new();
 
-    let mut filter_node = Node::new(FILTER_NODE_ID, FILTER_NODE_LABEL);
+    let mut filter_node = Node::new((FILTER_NODE_ID).try_into().expect("valid fixture ID"), FILTER_NODE_LABEL);
     filter_node.input_source = InputSource::Original;
     filter_node.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
@@ -260,16 +265,16 @@ fn build_3_step_pipeline() -> Pipeline {
         params: None,
     })];
 
-    let mut trim_node = Node::new(TRIM_NODE_ID, TRIM_NODE_LABEL);
-    trim_node.input_source = InputSource::Node(FILTER_NODE_ID.to_string());
+    let mut trim_node = Node::new((TRIM_NODE_ID).try_into().expect("valid fixture ID"), TRIM_NODE_LABEL);
+    trim_node.input_source = InputSource::Node((FILTER_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
     trim_node.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_TRIM,
         column: COLUMN_STR_1,
         params: None,
     })];
 
-    let mut round_node = Node::new(ROUND_NODE_ID, ROUND_NODE_LABEL);
-    round_node.input_source = InputSource::Node(TRIM_NODE_ID.to_string());
+    let mut round_node = Node::new((ROUND_NODE_ID).try_into().expect("valid fixture ID"), ROUND_NODE_LABEL);
+    round_node.input_source = InputSource::Node((TRIM_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
     round_node.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_ROUND,
         column: COLUMN_FLOAT_0,
@@ -314,11 +319,11 @@ fn build_10_step_pipeline() -> Pipeline {
     for (index, (type_name, column, params)) in specs.into_iter().enumerate() {
         let node_id = format!("{NODE_PREFIX}{index}");
         let step_label = format!("{STEP_PREFIX}{index}");
-        let mut node = Node::new(&node_id, &step_label);
+        let mut node = Node::new(node_id.as_str().try_into().expect("valid fixture ID"), &step_label);
         node.input_source = if index == 0 {
             InputSource::Original
         } else {
-            InputSource::Node(format!("{NODE_PREFIX}{}", index.saturating_sub(1_usize)))
+            InputSource::Node((format!("{NODE_PREFIX}{}", index.saturating_sub(1_usize))).try_into().expect("valid fixture ID"))
         };
         node.transformations = vec![make_transform(TransformSpec {
             type_name,
@@ -332,12 +337,16 @@ fn build_10_step_pipeline() -> Pipeline {
     pipeline
 }
 
-fn execute_benchmark_iteration(data_frame: &DataFrame, pipeline_builder: fn() -> Pipeline) {
+fn execute_benchmark_iteration(
+    data_frame: &DataFrame,
+    pipeline_builder: fn() -> Pipeline,
+    mode: MaterializationMode,
+) {
     let mut pipeline = pipeline_builder();
     let result = execute_pipeline_with_options(
         &mut pipeline,
         Some(data_frame.clone()),
-        benchmark_execution_options(),
+        benchmark_execution_options(mode),
     );
     assert!(
         result.is_ok(),
@@ -346,25 +355,97 @@ fn execute_benchmark_iteration(data_frame: &DataFrame, pipeline_builder: fn() ->
     );
 }
 
-fn pipeline_row_count_benchmarks(c: &mut Criterion) {
+/// Build the exact expressions Seaglass applies for each transformation, once.
+fn pipeline_expressions(pipeline: &Pipeline) -> Vec<Expr> {
+    let init = try_init_transformations();
+    assert!(init.is_ok(), "{REGISTRY_INIT_CONTEXT}: {:?}", init.err());
+    let now_utc = benchmark_execution_timestamp();
+    let mut expressions = Vec::new();
+    for node in &pipeline.pipeline {
+        for transformation in &node.transformations {
+            let expression = execute_transformation_expr_at(transformation, now_utc);
+            assert!(
+                expression.is_ok(),
+                "{EXPRESSION_BUILD_CONTEXT}: {:?}",
+                expression.err()
+            );
+            if let Ok(expression) = expression {
+                expressions.push(expression.alias(transformation.column.as_str()));
+            }
+        }
+    }
+    debug_assert!(!expressions.is_empty());
+    expressions
+}
+
+/// Raw Polars lower bound: the same expressions as one fused plan, one collect.
+fn polars_baseline_iteration(data_frame: &DataFrame, expressions: &[Expr]) {
+    let mut lazy_frame = data_frame.clone().lazy();
+    for expression in expressions {
+        lazy_frame = lazy_frame.with_columns([expression.clone()]);
+    }
+    let result = lazy_frame.collect_in_memory();
+    assert!(
+        result.is_ok(),
+        "{POLARS_BASELINE_CONTEXT}: {:?}",
+        result.err()
+    );
+}
+
+fn benchmark_frame(rows: u32) -> Option<DataFrame> {
+    generate_dataframe(FrameSpec {
+        rows,
+        cols: DEFAULT_COLUMN_COUNT,
+        seed: DEFAULT_BENCHMARK_SEED,
+    })
+}
+
+fn pipeline_rows_group(c: &mut Criterion, group_name: &str, mode: MaterializationMode) {
     debug_assert!(!ROW_COUNTS.is_empty());
     debug_assert!(DEFAULT_COLUMN_COUNT > 0_u32);
-    let mut group = c.benchmark_group(BENCHMARK_GROUP_ROWS);
+    let mut group = c.benchmark_group(group_name);
     group.sample_size(BENCHMARK_SAMPLE_SIZE);
 
     for rows in ROW_COUNTS {
-        let Some(data_frame) = generate_dataframe(FrameSpec {
-            rows,
-            cols: DEFAULT_COLUMN_COUNT,
-            seed: DEFAULT_BENCHMARK_SEED,
-        }) else {
+        let Some(data_frame) = benchmark_frame(rows) else {
             return;
         };
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{rows}_rows")),
             &rows,
             |benchmark, _| {
-                benchmark.iter(|| execute_benchmark_iteration(&data_frame, build_3_step_pipeline));
+                benchmark.iter(|| {
+                    execute_benchmark_iteration(&data_frame, build_3_step_pipeline, mode);
+                });
+            },
+        );
+    }
+
+    group.finish();
+}
+
+fn pipeline_row_count_benchmarks(c: &mut Criterion) {
+    pipeline_rows_group(c, BENCHMARK_GROUP_ROWS, MaterializationMode::Default);
+}
+
+fn pipeline_eager_row_count_benchmarks(c: &mut Criterion) {
+    pipeline_rows_group(c, BENCHMARK_GROUP_EAGER_ROWS, MaterializationMode::Eager);
+}
+
+fn polars_baseline_row_count_benchmarks(c: &mut Criterion) {
+    let expressions = pipeline_expressions(&build_3_step_pipeline());
+    let mut group = c.benchmark_group(BENCHMARK_GROUP_POLARS_ROWS);
+    group.sample_size(BENCHMARK_SAMPLE_SIZE);
+
+    for rows in ROW_COUNTS {
+        let Some(data_frame) = benchmark_frame(rows) else {
+            return;
+        };
+        group.bench_with_input(
+            BenchmarkId::from_parameter(format!("{rows}_rows")),
+            &rows,
+            |benchmark, _| {
+                benchmark.iter(|| polars_baseline_iteration(&data_frame, &expressions));
             },
         );
     }
@@ -376,16 +457,52 @@ fn pipeline_step_count_benchmark(c: &mut Criterion) {
     let mut group = c.benchmark_group(BENCHMARK_GROUP_STEPS);
     group.sample_size(BENCHMARK_SAMPLE_SIZE);
 
-    let Some(data_frame) = generate_dataframe(FrameSpec {
-        rows: ROWS_SMALL,
-        cols: DEFAULT_COLUMN_COUNT,
-        seed: DEFAULT_BENCHMARK_SEED,
-    }) else {
+    let Some(data_frame) = benchmark_frame(ROWS_SMALL) else {
         return;
     };
     group.bench_function(BENCHMARK_NAME_TEN_STEPS, |benchmark| {
-        benchmark.iter(|| execute_benchmark_iteration(&data_frame, build_10_step_pipeline));
+        benchmark.iter(|| {
+            execute_benchmark_iteration(
+                &data_frame,
+                build_10_step_pipeline,
+                MaterializationMode::Default,
+            );
+        });
     });
+    group.bench_function(BENCHMARK_NAME_TEN_STEPS_EAGER, |benchmark| {
+        benchmark.iter(|| {
+            execute_benchmark_iteration(
+                &data_frame,
+                build_10_step_pipeline,
+                MaterializationMode::Eager,
+            );
+        });
+    });
+    let expressions = pipeline_expressions(&build_10_step_pipeline());
+    group.bench_function(BENCHMARK_NAME_TEN_STEPS_POLARS, |benchmark| {
+        benchmark.iter(|| polars_baseline_iteration(&data_frame, &expressions));
+    });
+
+    group.finish();
+}
+
+fn dataframe_digest_benchmark(c: &mut Criterion) {
+    let mut group = c.benchmark_group(BENCHMARK_GROUP_DIGEST);
+    group.sample_size(BENCHMARK_SAMPLE_SIZE);
+
+    let Some(data_frame) = benchmark_frame(ROWS_LARGE) else {
+        return;
+    };
+    group.bench_with_input(
+        BenchmarkId::from_parameter(format!("{ROWS_LARGE}_rows")),
+        &ROWS_LARGE,
+        |benchmark, _| {
+            benchmark.iter(|| {
+                let digest = dataframe_content_digest(&data_frame);
+                assert!(digest.is_ok(), "{DIGEST_CONTEXT}: {:?}", digest.err());
+            });
+        },
+    );
 
     group.finish();
 }
@@ -393,6 +510,9 @@ fn pipeline_step_count_benchmark(c: &mut Criterion) {
 criterion_group!(
     benches,
     pipeline_row_count_benchmarks,
+    pipeline_eager_row_count_benchmarks,
+    polars_baseline_row_count_benchmarks,
     pipeline_step_count_benchmark,
+    dataframe_digest_benchmark,
 );
 criterion_main!(benches);

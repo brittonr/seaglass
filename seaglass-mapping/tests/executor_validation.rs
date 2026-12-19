@@ -101,6 +101,49 @@ fn sample_df() -> DataFrame {
     )
 }
 
+#[test]
+fn typed_nickel_value_map_executes_on_real_rows_and_rejects_non_string_values() {
+    init();
+    let source = r#"let M = import "mappings.ncl" in {
+        metadata = { name = "Typed ValueMap", version = "1.0" },
+        source = { format = "csv" },
+        target = { format = "csv" },
+        mappings = [
+            M.value_map "status" "status_label" {
+                active = "enabled",
+                "quo\"te\\中" = "v\"\\界",
+            } "unknown",
+        ],
+    }"#;
+    let evaluated = seaglass_config_nickel::evaluate_mapping_strict_str(source)
+        .expect("typed ValueMap should satisfy strict MappingDocument contract");
+    let document: MappingDocument =
+        serde_json::from_value(evaluated).expect("strict document should deserialize");
+    let input = must_ok(
+        df! { "status" => &["active", "unmapped", "quo\"te\\中"] },
+        "create typed ValueMap source rows",
+    );
+    let result = must_ok(
+        MappingExecutor::new(document).execute(input),
+        "execute typed Nickel ValueMap against actual rows",
+    );
+    assert_eq!(result.get_column_names(), &["status_label"]);
+    assert_eq!(
+        string_values(
+            must_ok(result.column("status_label"), "get mapped column"),
+            "read mapped values"
+        ),
+        vec!["enabled", "unknown", "v\"\\界"]
+    );
+
+    let invalid = source.replace("active = \"enabled\"", "active = 1");
+    assert!(
+        seaglass_config_nickel::evaluate_mapping_strict_str::<serde_json::Value>(&invalid)
+            .is_err(),
+        "non-string Nickel mapping values must fail before runtime"
+    );
+}
+
 // --- Eager execution ---
 
 #[test]

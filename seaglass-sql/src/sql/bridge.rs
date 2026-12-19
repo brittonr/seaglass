@@ -31,6 +31,7 @@ pub fn parse_expression(sql: &str) -> crate::error::Result<crate::engine::Parsed
     }
 
     // Wrap as a SELECT statement so sqlparser can parse the expression
+    let trimmed = crate::engine::normalizer::rewrite_aggregate_filters(trimmed);
     let wrapped = format!("SELECT * FROM _t WHERE {trimmed}");
 
     let statements =

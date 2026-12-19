@@ -1,4 +1,5 @@
 use polars::prelude::*;
+use seaglass_platform_core::download::payload::Exported;
 
 impl super::FileExportService {
     /// Export DataFrame to string (for in-memory operations)
@@ -13,15 +14,32 @@ impl super::FileExportService {
         &self,
         dataframe: &DataFrame,
         format: super::super::FileFormat,
-    ) -> Result<String, super::FileExportError> {
+    ) -> Result<Exported<String>, super::FileExportError> {
+        self.export_to_string_with_options(dataframe, format, &self.default_options)
+    }
+
+    /// Export a DataFrame to a string with explicit export options.
+    #[cfg_attr(
+        dylint,
+        allow(
+            tigerstyle::fragile_exhaustive_enum_match,
+            reason = "every file format requires an explicit string-export policy"
+        )
+    )]
+    pub fn export_to_string_with_options(
+        &self,
+        dataframe: &DataFrame,
+        format: super::super::FileFormat,
+        options: &super::ExportOptions,
+    ) -> Result<Exported<String>, super::FileExportError> {
         if !format.supports_string_export() {
             return Err(super::FileExportError::UnsupportedFormat(format!(
                 "String export not supported for format {format:?}"
             )));
         }
 
-        match format {
-            super::super::FileFormat::Csv => self.export_csv_string(dataframe),
+        let content = match format {
+            super::super::FileFormat::Csv => self.export_csv_string(dataframe, options),
             super::super::FileFormat::Json => self.export_json_string(dataframe),
             super::super::FileFormat::Xml => self.export_xml_string(dataframe),
             super::super::FileFormat::Excel
@@ -30,14 +48,22 @@ impl super::FileExportService {
             | super::super::FileFormat::Toml => Err(super::FileExportError::UnsupportedFormat(
                 format!("String export not supported for format {format:?}"),
             )),
-        }
+        }?;
+        Ok(match format {
+            super::super::FileFormat::Csv => Exported::csv(content, options.csv_formula_policy),
+            _ => Exported::other(content),
+        })
     }
 
     /// Export CSV to string
     ///
-    /// See `export_csv` for Tiger Style notes on the clone requirement.
-    fn export_csv_string(&self, dataframe: &DataFrame) -> Result<String, super::FileExportError> {
-        // Tiger Style: Fixed limits to prevent memory exhaustion
+    /// See `export_csv` for the clone requirement.
+    fn export_csv_string(
+        &self,
+        dataframe: &DataFrame,
+        options: &super::ExportOptions,
+    ) -> Result<String, super::FileExportError> {
+        // Fixed limits to prevent memory exhaustion
         const MAX_EXPORT_ROWS: usize = 1_000_000; // 1M rows max
         const MAX_EXPORT_COLS: usize = 10_000; // 10K columns max
         const CSV_ESTIMATED_BYTES_PER_CELL: usize = 20;
@@ -65,11 +91,16 @@ impl super::FileExportService {
             .saturating_mul(CSV_ESTIMATED_BYTES_PER_CELL);
         let mut buffer = Vec::with_capacity(estimated_bytes.min(CSV_MAX_BUFFER_BYTES));
 
-        // Tiger Style: Clone required by Polars API (COW makes this cheap)
-        let mut df_for_write = dataframe.clone();
+        let mut df_for_write =
+            seaglass_dataframe_model::csv_formula::apply_csv_formula_policy_with_header(
+                dataframe,
+                options.csv_formula_policy,
+                options.include_header,
+            )
+            .map_err(|error| super::FileExportError::Export(error.to_string()))?;
         CsvWriter::new(&mut buffer)
-            .with_separator(self.default_options.csv_delimiter.as_byte())
-            .include_header(self.default_options.include_header)
+            .with_separator(options.csv_delimiter.as_byte())
+            .include_header(options.include_header)
             .finish(&mut df_for_write)
             .map_err(|e| super::FileExportError::Export(e.to_string()))?;
 
@@ -78,9 +109,9 @@ impl super::FileExportService {
 
     /// Export JSON to string
     ///
-    /// See `export_csv` for Tiger Style notes on the clone requirement.
+    /// See `export_csv` for the clone requirement.
     fn export_json_string(&self, dataframe: &DataFrame) -> Result<String, super::FileExportError> {
-        // Tiger Style: Apply same safety limits as CSV
+        // Apply same safety limits as CSV
         const MAX_EXPORT_ROWS: usize = 1_000_000;
         const MAX_EXPORT_COLS: usize = 10_000;
 
@@ -100,9 +131,10 @@ impl super::FileExportService {
         }
 
         let mut buffer = Vec::new();
-        // Tiger Style: Clone required by Polars API (COW makes this cheap)
+        // Clone required by Polars API (COW makes this cheap)
         let mut df_for_write = dataframe.clone();
         JsonWriter::new(&mut buffer)
+            .with_json_format(JsonFormat::Json)
             .finish(&mut df_for_write)
             .map_err(|e| super::FileExportError::Export(e.to_string()))?;
 

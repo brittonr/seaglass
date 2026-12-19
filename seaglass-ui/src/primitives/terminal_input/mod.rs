@@ -58,6 +58,8 @@ pub struct TerminalInputProps {
     pub testid: Option<&'static str>,
 }
 
+/// Closed terminal input scales mapped to Meteorite sizes.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum InputSize {
     Small,
@@ -65,6 +67,8 @@ pub enum InputSize {
     Large,
 }
 
+/// Closed terminal input skins used by the legacy class mapping.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum InputVariant {
     Default,
@@ -72,6 +76,8 @@ pub enum InputVariant {
     Outline,
 }
 
+/// Closed validation states used by the legacy field class mapping.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum ValidationState {
     Valid,

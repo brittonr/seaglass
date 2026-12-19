@@ -5,6 +5,10 @@ version = "0.1.0"
 edition = "2021"
 description = "Bounded Steel Lisp evaluator boundary types for Seaglass"
 
+[[example]]
+name = "bounded-eval"
+path = "examples/bounded/eval.rs"
+
 [lints]
 workspace = true
 

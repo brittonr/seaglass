@@ -3,16 +3,17 @@
 This document lists verified sources of datasets and benchmarks that can test
 Seaglass. Each entry states where the data lives, what it contains, and which
 Seaglass capability it exercises. URLs were checked on 2026-08-21; the
-Hugging Face entries in section F were re-verified on 2026-09-03.
+Hugging Face entries in section F were re-verified on 2026-09-03 and the
+public-source portfolio in section G was verified on 2026-10-03.
 
 Cairn changes and archives record the rail work for these sources. The TPC-H
 correctness rail and the bounded validation corpus are wired. Large-scale and
 connector rails remain opt-in lifecycle work.
 
-Seaglass reads CSV, JSON, Parquet, and XML. It runs a Polars-backed SQL engine,
-a transformation pipeline with validation, and connectors for local files,
-PostgreSQL, S3, DuckDB, and HTTP webhook. Use this map to choose data that
-matches the capability under test.
+Seaglass reads CSV, JSON, Parquet, XML, and native XLSX. It runs a
+Polars-backed SQL engine, a transformation pipeline with validation, and
+connectors for local files, PostgreSQL, S3, DuckDB, and HTTP webhook. Use this
+map to choose data that matches the capability under test.
 
 ## Suggested test rails
 
@@ -162,7 +163,12 @@ fills, and type inference. The dataset documents its own quality decisions.
 
 ### B2. 1BRC (One Billion Row Challenge; bounded parsing rail wired)
 
-Status: the opt-in parsing rail verifies a pinned upstream source fetched by the operator. Strict and lenient parsing behavior is covered by ordinary contract fixtures in `seaglass-data-io/tests/benchmark/validation/corpus.rs`; no upstream sample rows are distributed in the public checkout. The scale catalog registers the default-off `1brc-full` profile with explicit row, byte, time, and memory caps.
+Status: the opt-in parsing rail verifies the pinned upstream 10,000-row
+unique-key sample. It also tests strict and lenient behavior with the committed
+`examples/data/validation-corpus/measurements_edge_cases.txt` fixture. See
+`seaglass-data-io/tests/benchmark/validation/corpus.rs`. The scale catalog also
+registers the default-off `1brc-full` profile with explicit row, byte, time,
+and memory caps.
 
 Sources:
 
@@ -286,9 +292,18 @@ counts.
   corpora. The repository's AGPL-3.0-or-later first-party code license does not
   relicense these datasets; earlier MIT code grants did not do so either.
 
-## F. Hugging Face managed sources
+## F. Hugging Face managed sources (verified 2026-09-03)
 
-The source catalog describes opt-in fetches for tests and stress work. No offline slices or training/sample payloads are committed in the public checkout. Operators may fetch full files and scale data with `cargo run -p seaglass-script-tools --bin fetch-hf-sources` into `target/benchmark-data/hf-sources/`, verified against `docs/fixtures/hf-sources/manifest.json`. Add `--include-xl` only when the multi-gigabyte entries are required and approved.
+Curated, verified Hugging Face sources for examples, tests, and stress.
+Small slices are committed under `examples/data/hf-sources/`. Full files and
+large scale data are fetched by
+`cargo run -p seaglass-script-tools --bin fetch-hf-sources` into
+`target/benchmark-data/hf-sources/`, BLAKE3-verified against
+`docs/fixtures/hf-sources/manifest.json`. Add `--include-xl` to pull the
+two multi-gigabyte entries.
+
+Every file below was downloaded, opened, and schema-inspected on
+2026-09-03 before it was admitted.
 
 | Source | License | Format | Size | Content | Use |
 |---|---|---|---|---|---|
@@ -300,9 +315,13 @@ The source catalog describes opt-in fetches for tests and stress work. No offlin
 | `electricsheepafrica/Nigerian-Financial-Transactions-and-Fraud-Detection-Dataset` | upstream | CSV | 1.9 GB | ~24 M rows, 45 columns, fraud labels | scale rail `hf-ngn-fraud-v2`, XL stress |
 | `kevykibbz/ecommerce-behavior-data-from-multi-category-store_oct-nov_2019` | upstream | CSV | 14.8 GB | ~150 M click/order events | scale rail `hf-ecommerce-behavior`, XL streaming |
 
-### F1. Distribution boundary
+### F1. Committed example fixtures
 
-Dataset metadata, provenance contracts, and generic command syntax are retained. Third-party rows, copied slices, and companion demonstration pipelines are not distributed. Fetching is explicit and remains subject to upstream license and data-use terms.
+`examples/data/hf-sources/` contains offline slices with provenance in its
+README: SQL-eval customers/orders/questions, the five bank-us tables,
+200 PII finance rows, and 250 symptom-diagnosis rows. Companion pipelines
+are `examples/pipelines/hf_customer_email_normalize.ncl` and
+`examples/pipelines/hf_pii_quality_filter_demo.ncl`.
 
 ### F2. Scale profiles
 
@@ -319,10 +338,43 @@ cargo run -p seaglass-script-tools --bin run-benchmark-scale-rail \
   --receipt target/benchmark-scale/hf-store-sales-train.json
 ```
 
-Scale receipts must be collected against the operator's exact downloaded content and target revision; historical replay results are not evidence for this public checkout.
+The store-sales profile was executed on real data on 2026-09-03: 121 MB
+verified against its sidecar, 3,000,888 rows processed, first-run cache miss
+followed by a replay hit, typed receipt written.
 
 ### F3. Claim boundary
 
 Row counts and byte sizes are observed values, not guarantees. Licenses marked
 `upstream` were not precise in the dataset card; check the upstream README
 before redistributing derived works beyond Seaglass internal use.
+
+## G. Committed public-source portfolio (offline correctness cases)
+
+Six source files across five datasets live in `examples/data/public-sources/`.
+The [fixture README](../examples/data/public-sources/README.md) records each
+upstream URL, dataset-specific license, SHA-256, schema, missing-value rules,
+and the optional full Online Retail fetch and 160-row XLSX replay procedure.
+`seaglass-pipeline/tests/public_source_portfolio.rs` exercises the actual
+native file loader where it supports the source format, the configurable
+Seaglass CSV parser for headerless/semicolon/missing-token inputs, a pipeline
+filter transformation, and Seaglass SQL joins/aggregations:
+
+| Source | Offline case / oracle |
+|---|---|
+| Palmer Penguins raw (344 × 17) | Native CSV quoted comma; configurable `NA` parsing (11 missing sex values); 152 Adelie rows |
+| UCI Automobile (205 × 26) | Headerless `?` parsing (41 missing normalized losses, 4 missing prices); 20 diesel cars |
+| UCI Wine Quality, red (1,599 × 12) | Semicolon parsing; `quality >= 7` filter keeps 217 wines, including 18 quality-8 wines |
+| Vega people + groups (9 + 9) | Native CSV; SQL join `people.name = groups.person` maps all nine names to their expected groups |
+| UCI Online Retail (160 × 8 subset) | Native XLSX sheet selection; two real negative-quantity cancellations and 1,915 net units |
+
+The native pipeline CSV loader accepts configured single-byte delimiters,
+including semicolons, but does not configure `?` or `NA` as null markers.
+The Automobile `.data` suffix is not auto-detected as CSV; even with an
+explicit CSV format, a `?` marker keeps its column as text instead of a number
+(a late one re-reads the input inferring from all records rather than failing).
+The public-source portfolio uses `seaglass-data-io` CSV configuration where
+missing-token mapping is required; native pipeline CSV input and output can use
+semicolons.
+The Online Retail workbook is a **bounded derived excerpt**; the ~22.6 MiB
+original is fetched into ignored `target/` only by explicit opt-in, never
+committed.

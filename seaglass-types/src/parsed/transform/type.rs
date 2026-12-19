@@ -12,7 +12,7 @@ use std::str::FromStr;
 ///
 /// Organized by category matching `TransformationCategory`:
 /// String, Numeric, DateTime, Data, Conditional, Regex, DataType.
-/// AIDEV-NOTE: Default is Custom("") to support #[derive(Default)] on Transformation.
+/// Default is Custom("") to support #[derive(Default)] on Transformation.
 /// Construction through TransformationType::from_str() is the intended path.
 impl Default for TransformationType {
     fn default() -> Self {
@@ -158,10 +158,21 @@ impl TransformationType {
     }
 
     /// Whether creating this transform needs an input column selected.
-    /// Aggregates operate on rows, but still read a source column.
+    /// Aggregates operate on rows, but still read a source column. `RemoveColumn` and
+    /// `ReorderColumns` take their column lists from params and act on the whole dataset, so
+    /// a blank or `*` column is their normal shape.
     pub fn requires_source_column(&self) -> bool {
+        if matches!(self, Self::RemoveColumn | Self::ReorderColumns) {
+            return false;
+        }
         !self.is_data_operation()
             || matches!(self, Self::Sum | Self::Count | Self::Average | Self::Min | Self::Max)
+    }
+
+    /// Whether this transform reshapes rows or the whole frame, so it cannot be nested
+    /// inside a column-scoped conditional expression.
+    pub fn is_frame_shaping(&self) -> bool {
+        self.is_data_operation() || self.is_executor_managed() || self.is_external()
     }
 
     /// Returns true if this transform is handled by executor special-case code

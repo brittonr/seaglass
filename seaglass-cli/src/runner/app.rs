@@ -3,7 +3,98 @@ pub(crate) fn create() -> clap::Command {
         .version("0.1.0")
         .about("Headless pipeline runner for Seaglass")
         .long_about(long_about());
-    add_execution_args(add_artifact_args(add_io_args(app)))
+    add_cli_only_args(add_execution_args(add_artifact_args(add_io_args(app))))
+}
+
+/// Flags the help lists as compatibility-only.
+///
+/// Registering them hidden lets `seaglass-run` answer with a pointer to `seaglass-cli`
+/// instead of clap's bare `unexpected argument '--dry-run' found`.
+/// Flags this binary does not implement, with the answer it gives when one is used.
+pub(crate) const UNSUPPORTED_FLAGS: &[(&str, &str)] = &[
+    (
+        "save-sg",
+        "--save-sg is only supported by seaglass-cli; save the pipeline there",
+    ),
+    (
+        "log-file",
+        "--log-file is only supported by seaglass-cli; the runner prints failures to stderr and --report-json",
+    ),
+    (
+        "validation-report",
+        "--validation-report is only supported by seaglass-cli; the runner reports validation totals in --report-json",
+    ),
+    (
+        "validation-csv",
+        "--validation-csv is only supported by seaglass-cli; the runner reports validation totals in --report-json",
+    ),
+    (
+        "rules",
+        "--rules is not applied by seaglass-run: author the validation rules on the pipeline's nodes instead",
+    ),
+    (
+        "mapping",
+        "--mapping is not applied by seaglass-run: it has no mapping runtime, and the Mapping and ValueMap transformations are not available in it",
+    ),
+];
+
+pub(crate) const CLI_ONLY_FLAGS: &[&str] = &[
+    "skip-unchanged",
+    "enable-type-inference",
+    "dry-run",
+    "show-data-preview",
+    "profile",
+    "validate-contracts",
+    "track-memory",
+    "enable-memory-budget",
+    "enable-parallel",
+    "memory-budget-mb",
+    "parallel-threads",
+    "streaming-chunk-size",
+    "streaming-threshold-mb",
+];
+
+fn add_cli_only_args(app: clap::Command) -> clap::Command {
+    let mut app = app;
+    for name in [
+        "skip-unchanged",
+        "enable-type-inference",
+        "dry-run",
+        "show-data-preview",
+        "profile",
+        "validate-contracts",
+        "track-memory",
+        "enable-memory-budget",
+        "enable-parallel",
+    ] {
+        app = app.arg(
+            clap::Arg::new(name)
+                .long(name)
+                .hide(true)
+                .action(clap::ArgAction::SetTrue),
+        );
+    }
+    for (name, value_name) in [
+        ("memory-budget-mb", "MB"),
+        ("parallel-threads", "N"),
+        ("streaming-chunk-size", "ROWS"),
+        ("streaming-threshold-mb", "MB"),
+        ("save-sg", "FILE"),
+        ("log-file", "FILE"),
+        ("validation-report", "FILE"),
+        ("validation-csv", "FILE"),
+        ("rules", "FILE"),
+        ("mapping", "FILE"),
+    ] {
+        app = app.arg(
+            clap::Arg::new(name)
+                .long(name)
+                .value_name(value_name)
+                .hide(true)
+                .num_args(0..=1),
+        );
+    }
+    app
 }
 
 fn long_about() -> &'static str {
@@ -12,8 +103,9 @@ fn long_about() -> &'static str {
         "Runs a pipeline file (.ncl authored, .json/.sg compatibility) and writes\n",
         "the output data file. Optionally produces a machine-readable JSON report.\n\n",
         "SUPPORTED SURFACE:\n",
-        "  - productized controls: --pipeline, --input, --output, --lib-path, --report-json, --audit-receipt, --enable-cache, --cache-dir, --execution-timestamp, --enable-streaming, --no-lazy, --verbose\n",
+        "  - productized controls: --pipeline, --input, --output, --overwrite, --max-output-rows, --provider-root, --provider-port, --lib-path, --report-json, --audit-receipt, --enable-cache, --cache-dir, --execution-timestamp, --enable-streaming, --no-lazy, --verbose\n",
         "  - compatibility-only controls stay on seaglass-cli: --skip-unchanged, --enable-type-inference, --dry-run, --show-data-preview, --profile, --validate-contracts, --track-memory, --enable-memory-budget, --memory-budget-mb, --enable-parallel, --parallel-threads, --streaming-chunk-size, --streaming-threshold-mb\n\n",
+        "  - CLI-only artifacts are not supported here: --save-sg, --log-file, --validation-report, --validation-csv, --rules, --mapping; the error names the alternative\n\n",
         "EXIT CODES:\n    ",
         "0 - Success\n    ",
         "1 - General error (I/O, report write failure)\n    ",
@@ -29,7 +121,7 @@ fn add_io_args(app: clap::Command) -> clap::Command {
             .short('p')
             .long("pipeline")
             .value_name("FILE")
-            .help("Pipeline file (.ncl, .json, or .sg)")
+            .help("Pipeline file (.ncl, .json, .sg, .pr, .prb)")
             .required(true),
     )
     .arg(
@@ -46,6 +138,19 @@ fn add_io_args(app: clap::Command) -> clap::Command {
             .value_name("FILE")
             .help("Output file path (overrides pipeline path, not data format)"),
     )
+    .arg(
+        clap::Arg::new("provider-root")
+            .long("provider-root")
+            .value_name("DIRECTORY")
+            .help("Authorize local-file provider endpoints (seaglass-local-file read_local_artifact/write_local_artifact) under this existing directory; plain io paths do not use it"),
+    )
+    .arg(
+        clap::Arg::new("provider-port")
+            .long("provider-port")
+            .value_name("FILE")
+            .help("Authorize an out-of-process provider port from a host-supplied JSON config file (seaglass.process-port-host.v1; repeatable; mutually exclusive with --provider-root)")
+            .action(clap::ArgAction::Append),
+    )
 }
 
 fn add_artifact_args(app: clap::Command) -> clap::Command {
@@ -53,7 +158,7 @@ fn add_artifact_args(app: clap::Command) -> clap::Command {
         clap::Arg::new("lib-path")
             .long("lib-path")
             .value_name("DIR")
-            .help("Nickel import directory (repeatable)")
+            .help("Nickel import directory (repeatable; SEAGLASS_LIB_PATH adds colon-separated directories)")
             .action(clap::ArgAction::Append),
     )
     .arg(

@@ -1,9 +1,9 @@
-struct MappingAnalysis {
-    item_classifications: Vec<MappingClassification>,
+struct MappingAnalysis<'a> {
+    item_classifications: Vec<MappingClassification<'a>>,
     needs_mappings_import: bool,
 }
 
-fn analyze_mapping(val: &serde_json::Value) -> MappingAnalysis {
+fn analyze_mapping(val: &serde_json::Value) -> MappingAnalysis<'_> {
     let item_classifications = val
         .get("mappings")
         .and_then(|mapping_value| mapping_value.as_array())
@@ -52,10 +52,7 @@ fn emit_mapping_record_fields(val: &serde_json::Value, output: &mut String) {
             output.push_str("  ");
             output.push_str(field_name);
             output.push_str(" = ");
-            output.push_str(&seaglass_nickel_eval::serialize::render_value(
-                value,
-                RECORD_FIELD_INDENT,
-            ));
+            emit_lossless_value(value, RECORD_FIELD_INDENT, output);
             output.push_str(",\n");
         }
     }
@@ -64,7 +61,7 @@ fn emit_mapping_record_fields(val: &serde_json::Value, output: &mut String) {
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
 fn emit_mapping_items(
     items: &[serde_json::Value],
-    analysis: &MappingAnalysis,
+    analysis: &MappingAnalysis<'_>,
     output: &mut String,
 ) {
     debug_assert_eq!(
@@ -102,17 +99,14 @@ fn emit_mapping_validation(val: &serde_json::Value, output: &mut String) {
     };
     if !validation.is_null() {
         output.push_str("  validation = ");
-        output.push_str(&seaglass_nickel_eval::serialize::render_value(
-            validation,
-            RECORD_FIELD_INDENT,
-        ));
+        emit_lossless_value(validation, RECORD_FIELD_INDENT, output);
         output.push_str(",\n");
     }
 }
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn emit_mapping_item(out: &mut String, mapping: &serde_json::Value, classification: &MappingClassification) {
+fn emit_mapping_item(out: &mut String, mapping: &serde_json::Value, classification: &MappingClassification<'_>) {
     match classification {
         MappingClassification::Stdlib(call) => emit_mapping_stdlib_call(out, call),
         MappingClassification::Fallback(reason) => emit_mapping_fallback(out, mapping, *reason),
@@ -120,12 +114,12 @@ fn emit_mapping_item(out: &mut String, mapping: &serde_json::Value, classificati
 }
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
-fn emit_mapping_stdlib_call(out: &mut String, call: &MappingCall) {
+fn emit_mapping_stdlib_call(out: &mut String, call: &MappingCall<'_>) {
     emit_stdlib_call(
         out,
         MAPPING_STDLIB_PREFIX,
         &call.call,
-        &[&call.source_field, &call.target_field],
+        &[call.source_field, call.target_field],
     );
 }
 
@@ -135,8 +129,5 @@ fn emit_mapping_fallback(out: &mut String, mapping: &serde_json::Value, reason: 
         is_documented_mapping_fallback(reason),
         "mapping fallback reason should be documented"
     );
-    out.push_str(&seaglass_nickel_eval::serialize::render_value(
-        mapping,
-        MAPPING_ITEM_INDENT,
-    ));
+    emit_lossless_value(mapping, MAPPING_ITEM_INDENT, out);
 }

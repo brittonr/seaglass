@@ -45,6 +45,7 @@ pub(super) fn maybe_build(
     let mut build = std::process::Command::new("dx");
     build
         .current_dir(repo)
+        .env("SEAGLASS_SAMPLE_DATA", "true")
         .env("CARGO_TARGET_DIR", &config.target)
         .args([
             "build",

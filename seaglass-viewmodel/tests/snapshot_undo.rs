@@ -76,7 +76,7 @@ struct NodeFixture<'a> {
 }
 
 fn make_node(fixture: NodeFixture<'_>) -> Node {
-    let mut n = Node::new(fixture.id, fixture.name);
+    let mut n = Node::new((fixture.id).try_into().expect("valid fixture ID"), fixture.name);
     n.input_source = InputSource::Original;
     n.position = Some(Position::new(100.0, 200.0));
     n
@@ -290,7 +290,11 @@ fn undo_toggle_transformation_restores_original() {
 
 #[test]
 fn undo_create_connection_restores_original() {
-    let seed = seed_pipeline();
+    let mut seed = seed_pipeline();
+    // A transform-less node reading the original input is a source node in the
+    // port topology, so it has no primary input to connect into.
+    seed.pipeline[1].transformations = vec![make_transform("col_b", 0)];
+    seed.force_rebuild_index();
     debug_assert!(seed.pipeline.iter().any(|node| node.id == "node_1"));
     debug_assert!(seed.pipeline.iter().any(|node| node.id == "node_2"));
     let mut state = DirectStateAccess::new(seed.clone());
@@ -306,7 +310,7 @@ fn undo_create_connection_restores_original() {
     }
     assert_eq!(
         state.read().pipeline[1].input_source,
-        InputSource::Node("node_1".to_string())
+        InputSource::Node("node_1".try_into().expect("valid fixture ID"))
     );
 
     if assert_ok(history.undo(&mut state), "undo").is_none() {
@@ -318,7 +322,9 @@ fn undo_create_connection_restores_original() {
 #[test]
 fn undo_delete_connection_restores_original() {
     let mut seed = seed_pipeline();
-    seed.pipeline[1].input_source = InputSource::Node("node_1".to_string());
+    seed.pipeline[1].transformations = vec![make_transform("col_b", 0)];
+    seed.pipeline[1].input_source = InputSource::Node(("node_1".to_string()).try_into().expect("valid fixture ID"));
+    seed.force_rebuild_index();
     let mut state = DirectStateAccess::new(seed.clone());
     let mut history = CommandHistory::new();
 

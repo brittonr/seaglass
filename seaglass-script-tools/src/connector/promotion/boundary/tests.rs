@@ -1,20 +1,4 @@
 #[test]
-fn accepts_doc_with_required_markers() {
-    let doc = doc();
-
-    super::validate_doc(&doc).expect("boundary doc valid");
-}
-
-#[test]
-fn rejects_doc_overclaim() {
-    let doc = format!("{} public production is ready", doc());
-
-    let error = super::validate_doc(&doc).expect_err("overclaim");
-
-    assert!(error.contains("forbidden marker"));
-}
-
-#[test]
 fn accepts_supported_entry_transition() {
     let entry = catalog_entry(
         super::S3_CONNECTOR_ID,
@@ -63,14 +47,6 @@ fn rejects_public_production_readiness_overclaim() {
 struct GateFlags {
     production_supported: bool,
     eligible_for_promotion: bool,
-}
-
-fn doc() -> String {
-    super::REQUIRED_BOUNDARY_DOC_MARKERS
-        .iter()
-        .map(|(marker, _)| *marker)
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn catalog_entry(id: &str, flags: GateFlags, required_openspec: &str) -> super::JsonValue {

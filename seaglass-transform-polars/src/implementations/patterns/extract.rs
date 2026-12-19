@@ -57,55 +57,52 @@ impl TransformationDefinition for RegexExtractTransformation {
                 parameter: "pattern".to_string(),
             })?;
 
-        let group = args
-            .params
-            .get("group")
-            .and_then(|g| g.parse::<usize>().ok())
-            .unwrap_or(0);
-
-        // Validate regex input without hidden process state.
-        seaglass_types::regex_cache::compile_regex_pattern(pattern).map_err(|e| {
-            SchemaError::InvalidParameterValue {
+        let resolved =
+            resolve_regex(pattern).map_err(|reason| SchemaError::InvalidParameterValue {
                 parameter: "pattern".to_string(),
                 value: pattern.clone(),
-                reason: format!("Invalid regex: {e}"),
-            }
+                reason,
+            })?;
+
+        let group_text = args.params.get("group");
+        let group = select_capture_group(
+            group_text.map(String::as_str),
+            resolved.capture_groups,
+        )
+        .map_err(|reason| SchemaError::InvalidParameterValue {
+            parameter: "group".to_string(),
+            value: group_text.cloned().unwrap_or_default(),
+            reason,
         })?;
 
-        Ok(col(&args.column)
+        Ok(crate::implementations::text::common::text_source(&args.column)
             .str()
-            .extract(lit(pattern.as_str()), group))
+            .extract(lit(resolved.source), group))
     }
 
     fn validate_params(
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        if !params.contains_key("pattern") {
-            return Err(ParamValidationError::MissingParameter(
-                "pattern".to_string(),
-            ));
-        }
+        reject_unknown_params(params, &["pattern", "group"])?;
+        let pattern = params.get("pattern").ok_or_else(|| {
+            ParamValidationError::MissingParameter("pattern".to_string())
+        })?;
 
-        // Validate regex input without hidden process state.
-        if let Some(pattern) = params.get("pattern") {
-            if let Err(e) = seaglass_types::regex_cache::compile_regex_pattern(pattern) {
-                return Err(ParamValidationError::InvalidParameter {
-                    parameter: "pattern".to_string(),
-                    message: format!("Invalid regex: {e}"),
-                });
-            }
-        }
+        let resolved =
+            resolve_regex(pattern).map_err(|message| ParamValidationError::InvalidParameter {
+                parameter: "pattern".to_string(),
+                message,
+            })?;
 
-        // Validate group if present
-        if let Some(group) = params.get("group") {
-            if group.parse::<usize>().is_err() {
-                return Err(ParamValidationError::InvalidParameter {
-                    parameter: "group".to_string(),
-                    message: "must be a non-negative integer".to_string(),
-                });
-            }
-        }
+        select_capture_group(
+            params.get("group").map(String::as_str),
+            resolved.capture_groups,
+        )
+        .map_err(|message| ParamValidationError::InvalidParameter {
+            parameter: "group".to_string(),
+            message,
+        })?;
 
         Ok(())
     }

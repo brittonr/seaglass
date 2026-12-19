@@ -15,6 +15,7 @@
 include!("plan/start.rs");
 include!("plan/temporal_error.rs");
 include!("plan/aggregate_detect.rs");
+include!("plan/having.rs");
 include!("plan/query.rs");
 include!("plan/join.rs");
 include!("plan/tail.rs");

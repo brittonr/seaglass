@@ -17,9 +17,7 @@ fn main_result() -> Result<(), Box<dyn std::error::Error>> {
     let mut failures = Vec::new();
     let mut matched = 0usize;
     for (query_id, sql) in SUPPORTED_QUERIES {
-        let answer_path = fixture_dir
-            .join(ANSWERS_DIR_NAME)
-            .join(format!("{query_id}.out"));
+        let answer_path = answer_path_for_query(&repo_root, &fixture_dir, query_id)?;
         match run_cross_engine_query(&mut engine, &duckdb, sql, query_id, &answer_path) {
             Ok(summary) => {
                 matched += 1;
@@ -29,14 +27,10 @@ fn main_result() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    for (query_id, reason) in DEFERRED_QUERIES {
-        println!("duckdb-diff {query_id}: DEFERRED ({reason})");
-    }
-
     if failures.is_empty() {
         println!(
             "duckdb differential rail: {matched} supported queries agree \
-             across two independent engines and match official answers"
+             across two independent engines and match their pinned references"
         );
         return Ok(());
     }

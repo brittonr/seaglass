@@ -3,8 +3,8 @@
 /// Produces a Nickel record keyed by transformation type name:
 /// ```nickel
 /// {
-///   RegexReplace = { params | { pattern | String, replacement | String } },
-///   Split = { params | { delimiter | String, index | String } },
+///   Trim = { params | { .. } | optional, .. },
+///   Round = { params | { decimals | String | optional | default = "2" } | optional, .. },
 ///   ...
 /// }
 /// ```
@@ -17,7 +17,7 @@ pub fn generate_all_contracts(metadata_list: &[seaglass_registry_model::Transfor
     } else {
         let mut entries = Vec::with_capacity(metadata_list.len());
         for meta in metadata_list {
-            let params_block = generate_params_block(&meta.parameters);
+            let params_block = generate_params_block(&meta.name, &meta.parameters);
             entries.push(format!(
                 "  {name} = {params_block}",
                 name = seaglass_nickel_eval::nickel_utils::escape_field_name(&meta.name)
@@ -41,7 +41,11 @@ pub fn transformation_contract_source(
     transform_type: &str,
     metadata_list: &[seaglass_registry_model::TransformationMetadata],
 ) -> Option<String> {
-    assert!(transform_type.len() <= max_transformation_name_bytes_usize());
+    // A name longer than the registry bound cannot match any metadata; the CLI passes user input
+    // here, so treat it as unknown instead of panicking.
+    if transform_type.len() > max_transformation_name_bytes_usize() {
+        return None;
+    }
     assert_metadata_list_within_bounds(metadata_list);
 
     metadata_list

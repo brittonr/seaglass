@@ -72,6 +72,14 @@ pub const DATAFRAME_HASH_ROW_THRESHOLD: usize = 1000;
 /// Strings longer than this are not cached to avoid excessive memory usage.
 pub const MAX_CACHE_STRING_LENGTH: usize = 64;
 
+// Sample data constants
+pub const SAMPLE_DATA_SMALL_ROWS: usize = 5;
+pub const SAMPLE_DATA_LARGE_ROWS: usize = 50;
+pub const SAMPLE_DATA_DEPARTMENTS: &[&str] =
+    &["Engineering", "Sales", "Marketing", "HR", "Finance"];
+pub const SAMPLE_DATA_CITIES: &[&str] =
+    &["New York", "San Francisco", "Chicago", "Austin", "Seattle"];
+
 // Transformation categories
 pub const TRANSFORM_CATEGORY_TEXT: &str = "text";
 pub const TRANSFORM_CATEGORY_NUMERIC: &str = "numeric";

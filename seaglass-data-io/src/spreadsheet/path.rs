@@ -1,3 +1,4 @@
+use super::archive;
 use super::limits::*;
 use super::model::*;
 use super::table::*;
@@ -19,90 +20,91 @@ pub fn read_excel_to_dataframe_with_limits(
     sheet_name: Option<&str>,
     limits: ExcelImportLimits,
 ) -> Result<DataFrame, PolarsError> {
-    let sheet_name = sheet_name.unwrap_or(DEFAULT_SHEET_NAME);
-    debug_assert!(!path.is_empty(), "Excel path should not be empty");
-    debug_assert!(
-        !sheet_name.is_empty(),
-        "Excel sheet name should not be empty"
-    );
+    read_excel_to_dataframe_with_report(path, sheet_name, limits)
+        .map(|(dataframe, _report)| dataframe)
+}
+
+/// Reads an Excel file and reports the error cells loaded as nulls.
+pub fn read_excel_to_dataframe_with_report(
+    path: &str,
+    sheet_name: Option<&str>,
+    limits: ExcelImportLimits,
+) -> Result<(DataFrame, ExcelImportReport), PolarsError> {
+    if path.is_empty() || sheet_name.is_some_and(str::is_empty) {
+        return Err(PolarsError::ComputeError(
+            "Excel path and explicit sheet name must not be empty".into(),
+        ));
+    }
 
     let rows = parse_excel_worksheet(ExcelWorksheetRequest {
         path,
         sheet_name,
         limits,
     })?;
-
-    // If there's no data, return an error.
-    if rows.is_empty() {
-        return Err(PolarsError::ComputeError("Empty Excel sheet".into()));
-    }
-
-    // Infer the type (Int, Float, or String) for each column.
-    let column_count = rows[0].len();
-    let inferred_types = infer_column_types(&rows);
-    debug_assert_eq!(
-        inferred_types.len(),
-        column_count,
-        "inferred type count should match header width"
-    );
-
-    // Build the `DataFrame` column by column.
-    let headers = &rows[0]; // assume first row is "headers"
-    let data_rows = &rows[HEADER_ROW_COUNT..];
-    let mut columns = Vec::with_capacity(column_count);
-
-    for (column_index, header_cell) in headers.iter().enumerate() {
-        let series = create_polars_series(
-            data_rows,
-            column_index,
-            header_cell,
-            inferred_types[column_index],
-        )?;
-        columns.push(series);
-    }
-
-    let height = data_rows.len();
-    let column_objects: Vec<Column> = columns.into_iter().map(|s| s.into()).collect();
-    let dataframe = DataFrame::new(height, column_objects)?;
-    debug_assert_eq!(
-        dataframe.height(),
-        height,
-        "DataFrame height should match Excel rows"
-    );
-    debug_assert_eq!(
-        dataframe.width(),
-        column_count,
-        "DataFrame width should match Excel headers"
-    );
-    Ok(dataframe)
+    let table_rows = super::memory::find_table_start(&rows)?;
+    build_dataframe(table_rows)
 }
 
 /// Opens an Excel workbook and returns its rows as a 2D `Vec<Vec<calamine::Data>>`.
 fn parse_excel_worksheet(
     request: ExcelWorksheetRequest<'_>,
 ) -> Result<Vec<Vec<calamine::Data>>, PolarsError> {
-    debug_assert!(!request.path.is_empty(), "Excel path should not be empty");
-    debug_assert!(
-        !request.sheet_name.is_empty(),
-        "Excel sheet name should not be empty"
-    );
+    use std::io::{Read, Seek};
+    let extension = std::path::Path::new(request.path)
+        .extension()
+        .and_then(|extension| extension.to_str());
+    let is_legacy_xls = extension.is_some_and(|extension| extension.eq_ignore_ascii_case("xls"));
+    if !is_legacy_xls && !extension.is_some_and(|extension| extension.eq_ignore_ascii_case("xlsx")) {
+        return Err(PolarsError::ComputeError(
+            "only .xls and .xlsx workbook sources are supported".into(),
+        ));
+    }
+    let mut file = std::fs::File::open(request.path)
+        .map_err(|error| PolarsError::ComputeError(format!("Failed to open Excel file: {error}").into()))?;
+    let file_bytes = file.metadata().map_err(|error| {
+        PolarsError::ComputeError(format!("Failed to stat Excel file: {error}").into())
+    })?.len();
+    if is_legacy_xls {
+        let mut legacy_limits = request.limits;
+        legacy_limits.max_workbook_mib =
+            legacy_limits.max_workbook_mib.min(MAX_LEGACY_XLS_WORKBOOK_MIB);
+        validate_workbook_bytes(file_bytes, legacy_limits)?;
+        let mut buffer = Vec::with_capacity(usize::try_from(file_bytes).unwrap_or(0));
+        file.read_to_end(&mut buffer)
+            .map_err(|error| PolarsError::ComputeError(format!("Failed to read XLS workbook: {error}").into()))?;
+        return super::memory::read_legacy_xls_sheet(&buffer, request.sheet_name, legacy_limits);
+    }
 
-    validate_workbook_bytes(
-        std::fs::metadata(request.path)
-            .map_err(|e| {
-                PolarsError::ComputeError(format!("Failed to stat Excel file: {e}").into())
-            })?
-            .len(),
-        request.limits,
-    )?;
+    let workbook_limits = archive::xlsx_limits(request.limits);
+    validate_workbook_bytes(file_bytes, workbook_limits)?;
+    archive::preflight_xlsx_archive(&mut file)?;
+    file.rewind().map_err(|error| PolarsError::ComputeError(format!("Failed to rewind XLSX workbook: {error}").into()))?;
+    let mut workbook = calamine::Xlsx::new(file)
+        .map_err(|error| PolarsError::ComputeError(format!("Failed to open XLSX workbook: {error}").into()))?;
 
-    let mut workbook = calamine::open_workbook_auto(request.path)
-        .map_err(|e| PolarsError::ComputeError(format!("Failed to open Excel file: {e}").into()))?;
-
-    validate_sheet_count(workbook.sheet_names().len(), request.limits)?;
-
-    let range = workbook.worksheet_range(request.sheet_name).map_err(|_| {
-        PolarsError::ComputeError(format!("Sheet '{}' not found", request.sheet_name).into())
+    let sheets = workbook.sheet_names();
+    validate_sheet_count(sheets.len(), request.limits)?;
+    let sheet_name = match request.sheet_name {
+        Some(requested) => sheets
+            .iter()
+            .find(|sheet| sheet.eq_ignore_ascii_case(requested))
+            .cloned()
+            .ok_or_else(|| {
+                PolarsError::ComputeError(
+                    format!(
+                        "Worksheet '{requested}' not found; available sheets: {}",
+                        super::limits::format_sheet_choices(&sheets)
+                    )
+                    .into(),
+                )
+            })?,
+        None => sheets
+            .first()
+            .cloned()
+            .ok_or_else(|| PolarsError::ComputeError("Excel workbook has no sheets".into()))?,
+    };
+    let range = workbook.worksheet_range(&sheet_name).map_err(|error| {
+        PolarsError::ComputeError(format!("Failed to read sheet '{sheet_name}': {error}").into())
     })?;
 
     let rows = materialize_bounded_rows(&range, request.limits)?;

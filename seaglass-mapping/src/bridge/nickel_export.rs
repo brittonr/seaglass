@@ -222,43 +222,109 @@ fn transformation_to_nickel_call_aggregates(
         .unwrap_or(input.column);
 
     match input.type_name {
-        "ValueMap" => {
-            let mappings = params
-                .and_then(|p| p.get("mappings"))
-                .map(|s| s.as_str())
-                .unwrap_or("{}");
-            let default_value = params
-                .and_then(|p| p.get("default"))
-                .map(|s| s.as_str())
-                .unwrap_or("");
-            format!(
-                "M.value_map \"{}\" \"{}\" \"{}\" \"{}\"",
-                escape_ncl_string(input.column),
-                escape_ncl_string(target),
-                escape_ncl_string(mappings),
-                escape_ncl_string(default_value)
-            )
-        }
+        "ValueMap" => transformation_to_nickel_value_map(input, params, target),
         "Concatenate" => {
+            let Some(other_column) = params.and_then(|p| p.get("other_column")) else {
+                return raw_mapping_record(input, params, target);
+            };
+            if input.column.trim().is_empty()
+                || other_column.trim().is_empty()
+                || params.is_some_and(|p| p.keys().any(|key| {
+                    !matches!(key.as_str(), "other_column" | "separator" | "target_field")
+                }))
+            {
+                return raw_mapping_record(input, params, target);
+            }
             let separator = params
                 .and_then(|p| p.get("separator"))
-                .map(|s| s.as_str())
-                .unwrap_or(", ");
-            // Source fields for concat are stored as comma-separated in column.
-            let sources: Vec<&str> = input.column.split(',').map(|s| s.trim()).collect();
-            let sources_str = sources
-                .iter()
-                .map(|s| format!("\"{}\"", escape_ncl_string(s)))
-                .collect::<Vec<_>>()
-                .join(", ");
+                .map_or("", String::as_str);
             format!(
-                "M.concat [{sources_str}] \"{}\" \"{}\"",
+                "M.concat [\"{}\", \"{}\"] \"{}\" \"{}\"",
+                escape_ncl_string(input.column),
+                escape_ncl_string(other_column),
                 escape_ncl_string(target),
                 escape_ncl_string(separator)
             )
         }
         _ => format!("# Unknown aggregate operation: {}", input.type_name),
     }
+}
+
+/// ValueMap uses the helper only when its entire mapping is string-to-string.
+/// Preserve the JSON string verbatim in a raw record for other value types,
+/// malformed JSON, absent arguments, and extra parameters.
+fn transformation_to_nickel_value_map(
+    input: NickelCallInput<'_>,
+    params: TransformationParams<'_>,
+    target: &str,
+) -> String {
+    let Some(params) = params else {
+        return raw_mapping_record(input, None, target);
+    };
+    let (Some(json), Some(default)) = (params.get("mappings"), params.get("default")) else {
+        return raw_mapping_record(input, Some(params), target);
+    };
+    if params.keys().any(|key| !matches!(key.as_str(), "target_field" | "mappings" | "default")) {
+        return raw_mapping_record(input, Some(params), target);
+    }
+    let Ok(mappings) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(json)
+    else {
+        return raw_mapping_record(input, Some(params), target);
+    };
+    let mut fields = String::new();
+    for (key, value) in mappings {
+        if !fields.is_empty() {
+            fields.push_str(", ");
+        }
+        fields.push('"');
+        fields.push_str(&escape_ncl_string(&key));
+        fields.push_str("\" = \"");
+        fields.push_str(&escape_ncl_string(&value));
+        fields.push('"');
+    }
+    format!(
+        "M.value_map \"{}\" \"{}\" {{ {fields} }} \"{}\"",
+        escape_ncl_string(input.column),
+        escape_ncl_string(target),
+        escape_ncl_string(default)
+    )
+}
+
+/// Unlike the generic fallback, retain the destination override and quote
+/// arbitrary parameter names. `target_field` in a Transformation is metadata,
+/// not a MappingDocument parameter.
+fn raw_mapping_record(
+    input: NickelCallInput<'_>,
+    params: TransformationParams<'_>,
+    target: &str,
+) -> String {
+    let mut record = format!(
+        "{{ source_field = \"{}\", target_field = \"{}\", transformation_type = \"{}\"",
+        escape_ncl_string(input.column),
+        escape_ncl_string(target),
+        escape_ncl_string(input.type_name)
+    );
+    if let Some(params) = params {
+        let mut fields: Vec<_> = params
+            .iter()
+            .filter(|(key, _)| key.as_str() != "target_field")
+            .collect();
+        fields.sort_unstable_by_key(|(left, _)| *left);
+        record.push_str(", params = {");
+        for (index, (key, value)) in fields.iter().enumerate() {
+            if index != 0 {
+                record.push(',');
+            }
+            record.push_str(" \"");
+            record.push_str(&escape_ncl_string(key));
+            record.push_str("\" = \"");
+            record.push_str(&escape_ncl_string(value));
+            record.push('"');
+        }
+        record.push_str(" }");
+    }
+    record.push_str(" }");
+    record
 }
 
 /// Generate fallback Nickel record for unknown transformation types.
@@ -289,7 +355,20 @@ fn transformation_to_nickel_call_fallback(
     format!("{{ {} }}", record_fields.join(", "))
 }
 
-/// Escape a string for use inside Nickel double-quoted strings.
+/// Escape a string for Nickel, including interpolation and control characters.
 fn escape_ncl_string(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    let mut escaped = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '%' => escaped.push_str("\\%"),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            c if c.is_control() => escaped.push_str(&format!("\\u{{{:04X}}}", c as u32)),
+            c => escaped.push(c),
+        }
+    }
+    escaped
 }

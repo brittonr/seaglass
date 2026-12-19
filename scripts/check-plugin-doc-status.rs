@@ -23,7 +23,9 @@ const SELF_TEST_FLAG: &str = "--self-test";
 const SCAN_ROOTS: &[&str] = &[
     "README.md",
     "docs",
+    "examples",
     "plugin-templates",
+    ".cairn/specs",
 ];
 
 const SCAN_EXTENSIONS: &[&str] = &["md", "ncl", "js", "py", "json"];
@@ -52,6 +54,7 @@ const ALLOWED_CONTEXT_MARKERS: &[&str] = &[
     "reject",
     "rejected",
     "fails closed",
+    "deny-by-default",
     "separate change",
     "before implementation",
     "planned",

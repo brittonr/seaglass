@@ -41,6 +41,9 @@ pub struct ViewModelAgentHost<S> {
     command_timestamp: DateTime<Utc>,
     move_timestamp: Instant,
     next_patch_serial: u64,
+    provider_host: Option<seaglass_registry_model::ProviderHostCapability>,
+    attached_manifests: Vec<seaglass_registry_model::PluginManifest>,
+    attached_attestations: std::collections::BTreeMap<String, String>,
 }
 
 impl<S> ViewModelAgentHost<S>
@@ -61,7 +64,117 @@ where
             command_timestamp,
             move_timestamp,
             next_patch_serial: 0,
+            provider_host: None,
+            attached_manifests: Vec::new(),
+            attached_attestations: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// Attach a caller-owned provider host capability (e.g. from a live `ProcessPortSession`)
+    /// so interactive Studio and Agent sessions can run provider-backed previews without CLI.
+    pub fn attach_provider_host(
+        &mut self,
+        provider_host: seaglass_registry_model::ProviderHostCapability,
+    ) {
+        self.provider_host = Some(provider_host);
+    }
+
+    /// Detach any currently attached provider host capability.
+    pub fn detach_provider_host(&mut self) {
+        self.provider_host = None;
+        self.attached_manifests.clear();
+        self.attached_attestations.clear();
+    }
+
+    /// Return the currently attached provider host capability, if any.
+    pub fn provider_host(&self) -> Option<&seaglass_registry_model::ProviderHostCapability> {
+        self.provider_host.as_ref()
+    }
+
+    /// Project currently attached process-port manifests into Studio autocomplete catalog entries.
+    pub fn attached_provider_catalog(&self) -> Vec<crate::preview::StudioProviderCatalogEntry> {
+        crate::preview::project_provider_catalog_with_attestation(
+            &self.attached_manifests,
+            &self.attached_attestations,
+        )
+    }
+
+    /// Handshake and attach one or more persistent out-of-process provider ports to this
+    /// interactive session (defaulting unset `session_mode` to `persistent_ndjson`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn attach_process_ports(
+        &mut self,
+        configs: Vec<seaglass_registry_model::ProcessPortHostConfig>,
+    ) -> Result<
+        Vec<seaglass_registry_model::PluginManifest>,
+        seaglass_registry_model::ProviderHostError,
+    > {
+        let attestations = collect_config_attestations(&configs)?;
+        let session = seaglass_runtime::process_ports::attach_process_ports_from_configs(configs)?;
+        let manifests: Vec<seaglass_registry_model::PluginManifest> =
+            session.manifests().into_iter().cloned().collect();
+        self.attached_attestations = match attestations {
+            AttestationResolution::Single(Some(digest)) => manifests
+                .first()
+                .map(|manifest| (manifest.provider.name.clone(), digest))
+                .into_iter()
+                .collect(),
+            AttestationResolution::Single(None) => std::collections::BTreeMap::new(),
+            AttestationResolution::Mapped(map) => map,
+        };
+        self.provider_host = Some(session.capability());
+        self.attached_manifests = manifests.clone();
+        Ok(manifests)
+    }
+
+    /// Evaluate the current viewmodel pipeline live against the attached provider host
+    /// (and optional in-memory table), returning structured runtime output and redacted
+    /// provider receipts/diagnostics without invoking headless CLI.
+    pub fn evaluate_live_preview(
+        &self,
+        input: Option<seaglass_runtime::RuntimeTable>,
+        is_dry_run: bool,
+    ) -> Result<seaglass_runtime::RuntimeExecutionResult, seaglass_runtime::RuntimeError> {
+        let spec = self.state.read().durable_spec();
+        let mut options = seaglass_runtime::ExecutionOptions::new();
+        options.dry_run = is_dry_run;
+        options.execution_timestamp = Some(self.command_timestamp);
+        options.provider_host = self.provider_host.clone();
+        seaglass_runtime::execute_spec_with_optional_input(spec, input, options)
+    }
+
+    /// Evaluate live preview and project bounded rows plus structured cell-pinned redacted
+    /// diagnostics `(row_index, column, rule_id, fix_hint)` for Studio rendering.
+    pub fn evaluate_studio_live_preview(
+        &self,
+        input: Option<seaglass_runtime::RuntimeTable>,
+        is_dry_run: bool,
+        max_rows: u32,
+    ) -> Result<crate::preview::StudioLivePreview, seaglass_runtime::RuntimeError> {
+        let result = self.evaluate_live_preview(input, is_dry_run)?;
+        Ok(crate::preview::project_live_preview(
+            &result, max_rows, is_dry_run,
+        ))
+    }
+
+    /// Evaluate live preview against a baseline table and return both the Studio live preview
+    /// and a row/cell diff projection carrying row-pinned diagnostics.
+    pub fn evaluate_studio_diff_preview(
+        &self,
+        baseline: seaglass_runtime::RuntimeTable,
+        is_dry_run: bool,
+        max_rows: u32,
+    ) -> Result<
+        (
+            crate::preview::StudioLivePreview,
+            crate::preview::StudioDiffPreview,
+        ),
+        seaglass_runtime::RuntimeError,
+    > {
+        let preview =
+            self.evaluate_studio_live_preview(Some(baseline.clone()), is_dry_run, max_rows)?;
+        let diff = crate::preview::project_diff_preview(&baseline, &preview, max_rows);
+        Ok((preview, diff))
     }
 
     /// Create a host with a direct pipeline accessor and the supplied policy.
@@ -288,7 +401,11 @@ where
 
     fn apply_add_node(&mut self, node: AgentNodeSpec) -> AgentResult<AgentEvent> {
         let node_id = node.id.clone();
-        let mut pipeline_node = seaglass_types::pipeline::Node::new(&node.id, &node.name);
+        let mut pipeline_node = seaglass_types::pipeline::Node::new(
+            seaglass_kernel::pipeline::NodeId::try_from(node.id)
+                .map_err(|error| AgentError::validation(error.to_string(), Some("node.id")))?,
+            &node.name,
+        );
         pipeline_node.position = Some(Position {
             x: f64_to_f32(node.position.x, "node.position.x")?,
             y: f64_to_f32(node.position.y, "node.position.y")?,
@@ -512,11 +629,13 @@ impl<S: StateAccess> AgentRunHost for ViewModelAgentHost<S> {
 
 fn validation_context(pipeline: &seaglass_types::pipeline::Pipeline) -> AgentValidationContext {
     AgentValidationContext::with_transformation_counts(
-        pipeline.pipeline.iter().map(|node| node.id.clone()),
-        pipeline
-            .pipeline
-            .iter()
-            .map(|node| (node.id.clone(), saturating_u32(node.transformations.len()))),
+        pipeline.pipeline.iter().map(|node| node.id.to_string()),
+        pipeline.pipeline.iter().map(|node| {
+            (
+                node.id.to_string(),
+                saturating_u32(node.transformations.len()),
+            )
+        }),
     )
 }
 
@@ -600,6 +719,40 @@ fn command_name(command: &AgentCommand) -> &'static str {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+enum AttestationResolution {
+    Single(Option<String>),
+    Mapped(std::collections::BTreeMap<String, String>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn collect_config_attestations(
+    configs: &[seaglass_registry_model::ProcessPortHostConfig],
+) -> Result<AttestationResolution, seaglass_registry_model::ProviderHostError> {
+    if configs.len() == 1 {
+        return Ok(AttestationResolution::Single(
+            configs[0].executable_blake3.clone(),
+        ));
+    }
+    if configs.iter().all(|cfg| cfg.executable_blake3.is_none()) {
+        return Ok(AttestationResolution::Mapped(
+            std::collections::BTreeMap::new(),
+        ));
+    }
+    let mut mapped = std::collections::BTreeMap::new();
+    for cfg in configs {
+        let Some(digest) = cfg.executable_blake3.clone() else {
+            continue;
+        };
+        let probe =
+            seaglass_runtime::process_ports::attach_process_ports_from_configs(vec![cfg.clone()])?;
+        if let Some(manifest) = probe.manifests().first() {
+            mapped.insert(manifest.provider.name.clone(), digest);
+        }
+    }
+    Ok(AttestationResolution::Mapped(mapped))
+}
+
 #[cfg(test)]
 #[allow(unknown_lints)]
 #[allow(
@@ -617,7 +770,7 @@ mod tests {
         AgentTrustMode,
     };
     use seaglass_kernel::pipeline::InputSource;
-    use seaglass_types::pipeline::Node;
+    use seaglass_types::pipeline::{Node, Transformation};
 
     const METADATA_BYTE_LIMIT: u64 = 128;
     const METADATA_ROW_LIMIT: u32 = 1;
@@ -682,10 +835,18 @@ mod tests {
         }
     }
 
+    fn connectable_target() -> Node {
+        let mut target = Node::new(("target").try_into().expect("valid fixture ID"), "Target");
+        target
+            .transformations
+            .push(Transformation::new("UpperCase", "name", ""));
+        target
+    }
+
     fn host_with_nodes_policy(policy: AgentPolicy) -> ViewModelAgentHost<DirectStateAccess> {
         let pipeline = seaglass_types::pipeline::Pipeline::with_nodes(vec![
-            Node::new("node_a", "Node A"),
-            Node::new("node_b", "Node B"),
+            Node::new("node_a".try_into().expect("valid fixture ID"), "Node A"),
+            Node::new("node_b".try_into().expect("valid fixture ID"), "Node B"),
         ]);
         ViewModelAgentHost::<DirectStateAccess>::direct(
             pipeline,
@@ -798,7 +959,10 @@ mod tests {
     #[test]
     fn planned_move_rejects_non_finite_position_without_state_or_history_mutation() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
-            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new("node_a", "Node A")]),
+            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+                "node_a".try_into().expect("valid fixture ID"),
+                "Node A",
+            )]),
             edit_policy(),
             fixed_time(),
             fixed_instant(),
@@ -880,8 +1044,8 @@ mod tests {
     fn delete_node_reuses_existing_viewmodel_command() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
             seaglass_types::pipeline::Pipeline::with_nodes(vec![
-                Node::new("node_a", "Node A"),
-                Node::new("node_b", "Node B"),
+                Node::new("node_a".try_into().expect("valid fixture ID"), "Node A"),
+                Node::new("node_b".try_into().expect("valid fixture ID"), "Node B"),
             ]),
             edit_policy(),
             fixed_time(),
@@ -902,8 +1066,8 @@ mod tests {
     fn delete_node_undo_redo_round_trips_pipeline() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
             seaglass_types::pipeline::Pipeline::with_nodes(vec![
-                Node::new("node_a", "Node A"),
-                Node::new("node_b", "Node B"),
+                Node::new("node_a".try_into().expect("valid fixture ID"), "Node A"),
+                Node::new("node_b".try_into().expect("valid fixture ID"), "Node B"),
             ]),
             edit_policy(),
             fixed_time(),
@@ -930,7 +1094,10 @@ mod tests {
     #[test]
     fn move_node_reuses_existing_viewmodel_command_with_explicit_merge_time() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
-            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new("node_a", "Node A")]),
+            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+                "node_a".try_into().expect("valid fixture ID"),
+                "Node A",
+            )]),
             edit_policy(),
             fixed_time(),
             fixed_instant(),
@@ -959,7 +1126,10 @@ mod tests {
     #[test]
     fn move_node_undo_redo_round_trips_position() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
-            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new("node_a", "Node A")]),
+            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+                "node_a".try_into().expect("valid fixture ID"),
+                "Node A",
+            )]),
             edit_policy(),
             fixed_time(),
             fixed_instant(),
@@ -1002,8 +1172,8 @@ mod tests {
     fn connect_nodes_reuses_existing_viewmodel_command() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
             seaglass_types::pipeline::Pipeline::with_nodes(vec![
-                Node::new("source", "Source"),
-                Node::new("target", "Target"),
+                Node::new("source".try_into().expect("valid fixture ID"), "Source"),
+                connectable_target(),
             ]),
             edit_policy(),
             fixed_time(),
@@ -1021,7 +1191,10 @@ mod tests {
             .read()
             .get_node_by_id("target")
             .expect("target node exists");
-        assert_eq!(target.input_source, InputSource::Node("source".to_string()));
+        assert_eq!(
+            target.input_source,
+            InputSource::Node("source".try_into().expect("valid fixture ID"))
+        );
         assert!(host.history().state().can_undo);
     }
 
@@ -1029,8 +1202,8 @@ mod tests {
     fn connect_nodes_undo_redo_round_trips_input_source() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
             seaglass_types::pipeline::Pipeline::with_nodes(vec![
-                Node::new("source", "Source"),
-                Node::new("target", "Target"),
+                Node::new("source".try_into().expect("valid fixture ID"), "Source"),
+                connectable_target(),
             ]),
             edit_policy(),
             fixed_time(),
@@ -1060,13 +1233,13 @@ mod tests {
                 .get_node_by_id("target")
                 .expect("target node exists")
                 .input_source,
-            InputSource::Node("source".to_string())
+            InputSource::Node("source".try_into().expect("valid fixture ID"))
         );
     }
 
     #[test]
     fn query_artifacts_returns_bounded_schema_and_sample_rows() {
-        let mut node = Node::new("source", "Source");
+        let mut node = Node::new(("source").try_into().expect("valid fixture ID"), "Source");
         node.output_df = Some(
             df!(
                 "name" => &["alice", "bob", "carol"],
@@ -1160,9 +1333,12 @@ mod tests {
     }
 
     #[test]
-    fn preview_patch_reports_changes_without_mutating_source_state() {
+    fn preview_patch_rejects_connection_to_inferred_source_without_mutating_state() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
-            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new("source", "Source")]),
+            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+                "source".try_into().expect("valid fixture ID"),
+                "Source",
+            )]),
             preview_policy(),
             fixed_time(),
             fixed_instant(),
@@ -1188,8 +1364,12 @@ mod tests {
             preview.patch_id,
             AgentPatchId("viewmodel-preview-1".to_string())
         );
-        assert!(preview.blocking_errors.is_empty());
-        assert_eq!(preview.changed_entities.len(), 2);
+        assert_eq!(preview.blocking_errors.len(), 1);
+        assert_eq!(preview.blocking_errors[0].kind, AgentErrorKind::Execution);
+        assert!(preview.blocking_errors[0]
+            .message
+            .contains("does not accept a primary input"));
+        assert_eq!(preview.changed_entities.len(), 1);
         assert!(host.state().read().get_node_by_id("target").is_none());
         assert!(!host.history().state().can_undo);
     }
@@ -1197,7 +1377,10 @@ mod tests {
     #[test]
     fn preview_patch_blocks_invalid_later_command_without_partial_source_mutation() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
-            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new("source", "Source")]),
+            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+                "source".try_into().expect("valid fixture ID"),
+                "Source",
+            )]),
             preview_policy(),
             fixed_time(),
             fixed_instant(),
@@ -1250,7 +1433,10 @@ mod tests {
     #[test]
     fn unmapped_validation_command_fails_closed_without_history_mutation() {
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
-            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new("node_a", "A")]),
+            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+                "node_a".try_into().expect("valid fixture ID"),
+                "A",
+            )]),
             AgentPolicy {
                 permissions: vec![AgentPermission::Observe, AgentPermission::Validate],
                 trust_mode: AgentTrustMode::ApprovalRequired,
@@ -1296,8 +1482,10 @@ mod tests {
 
     #[test]
     fn read_only_policy_denies_selection() {
-        let pipeline =
-            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new("node_a", "A")]);
+        let pipeline = seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+            "node_a".try_into().expect("valid fixture ID"),
+            "A",
+        )]);
         let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
             pipeline,
             AgentPolicy::read_only(),
@@ -1356,5 +1544,103 @@ mod tests {
             Some("node_a")
         );
         assert!(!host.history().state().can_undo);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn live_preview_input_table() -> seaglass_runtime::RuntimeTable {
+        seaglass_runtime::RuntimeTable::new(vec![
+            seaglass_runtime::RuntimeColumn::new(
+                "id",
+                vec![
+                    seaglass_runtime::RuntimeValue::Integer(1),
+                    seaglass_runtime::RuntimeValue::Integer(2),
+                ],
+            )
+            .expect("id column"),
+            seaglass_runtime::RuntimeColumn::new(
+                "status",
+                vec![
+                    seaglass_runtime::RuntimeValue::Text("ok".to_string()),
+                    seaglass_runtime::RuntimeValue::Text("warn".to_string()),
+                ],
+            )
+            .expect("status column"),
+        ])
+        .expect("runtime table from columns")
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(
+        any(dylint, dylint_lib = "tigerstyle"),
+        allow(
+            tigerstyle::ambient_env,
+            reason = "native integration test writes an executable fixture script under the OS temp directory"
+        )
+    )]
+    #[test]
+    fn attach_process_ports_and_live_preview_evaluates_persistent_provider() {
+        use std::os::unix::fs::PermissionsExt;
+
+        const PORT_TIMEOUT_MS: u64 = 5_000;
+        const PORT_MAX_RESPONSE_BYTES: u64 = 65_536;
+        const PORT_MAX_ROWS: u64 = 1_000;
+        const PORT_MAX_PAYLOAD_BYTES: u64 = 1024 * 1024;
+        const SCRIPT_EXECUTABLE_MODE: u32 = 0o700;
+
+        let script_path =
+            std::env::temp_dir().join(format!("seaglass-vm-port-{}.sh", std::process::id()));
+        let proto = seaglass_registry_model::PROCESS_PORT_PROTOCOL_VERSION;
+        let script = format!(
+            "#!/bin/sh\nwhile IFS= read -r req; do\n  printf '%s\\n' '{{\"kind\":\"manifest\",\"protocol_version\":\"{proto}\",\"manifest\":{{\"abi_version\":\"seaglass.plugin-abi.v1\",\"provider\":{{\"name\":\"vm-live-port\",\"version\":\"1.0.0\",\"display_name\":\"VM Live Port\",\"description\":\"Interactive preview port\",\"adapter\":\"process\",\"capabilities\":[\"source_read\",\"process_spawn\"]}},\"operations\":[],\"source_endpoints\":[],\"sink_endpoints\":[]}}}}'\ndone\n"
+        );
+        std::fs::write(&script_path, script).expect("write script");
+        std::fs::set_permissions(
+            &script_path,
+            std::fs::Permissions::from_mode(SCRIPT_EXECUTABLE_MODE),
+        )
+        .expect("chmod 0700");
+
+        let mut host = ViewModelAgentHost::<DirectStateAccess>::direct(
+            seaglass_types::pipeline::Pipeline::with_nodes(vec![Node::new(
+                "pass".try_into().expect("valid id"),
+                "Pass",
+            )]),
+            AgentPolicy::read_only(),
+            fixed_time(),
+            fixed_instant(),
+        );
+        let config = seaglass_registry_model::ProcessPortHostConfig {
+            schema_version: seaglass_registry_model::PROCESS_PORT_HOST_CONFIG_SCHEMA_VERSION
+                .to_string(),
+            executable: script_path.to_string_lossy().to_string(),
+            args: Vec::new(),
+            timeout_ms: PORT_TIMEOUT_MS,
+            max_response_bytes: PORT_MAX_RESPONSE_BYTES,
+            max_rows: PORT_MAX_ROWS,
+            max_payload_bytes: PORT_MAX_PAYLOAD_BYTES,
+            allowed_capabilities: vec![
+                seaglass_registry_model::ProviderCapability::SourceRead,
+                seaglass_registry_model::ProviderCapability::ProcessSpawn,
+            ],
+            handoff_dir: None,
+            inline_payload_threshold_bytes: None,
+            session_mode: None,
+            sandbox: None,
+            preferred_format: None,
+            handoff_transport: None,
+            executable_blake3: None,
+        };
+        let manifests = host
+            .attach_process_ports(vec![config])
+            .expect("attach_process_ports should handshake persistent port");
+        std::fs::remove_file(&script_path).expect("remove temporary port script");
+        assert_eq!(manifests.len(), 1);
+        assert_eq!(manifests[0].provider.name, "vm-live-port");
+        assert!(host.provider_host().is_some());
+
+        let preview = host
+            .evaluate_live_preview(Some(live_preview_input_table()), true)
+            .expect("evaluate_live_preview succeeds with attached provider host");
+        assert_eq!(preview.output.row_count(), 2);
     }
 }

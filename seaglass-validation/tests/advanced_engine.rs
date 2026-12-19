@@ -58,7 +58,8 @@ fn add_rule_ok(engine: &mut AdvancedValidationEngine, rule: AdvancedValidationRu
 
 fn pipeline_with_input_node() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    pipeline.add_node(Some("Input".to_string()), Some("original".to_string()));
+    pipeline.add_node(Some("Input".to_string()), Some("original".to_string()))
+        .expect("valid fixture source selector");
     pipeline
 }
 

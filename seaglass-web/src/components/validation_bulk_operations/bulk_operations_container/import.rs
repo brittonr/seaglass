@@ -1,7 +1,7 @@
 //! Import dialog shell for bulk validation rules.
 
 use dioxus::prelude::*;
-use seaglass_ui::components::button::{Button, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonVariant};
 use seaglass_validation_viewmodel::validation_service_types::{
     ImportOptions, ValidationRuleImportService,
 };

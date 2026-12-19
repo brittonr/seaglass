@@ -140,6 +140,7 @@ in
   },
 
   EnvVarsConfig = {
+    sample_data | NonEmptyString,
     debug_mode | NonEmptyString,
     cache_dir | NonEmptyString,
     log_level | NonEmptyString,

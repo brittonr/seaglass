@@ -107,17 +107,25 @@ fn collect_pipeline_nodes_with_input_source(
     pipeline_list: &automerge::ObjId,
     source_node_id: &str,
     excluded_index: usize,
-) -> Result<Vec<automerge::ObjId>, crate::common::error::DocumentError> {
+) -> Result<(Vec<automerge::ObjId>, Vec<automerge::ObjId>), crate::common::error::DocumentError> {
     let pipeline_len = doc.length(pipeline_list);
     let mut matching_nodes = Vec::with_capacity(pipeline_len.saturating_sub(1));
+    let mut joining_nodes = Vec::new();
     for i in 0..pipeline_len {
         let item_id = require_pipeline_node_map(doc, pipeline_list, i)?;
-        let source = require_pipeline_node_input_source(doc, &item_id, i)?;
-        if i != excluded_index && source == source_node_id {
-            matching_nodes.push(item_id);
+        if i == excluded_index {
+            continue;
+        }
+        let source = crate::pipeline::source_codec::read_input_source(doc, &item_id)?;
+        if source.get_node_id() == Some(source_node_id) {
+            matching_nodes.push(item_id.clone());
+        }
+        let join_source = crate::pipeline::source_codec::read_join_source(doc, &item_id)?;
+        if join_source.as_ref().and_then(seaglass_types::pipeline::InputSource::get_node_id) == Some(source_node_id) {
+            joining_nodes.push(item_id);
         }
     }
-    Ok(matching_nodes)
+    Ok((matching_nodes, joining_nodes))
 }
 
 fn validate_graph_node_id(node_id: &str) -> Result<(), crate::common::error::DocumentError> {

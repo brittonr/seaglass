@@ -3,25 +3,29 @@
 //! This module provides a modular approach to lazy evaluation, breaking down
 //! the functionality into focused components:
 //!
-//! - `query_planner`: Builds and optimizes query plans
-//! - `column_analyzer`: Analyzes column dependencies for pruning
+//! - `query_planner`: Builds per-node query plans
+//! - `column_analyzer`: Computes the source columns a pipeline provably needs
 //! - `execution_engine`: Executes transformations on LazyFrames
 //! - `export_operations`: Handles data export to various formats
+//!
+//! Column pruning inside a node's fused plan is left to the Polars optimizer.
 
-pub mod column_analyzer;
+pub(crate) mod column_analyzer;
 pub mod execution_engine;
 pub mod export_operations;
 pub mod query_planner;
 
-// Re-export core types and traits for easy access
-pub use column_analyzer::ColumnAnalyzer;
+// Re-export core types for easy access
+pub use column_analyzer::{
+    first_missing_input_column, missing_validation_columns, sql_type_warnings, InputStepProblem,
+    MissingInputColumn, MissingRuleColumn, SqlTypeWarning,
+};
 pub use execution_engine::ExecutionEngine;
 pub use export_operations::ExportOperations;
 pub use query_planner::QueryPlanner;
 
-use crate::column_tracker::ColumnTracker;
 use crate::executor::ExecutorError;
-use crate::schema::{Node, Pipeline, Transformation};
+use crate::schema::{Node, Transformation};
 use chrono::{DateTime, Utc};
 use polars::prelude::*;
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
@@ -42,8 +46,16 @@ pub struct ExecutionContext {
     /// Populated by `process_node` during eager execution.
     /// Empty during fully-lazy execution (no materialized outputs available).
     pub node_outputs: Arc<HashMap<String, SharedDataFrame>>,
+    /// Deterministic names of external `io.source_endpoints` tables preloaded into `node_outputs`.
+    pub(crate) named_source_keys: Arc<Vec<String>>,
     /// Timestamp captured at the execution boundary and used by SQL time functions.
     pub now_utc: DateTime<Utc>,
+    pub(crate) export_effects: Option<Arc<crate::export_effects::ExportEffectLog>>,
+    pub(crate) provider_host: Option<seaglass_registry_model::ProviderHostCapability>,
+    pub(crate) provider_receipts: Option<Arc<crate::host::first::ProviderReceiptLog>>,
+    pub(crate) provider_stream_batch_rows: Option<usize>,
+    pub(crate) chunk_index: usize,
+    pub(crate) node_index: usize,
 }
 
 impl ExecutionContext {
@@ -51,7 +63,14 @@ impl ExecutionContext {
     pub fn new_at(now_utc: DateTime<Utc>) -> Self {
         Self {
             node_outputs: Arc::new(HashMap::new()),
+            named_source_keys: Arc::new(Vec::new()),
             now_utc,
+            export_effects: None,
+            provider_host: None,
+            provider_receipts: None,
+            provider_stream_batch_rows: None,
+            chunk_index: 0,
+            node_index: 0,
         }
     }
 }
@@ -69,29 +88,17 @@ pub struct LazyQueryPlan {
     pub node_id: String,
     /// Input source for the node
     pub input_source: String,
-    /// Transformations to apply (may be optimized/combined)
+    /// Enabled transformations in stable ascending index order.
     pub transformations: Vec<OptimizedTransformation>,
-    /// Columns required from input
-    pub required_input_columns: Vec<String>,
-    /// Columns that will be in output
-    pub output_columns: Vec<String>,
 }
 
-/// Represents an optimized transformation or batch of transformations
+/// One planned step of a node's lazy plan
 #[derive(Debug, Clone)]
 pub enum OptimizedTransformation {
-    /// Single transformation that couldn't be optimized
+    /// Column transformation applied with `with_columns`
     Single(Transformation),
     /// Executor-owned schema mutation or output side effect, at its original index.
     ExecutorManaged(Transformation),
-    /// Multiple transformations combined into one operation
-    Combined {
-        transformations: Vec<Transformation>,
-        /// Combined expression that applies all transformations
-        expr: Expr,
-        /// Output column name
-        output_column: String,
-    },
     /// Row-level operation (filter, sort, deduplicate)
     RowOperation {
         operation_type: String,
@@ -99,32 +106,10 @@ pub enum OptimizedTransformation {
     },
 }
 
-/// Trait for building and optimizing lazy query plans
-pub trait LazyPipelineExecutor {
-    /// Build a query plan for the entire pipeline
-    fn build_query_plan(&self, pipeline: &Pipeline) -> Result<Vec<LazyQueryPlan>, ExecutorError>;
-
-    /// Optimize a query plan by combining operations
-    fn optimize_plan(&self, plan: LazyQueryPlan) -> Result<LazyQueryPlan, ExecutorError>;
-
-    /// Execute a lazy query plan
-    fn execute_plan(
-        &self,
-        plan: &LazyQueryPlan,
-        input: LazyFrame,
-        ctx: &ExecutionContext,
-    ) -> Result<LazyFrame, ExecutorError>;
-}
-
 /// Default implementation of lazy pipeline executor
 pub struct DefaultLazyExecutor {
-    /// Column tracker for pruning analysis
-    #[allow(dead_code)] // Reserved for future column tracking integration
-    column_tracker: Option<ColumnTracker>,
     /// Query planner for building plans
     query_planner: QueryPlanner,
-    /// Column analyzer for dependency analysis
-    column_analyzer: ColumnAnalyzer,
     /// Execution engine for applying transformations
     execution_engine: ExecutionEngine,
     /// Export operations handler
@@ -138,23 +123,10 @@ impl Default for DefaultLazyExecutor {
 }
 
 impl DefaultLazyExecutor {
-    /// Create a new executor with column tracking
-    pub fn with_column_tracking() -> Self {
-        Self {
-            column_tracker: Some(ColumnTracker::new()),
-            query_planner: QueryPlanner::new(),
-            column_analyzer: ColumnAnalyzer::new(),
-            execution_engine: ExecutionEngine::new(),
-            export_operations: ExportOperations::new(),
-        }
-    }
-
-    /// Create a new executor without column tracking
+    /// Create a new executor
     pub fn new() -> Self {
         Self {
-            column_tracker: None,
             query_planner: QueryPlanner::new(),
-            column_analyzer: ColumnAnalyzer::new(),
             execution_engine: ExecutionEngine::new(),
             export_operations: ExportOperations::new(),
         }
@@ -163,43 +135,6 @@ impl DefaultLazyExecutor {
     /// Build a query plan for a single node
     pub fn build_node_plan(&self, node: &Node) -> Result<LazyQueryPlan, ExecutorError> {
         self.query_planner.build_node_plan(node)
-    }
-
-    /// Optimize transformations by combining compatible operations
-    pub fn optimize_transformations(
-        &self,
-        transformations: &[OptimizedTransformation],
-    ) -> Result<Vec<OptimizedTransformation>, ExecutorError> {
-        self.query_planner.optimize_transformations(transformations)
-    }
-
-    /// Calculate required input columns for a set of transformations
-    pub fn calculate_required_columns(
-        &self,
-        transformations: &[OptimizedTransformation],
-    ) -> Result<Vec<String>, ExecutorError> {
-        self.column_analyzer
-            .calculate_required_columns(transformations)
-    }
-
-    /// Calculate required input columns with schema awareness
-    pub fn calculate_required_columns_with_schema(
-        &self,
-        transformations: &[OptimizedTransformation],
-        input_columns: &[String],
-    ) -> Result<Vec<String>, ExecutorError> {
-        self.column_analyzer
-            .calculate_required_columns_with_schema(transformations, input_columns)
-    }
-
-    /// Calculate output columns for a set of transformations
-    pub fn calculate_output_columns(
-        &self,
-        transformations: &[OptimizedTransformation],
-        input_columns: &[String],
-    ) -> Result<Vec<String>, ExecutorError> {
-        self.column_analyzer
-            .calculate_output_columns(transformations, input_columns)
     }
 
     /// Apply an optimized transformation to a LazyFrame
@@ -218,13 +153,18 @@ impl DefaultLazyExecutor {
         &self,
         df: &DataFrame,
         transformation: &Transformation,
-    ) -> Result<(), ExecutorError> {
+    ) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError> {
         self.export_operations.handle_export(df, transformation)
     }
 
-    /// Execute in transformation order, collecting only at executor-managed boundaries.
-    /// A materialized schema result remains materialized until another lazy operation
-    /// requires a new plan, avoiding a redundant collection between schema steps.
+    /// Execute in transformation order, collecting only at `Export` boundaries
+    /// and after a trailing schema step.
+    ///
+    /// Schema steps (rename/remove/reorder) are validated against the schema at
+    /// their position and stay deferred on lazy input, so they fuse with the
+    /// surrounding plan; on materialized input they apply directly. A node that
+    /// ends in a schema step still returns a materialized frame, because the
+    /// orchestrator records materialized node outputs in receipts and caches.
     pub fn execute_node_plan(
         &self,
         plan: &LazyQueryPlan,
@@ -233,94 +173,169 @@ impl DefaultLazyExecutor {
     ) -> Result<crate::executor::materialization::NodeInput, ExecutorError> {
         use crate::executor::materialization::NodeInput;
         use crate::executor::transformations::schema_ops::{
-            apply_schema_transform_plan, schema_transform_plan_for_transformation,
+            apply_schema_transform_plan, apply_schema_transform_plan_lazy,
+            schema_transform_plan_for_transformation,
         };
         use seaglass_types::parsed::TransformationType;
 
         let mut current = input;
-        if !plan.required_input_columns.is_empty() && !plan.output_columns.is_empty() {
-            let columns = plan.required_input_columns.iter().map(|name| col(name));
-            current = NodeInput::Lazy(current.to_lazy().select(columns.collect::<Vec<_>>()));
-        }
-        for operation in &plan.transformations {
-            current = match operation {
-                OptimizedTransformation::ExecutorManaged(transformation) => {
-                    match &transformation.type_name {
-                        TransformationType::Export => {
-                            let df = current.materialize()?;
-                            self.handle_export(df.as_ref(), transformation)?;
-                            NodeInput::Materialized(df)
-                        }
-                        TransformationType::RenameColumn
-                        | TransformationType::RemoveColumn
-                        | TransformationType::ReorderColumns => {
-                            let schema_plan =
-                                schema_transform_plan_for_transformation(transformation)?;
-                            let df = current.materialize()?;
-                            NodeInput::Materialized(apply_schema_transform_plan(df, &schema_plan)?)
-                        }
-                        _ => {
-                            return Err(ExecutorError::UnsupportedFeature(format!(
-                                "executor-managed transformation '{}' has no in-order handler",
-                                transformation.type_name
-                            )));
+        for (transformation_index, operation) in plan.transformations.iter().enumerate() {
+            let taken = current;
+            let step = || -> Result<NodeInput, ExecutorError> {
+                Ok(match operation {
+                    OptimizedTransformation::ExecutorManaged(transformation) => {
+                        match &transformation.type_name {
+                            TransformationType::Export => {
+                                let df = taken.materialize()?;
+                                let format = ctx.export_effects.as_ref().and_then(|_| {
+                                    transformation.params.as_ref().map(
+                                    crate::executor::transformations::row_ops::resolve_export_format
+                                )
+                                });
+                                let published = self.handle_export(df.as_ref(), transformation)?;
+                                if let (Some(effects), Some(format)) = (&ctx.export_effects, format)
+                                {
+                                    effects.record(
+                                        crate::executor::audit_receipt::ExportEffectReceipt {
+                                            chunk_index: ctx.chunk_index,
+                                            node_index: ctx.node_index,
+                                            node_id: plan.node_id.clone(),
+                                            transformation_index,
+                                            format,
+                                            csv_formula_policy: published.csv_formula_policy,
+                                        },
+                                    );
+                                }
+                                NodeInput::Materialized(df)
+                            }
+                            TransformationType::RenameColumn
+                            | TransformationType::RemoveColumn
+                            | TransformationType::ReorderColumns => {
+                                let schema_plan =
+                                    schema_transform_plan_for_transformation(transformation)?;
+                                match taken {
+                                    NodeInput::Materialized(df) => NodeInput::Materialized(
+                                        apply_schema_transform_plan(df, &schema_plan)?,
+                                    ),
+                                    NodeInput::Lazy(lazy_df) => NodeInput::Lazy(
+                                        apply_schema_transform_plan_lazy(lazy_df, &schema_plan)?,
+                                    ),
+                                }
+                            }
+                            TransformationType::Custom(name)
+                                if name
+                                    == seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME =>
+                            {
+                                let params = transformation.params.as_ref().ok_or_else(|| {
+                                    ExecutorError::Configuration(
+                                    "ProviderTransform requires params with provider and endpoint"
+                                        .to_string(),
+                                )
+                                })?;
+                                let spec = seaglass_kernel::pipeline::ProviderTransformSpec::from_param_pairs(
+                                params.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                            )
+                            .map_err(|reason| ExecutorError::Configuration(reason.to_string()))?;
+                                let host = ctx.provider_host.as_ref().ok_or_else(|| {
+                                    ExecutorError::Configuration(
+                                        "ProviderTransform requires an authorized host".to_string(),
+                                    )
+                                })?;
+                                let df = taken.materialize()?;
+                                match crate::provider_execution::apply_transform_detailed_with_batch(
+                                    spec.as_endpoint(),
+                                    host,
+                                    df.as_ref(),
+                                    &plan.node_id,
+                                    ctx.provider_stream_batch_rows,
+                                ) {
+                                    Ok((output_df, receipt)) => {
+                                        if let Some(log) = &ctx.provider_receipts {
+                                            log.record(
+                                                crate::host::first::ReceiptStep {
+                                                    chunk_index: ctx.chunk_index,
+                                                    node_index: ctx.node_index,
+                                                    transformation_index,
+                                                },
+                                                receipt,
+                                            );
+                                        }
+                                        NodeInput::Materialized(output_df.into())
+                                    }
+                                    Err(failure) => {
+                                        if let (Some(log), Some(receipt)) =
+                                            (&ctx.provider_receipts, failure.receipt)
+                                        {
+                                            log.record(
+                                                crate::host::first::ReceiptStep {
+                                                    chunk_index: ctx.chunk_index,
+                                                    node_index: ctx.node_index,
+                                                    transformation_index,
+                                                },
+                                                *receipt,
+                                            );
+                                        }
+                                        return Err(failure.error);
+                                    }
+                                }
+                            }
+                            _ => {
+                                return Err(ExecutorError::UnsupportedFeature(format!(
+                                    "executor-managed transformation '{}' has no in-order handler",
+                                    transformation.type_name
+                                )));
+                            }
                         }
                     }
-                }
-                _ => NodeInput::Lazy(self.apply_optimized_transformation(
-                    current.to_lazy(),
-                    operation,
-                    ctx,
-                )?),
+                    _ => NodeInput::Lazy(self.apply_optimized_transformation(
+                        taken.to_lazy(),
+                        operation,
+                        ctx,
+                    )?),
+                })
             };
+            current = step()
+                .map_err(|error| with_step_context(error, &plan.node_id, transformation_index))?;
+        }
+        if plan.transformations.last().is_some_and(is_schema_step) {
+            current = NodeInput::Materialized(current.materialize()?);
         }
         Ok(current)
     }
 }
 
-impl LazyPipelineExecutor for DefaultLazyExecutor {
-    fn build_query_plan(&self, pipeline: &Pipeline) -> Result<Vec<LazyQueryPlan>, ExecutorError> {
-        // Pre-allocate with known node count
-        let mut plans = Vec::with_capacity(pipeline.pipeline.len());
-
-        for node in &pipeline.pipeline {
-            let plan = self.build_node_plan(node)?;
-            plans.push(plan);
+/// Say where a transformation failure surfaced. A lazy plan can raise an
+/// upstream node's error at a later node's collect, so this names the node that
+/// was running, not necessarily the one at fault.
+fn with_step_context(
+    error: ExecutorError,
+    node_id: &str,
+    transformation_index: usize,
+) -> ExecutorError {
+    match error {
+        ExecutorError::TransformationFailed(message) => {
+            ExecutorError::TransformationFailed(format!(
+                "while running node '{}', transformation {}: {message}",
+                node_id.escape_debug(),
+                transformation_index.saturating_add(1)
+            ))
         }
-
-        Ok(plans)
+        other => other,
     }
+}
 
-    fn optimize_plan(&self, mut plan: LazyQueryPlan) -> Result<LazyQueryPlan, ExecutorError> {
-        // Group transformations by type for optimization
-        let optimized_transforms = self.optimize_transformations(&plan.transformations)?;
-        plan.transformations = optimized_transforms;
+/// Executor-managed rename/remove/reorder step.
+fn is_schema_step(operation: &OptimizedTransformation) -> bool {
+    use seaglass_types::parsed::TransformationType;
 
-        // Calculate required columns
-        plan.required_input_columns = self.calculate_required_columns(&plan.transformations)?;
-
-        // For safety, if no specific columns are requested, don't prune at all
-        // This ensures transformations that create columns used by later transformations work
-        // Empty required_input_columns means "select all"
-
-        // Calculate output columns (all columns that will be in the final output)
-        plan.output_columns =
-            self.calculate_output_columns(&plan.transformations, &plan.required_input_columns)?;
-
-        Ok(plan)
-    }
-
-    fn execute_plan(
-        &self,
-        plan: &LazyQueryPlan,
-        input: LazyFrame,
-        ctx: &ExecutionContext,
-    ) -> Result<LazyFrame, ExecutorError> {
-        self.execute_node_plan(
-            plan,
-            crate::executor::materialization::NodeInput::Lazy(input),
-            ctx,
-        )
-        .map(|output| output.to_lazy())
-    }
+    matches!(
+        operation,
+        OptimizedTransformation::ExecutorManaged(transformation)
+            if matches!(
+                transformation.type_name,
+                TransformationType::RenameColumn
+                    | TransformationType::RemoveColumn
+                    | TransformationType::ReorderColumns
+            )
+    )
 }

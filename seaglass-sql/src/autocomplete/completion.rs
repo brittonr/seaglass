@@ -23,7 +23,6 @@ pub fn generate_suggestions_for_request(request: AutocompleteRequest<'_>) -> Vec
 }
 
 /// Generate autocomplete suggestions based on SQL context.
-/// Tiger Style: Main function under 35 lines, delegates to focused helpers.
 pub fn generate_suggestions(
     context: &SqlContext,
     columns: &[String],
@@ -53,7 +52,6 @@ pub fn generate_suggestions(
         _ => vec![],
     };
 
-    // Tiger Style: Fixed limit on output size
     suggestions.truncate(MAX_SUGGESTIONS);
     debug_assert!(suggestions.len() <= MAX_SUGGESTIONS);
     suggestions

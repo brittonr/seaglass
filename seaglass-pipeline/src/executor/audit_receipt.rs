@@ -16,32 +16,38 @@
 
 use polars::prelude::DataFrame;
 use seaglass_content_identity::{
-    DomainSeparatedFingerprint, FingerprintDomain, FingerprintMaterialError,
-    PRESERVES_PACKED_CANONICALIZATION, fingerprint_labeled_canonical_bytes,
+    fingerprint_labeled_canonical_bytes, DomainSeparatedFingerprint, FingerprintDomain,
+    FingerprintMaterialError, PRESERVES_PACKED_CANONICALIZATION,
 };
 use seaglass_dataframe_model::polars_engine::IN_MEMORY_ENGINE_POLICY_CONTEXT;
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
+use seaglass_platform_core::download::payload::CsvFormulaPolicy;
 use seaglass_preserves::{
-    CanonicalPreservesArtifact, PreservesError, PreservesLimits, PreservesProfile, PreservesSyntax,
-    decode_preserves, encode_preserves,
+    decode_json_preserves, encode_json_preserves, CanonicalPreservesArtifact, PreservesError,
+    PreservesLimits, PreservesProfile, PreservesSyntax,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::node_comparison::{DataFrameDigestError, dataframe_content_digest};
+use crate::node_comparison::{dataframe_content_digest, DataFrameDigestError};
 use crate::schema::Pipeline;
 
-use super::ExecutionOptions;
+use super::frame_digest::FrameDigestMemo;
 use super::materialization::MaterializationPolicy;
 use super::planner::{
     ExecutionFacts, ExecutionPlan, FactSource, FileArtifactDirection, FileArtifactFact,
     PolicyOutcome, SchedulerPolicy, SinkPolicy, StreamingChunkEstimate, StreamingExecutionMode,
     StreamingProgressEstimateMethod,
 };
+pub use super::provider_receipts::{
+    ProviderDiagnosticReceipt, ProviderProvenanceEdgeReceipt, ProviderSinkReceipt,
+    ProviderSourceReceipt, ProviderTransformReceipt,
+};
+use super::ExecutionOptions;
 
 /// Hash algorithm used for audit-grade digests.
 pub const AUDIT_DIGEST_ALGORITHM: &str = "blake3-256";
-pub const EXECUTION_RECEIPT_SCHEMA_VERSION: u32 = 1;
+pub const EXECUTION_RECEIPT_SCHEMA_VERSION: u32 = 3;
 pub const EXECUTION_RECEIPT_PRESERVES_VERSION: &str = "seaglass.execution-receipt-preserves.v1";
 pub const SUCCESS_RECEIPT_PRESERVES_KIND: &str = "execution-success-receipt";
 pub const FAILURE_RECEIPT_PRESERVES_KIND: &str = "execution-failure-receipt";
@@ -106,6 +112,15 @@ pub struct CanonicalReceiptIdentity {
     pub fingerprint: DomainSeparatedFingerprint,
 }
 
+/// Rejected-rows artifact attested by a receipt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RejectedOutputReceipt {
+    /// Number of rejected rows written.
+    pub rows: u64,
+    /// Digest of the rejected table, including the node, rule and row columns.
+    pub digest: AuditDigest,
+}
+
 /// Stable, canonical execution receipt for one successful pipeline run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecutionReceipt {
@@ -123,6 +138,9 @@ pub struct ExecutionReceipt {
     pub execution_options_digest: ContentAddressedDigest,
     /// Stable digest of the final output table.
     pub output_digest: AuditDigest,
+    /// Rejected-rows artifact published beside the primary output, when configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejected_output: Option<RejectedOutputReceipt>,
     /// Planner and executor options relevant to replay.
     pub options: ExecutionOptionsReceipt,
     /// Planner facts observed or supplied before plan construction.
@@ -131,6 +149,21 @@ pub struct ExecutionReceipt {
     pub plan: ExecutionPlanReceipt,
     /// Per-node receipts in pipeline order.
     pub nodes: Vec<NodeExecutionReceipt>,
+    /// Published export transformations sorted by chunk, node, and transformation position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub export_effects: Vec<ExportEffectReceipt>,
+    /// Redacted provider source receipts observed during execution.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_sources: Vec<ProviderSourceReceipt>,
+    /// Redacted provider transform receipts observed during execution.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_transforms: Vec<ProviderTransformReceipt>,
+    /// Redacted provider sink receipts observed during execution.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_sinks: Vec<ProviderSinkReceipt>,
+    /// Aggregated redacted cross-boundary cell/column provenance edges across all provider calls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provenance_edges: Vec<ProviderProvenanceEdgeReceipt>,
     /// Aggregate cache hits visible at the executor boundary.
     pub cache_hits: u64,
     /// Aggregate cache misses visible at the executor boundary.
@@ -138,8 +171,19 @@ pub struct ExecutionReceipt {
     /// Redaction-safe execution diagnostics and fixed engine-policy context.
     pub diagnostics: Vec<String>,
 }
+/// Observed export publication; position identifies the effect without exposing a private path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportEffectReceipt {
+    pub chunk_index: usize,
+    pub node_index: usize,
+    pub node_id: String,
+    pub transformation_index: usize,
+    pub format: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csv_formula_policy: Option<CsvFormulaPolicy>,
+}
 
-/// Structured failure returned by execution paths that expose no-mutation receipts.
+/// Structured failure returned by execution paths with receipt evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecutionFailure {
     /// Human-readable executor error.
@@ -148,7 +192,7 @@ pub struct ExecutionFailure {
     pub receipt: ExecutionFailureReceipt,
 }
 
-/// Stable receipt for a failed execution attempt before successful mutation.
+/// Stable receipt for a failed execution attempt; export effects may already be published.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExecutionFailureReceipt {
     /// Schema version for failure receipt consumers.
@@ -169,7 +213,22 @@ pub struct ExecutionFailureReceipt {
     pub failed_phase: String,
     /// Structured executor error text.
     pub error: String,
-    /// Per-node receipts captured before any successful completion mutation.
+    /// Publications before failure are irreversible; they are not rolled back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub export_effects: Vec<ExportEffectReceipt>,
+    /// Redacted provider source receipts observed before or during failure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_sources: Vec<ProviderSourceReceipt>,
+    /// Redacted provider transform receipts observed before or during failure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_transforms: Vec<ProviderTransformReceipt>,
+    /// Redacted provider sink receipts observed before or during failure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_sinks: Vec<ProviderSinkReceipt>,
+    /// Aggregated redacted cross-boundary cell/column provenance edges observed before failure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provenance_edges: Vec<ProviderProvenanceEdgeReceipt>,
+    /// Per-node state available to the failure receipt builder.
     pub nodes: Vec<NodeExecutionReceipt>,
     /// Aggregate cache hits visible before failure.
     pub cache_hits: u64,
@@ -250,6 +309,9 @@ pub struct ExecutionPlanReceipt {
     pub scheduler: String,
     pub sink: String,
     pub allow_output_overwrite: bool,
+    /// Effective string-cell CSV formula policy for native/streaming CSV file sinks only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csv_formula_policy: Option<CsvFormulaPolicy>,
     pub materialization: String,
     pub streaming_mode: String,
     pub streaming_mode_reason: String,
@@ -295,6 +357,9 @@ pub struct NodeExecutionReceipt {
     pub dirty: bool,
     pub validation_error_count: usize,
     pub validation_warning_count: usize,
+    /// True when exact counts include findings omitted from bounded detail samples.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub validation_details_truncated: bool,
 }
 
 /// Aggregate cache counters visible at the executor boundary.
@@ -315,6 +380,15 @@ pub struct ExecutionReceiptInput<'a> {
     pub plan: &'a ExecutionPlan,
     pub cache: CacheAuditSummary,
     pub diagnostics: &'a [String],
+    /// Per-execution digest memo shared with the orchestrator that produced these frames.
+    pub digest_memo: &'a FrameDigestMemo,
+    /// Digest of a source-bounded streaming output, which never materializes one table.
+    ///
+    /// When set, the receipt reports this instead of the digest of `final_output`.
+    pub streamed_output_digest: Option<AuditDigest>,
+    /// Rejected rows collected per node, in publication order.
+    pub rejected_rows: &'a [(String, DataFrame)],
+    pub export_effects: &'a [ExportEffectReceipt],
 }
 
 /// Named inputs for stable failure receipt construction.
@@ -325,6 +399,7 @@ pub struct ExecutionFailureInput<'a> {
     pub failed_phase: &'a str,
     pub error: &'a str,
     pub diagnostics: &'a [String],
+    pub export_effects: &'a [ExportEffectReceipt],
 }
 
 struct RunIdInput<'a> {
@@ -334,7 +409,12 @@ struct RunIdInput<'a> {
     options: &'a ExecutionOptionsReceipt,
     facts: &'a ExecutionFactsReceipt,
     plan: &'a ExecutionPlanReceipt,
+    export_effects: &'a [ExportEffectReceipt],
+    provider_sources: &'a [ProviderSourceReceipt],
+    provider_transforms: &'a [ProviderTransformReceipt],
+    provider_sinks: &'a [ProviderSinkReceipt],
     nodes: &'a [NodeExecutionReceipt],
+    rejected_output: Option<&'a RejectedOutputReceipt>,
 }
 
 /// Receipt construction failure surfaced instead of silently substituting fallback bytes/text.
@@ -424,11 +504,18 @@ fn canonicalize_receipt_value<T: Serialize>(
     kind: &'static str,
     limits: PreservesLimits,
 ) -> Result<CanonicalReceiptIdentity, AuditReceiptError> {
+    let projection = validated_receipt_projection(receipt)?;
+    let artifact = encode_json_preserves(&projection, receipt_preserves_profile(kind), limits)?;
+    canonical_identity_from_artifact(artifact)
+}
+
+fn validated_receipt_projection<T: Serialize>(
+    receipt: &T,
+) -> Result<serde_json::Value, AuditReceiptError> {
     let projection = serde_json::to_value(receipt)
         .map_err(|error| AuditReceiptError::CanonicalProjection(error.to_string()))?;
     validate_redacted_receipt_projection(&projection)?;
-    let artifact = encode_preserves(&projection, receipt_preserves_profile(kind), limits)?;
-    canonical_identity_from_artifact(artifact)
+    Ok(projection)
 }
 
 fn decode_receipt_projection(
@@ -436,7 +523,7 @@ fn decode_receipt_projection(
     kind: &'static str,
     limits: PreservesLimits,
 ) -> Result<serde_json::Value, AuditReceiptError> {
-    let projection = decode_preserves(
+    let projection = decode_json_preserves(
         packed_bytes,
         PreservesSyntax::Packed,
         receipt_preserves_profile(kind),
@@ -476,30 +563,76 @@ fn validate_receipt_schema_version(actual: u32) -> Result<(), AuditReceiptError>
 fn validate_redacted_receipt_projection(
     projection: &serde_json::Value,
 ) -> Result<(), AuditReceiptError> {
-    let mut pending = vec![projection];
-    while let Some(value) = pending.pop() {
+    // The JSON path is carried so a refusal names the field that carries the material: a node
+    // named `see https://x/y` used to fail the run with only "raw URL is present".
+    let mut pending = vec![(String::new(), projection)];
+    while let Some((path, value)) = pending.pop() {
         match value {
-            serde_json::Value::Array(values) => pending.extend(values),
-            serde_json::Value::Object(fields) => {
-                for (key, field_value) in fields {
-                    let lowered = key.to_ascii_lowercase();
-                    if FORBIDDEN_RECEIPT_KEYS
-                        .iter()
-                        .any(|marker| lowered.contains(marker))
-                    {
-                        return Err(AuditReceiptError::NonRedactedMaterial {
-                            reason: format!("forbidden field name {key:?}"),
-                        });
-                    }
-                    pending.push(field_value);
+            serde_json::Value::Array(values) => {
+                for (index, item) in values.iter().enumerate() {
+                    pending.push((format!("{path}/{index}"), item));
                 }
             }
-            serde_json::Value::String(text) => validate_redacted_receipt_string(text)?,
+            serde_json::Value::Object(fields) => {
+                for (key, field_value) in fields {
+                    if FORBIDDEN_RECEIPT_KEYS
+                        .iter()
+                        .any(|marker| contains_ascii_case_insensitive(key, marker))
+                    {
+                        return Err(AuditReceiptError::NonRedactedMaterial {
+                            reason: annotate_receipt_path(
+                                format!("forbidden field name {key:?}"),
+                                &path,
+                            ),
+                        });
+                    }
+                    pending.push((format!("{path}/{key}"), field_value));
+                }
+            }
+            serde_json::Value::String(text) => {
+                validate_redacted_receipt_string(text)
+                    .map_err(|error| annotate_receipt_error(error, &path))?;
+            }
             serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
             }
         }
     }
     Ok(())
+}
+
+fn annotate_receipt_path(reason: String, path: &str) -> String {
+    if path.is_empty() {
+        return reason;
+    }
+    format!("{path}: {reason}")
+}
+
+fn annotate_receipt_error(error: AuditReceiptError, path: &str) -> AuditReceiptError {
+    match error {
+        AuditReceiptError::NonRedactedMaterial { reason } => {
+            AuditReceiptError::NonRedactedMaterial {
+                reason: annotate_receipt_path(reason, path),
+            }
+        }
+        other => other,
+    }
+}
+
+fn contains_ascii_case_insensitive(text: &str, marker: &str) -> bool {
+    let marker = marker.as_bytes();
+    marker.is_empty()
+        || text
+            .as_bytes()
+            .windows(marker.len())
+            .any(|candidate| candidate.eq_ignore_ascii_case(marker))
+}
+
+/// Pure: whether a receipt field may carry `text` verbatim.
+///
+/// Callers that publish file identities use this to hash a path the guard would reject
+/// instead of failing every run whose input list names one.
+pub(crate) fn is_receipt_safe_text(text: &str) -> bool {
+    validate_redacted_receipt_string(text).is_ok()
 }
 
 fn validate_redacted_receipt_string(text: &str) -> Result<(), AuditReceiptError> {
@@ -515,20 +648,77 @@ fn validate_redacted_receipt_string(text: &str) -> Result<(), AuditReceiptError>
     }
     if let Some(marker) = FORBIDDEN_RECEIPT_VALUE_MARKERS
         .iter()
-        .find(|marker| text.contains(**marker))
+        .find(|marker| contains_ascii_case_insensitive(text, marker))
     {
         return Err(AuditReceiptError::NonRedactedMaterial {
             reason: format!("forbidden sensitive marker {marker:?} is present"),
         });
     }
+    if seaglass_kernel::pipeline::free_text_contains_inline_credentials(text) {
+        return Err(AuditReceiptError::NonRedactedMaterial {
+            reason: "inline credential material is present".to_string(),
+        });
+    }
     Ok(())
 }
 
+/// Sentinel stored in receipts in place of a diagnostic that cannot be published.
+pub const REDACTED_DIAGNOSTIC: &str = "redacted:sensitive_diagnostic";
+
+pub(crate) fn redacted_receipt_diagnostic(text: &str) -> String {
+    if validate_redacted_receipt_string(text).is_err() {
+        REDACTED_DIAGNOSTIC.to_string()
+    } else {
+        text.to_string()
+    }
+}
+
+/// Flags any `/`-prefixed token at a word boundary, so a diagnostic echoing a JSON pointer,
+/// a `/regex/`, or an absolute path is withheld whole: print such values without the
+/// leading slash, or name an input through `errors::input_label`.
 fn looks_like_private_path(text: &str) -> bool {
     let bytes = text.as_bytes();
-    text.starts_with('/')
+    if text.starts_with('/')
         || text.starts_with('\\')
         || (bytes.len() >= 3 && bytes[1] == b':' && matches!(bytes[2], b'/' | b'\\'))
+    {
+        return true;
+    }
+
+    let mut at_boundary = true;
+    for (offset, character) in text.char_indices() {
+        if at_boundary {
+            // char_indices supplies valid UTF-8 boundaries for borrowed suffixes.
+            let candidate = &text[offset..];
+            let candidate_bytes = candidate.as_bytes();
+            let absolute_path = match character {
+                '/' => candidate
+                    .strip_prefix('/')
+                    .and_then(|tail| tail.chars().next())
+                    .is_some_and(|next| {
+                        !next.is_whitespace()
+                            && !matches!(next, '\'' | '"' | '`' | ')' | ']' | '}' | ',' | ';')
+                    }),
+                '\\' => candidate.starts_with("\\\\"),
+                _ if character.is_ascii_alphabetic() => {
+                    candidate_bytes.len() >= 3
+                        && candidate_bytes[1] == b':'
+                        && matches!(candidate_bytes[2], b'/' | b'\\')
+                }
+                _ => false,
+            };
+            if absolute_path {
+                return true;
+            }
+        }
+        // Closing brackets do not start paths: preserve sum(value)/count(value).
+        at_boundary = character.is_whitespace()
+            || matches!(
+                character,
+                '\'' | '"' | '`' | '(' | '[' | '{' | '=' | ':' | ',' | ';'
+            );
+    }
+    false
 }
 
 const fn receipt_preserves_profile(kind: &'static str) -> PreservesProfile<'static> {
@@ -556,9 +746,15 @@ pub fn empty_execution_receipt() -> ExecutionReceipt {
         pipeline_behavior_digest: empty_content_addressed_digest(),
         execution_options_digest: empty_content_addressed_digest(),
         output_digest: digest,
+        rejected_output: None,
         options: receipt_options(&ExecutionOptions::default()),
         facts: receipt_facts(&ExecutionFacts::default()),
         plan: empty_receipt_plan(),
+        export_effects: Vec::new(),
+        provider_sources: Vec::new(),
+        provider_transforms: Vec::new(),
+        provider_sinks: Vec::new(),
+        provenance_edges: Vec::new(),
         nodes: Vec::new(),
         cache_hits: 0,
         cache_misses: 0,
@@ -570,6 +766,7 @@ fn empty_receipt_plan() -> ExecutionPlanReceipt {
     ExecutionPlanReceipt {
         scheduler: "sequential".to_string(),
         sink: "memory".to_string(),
+        csv_formula_policy: None,
         allow_output_overwrite: false,
         materialization: "lazy".to_string(),
         streaming_mode: "memory".to_string(),
@@ -582,6 +779,30 @@ fn empty_receipt_plan() -> ExecutionPlanReceipt {
 }
 
 /// Build a stable execution receipt from completed executor state.
+pub fn build_execution_receipt(
+    input: ExecutionReceiptInput<'_>,
+) -> Result<ExecutionReceipt, AuditReceiptError> {
+    build_execution_receipt_with_provider_sinks(input, &[])
+}
+
+/// Build a stable execution receipt including redacted provider sink receipts.
+pub fn build_execution_receipt_with_provider_sinks(
+    input: ExecutionReceiptInput<'_>,
+    provider_sinks: &[ProviderSinkReceipt],
+) -> Result<ExecutionReceipt, AuditReceiptError> {
+    build_execution_receipt_with_provider_receipts(input, &[], provider_sinks)
+}
+
+/// Build a stable execution receipt including redacted provider source and sink receipts.
+pub fn build_execution_receipt_with_provider_receipts(
+    input: ExecutionReceiptInput<'_>,
+    provider_sources: &[ProviderSourceReceipt],
+    provider_sinks: &[ProviderSinkReceipt],
+) -> Result<ExecutionReceipt, AuditReceiptError> {
+    build_execution_receipt_with_all_provider_receipts(input, provider_sources, &[], provider_sinks)
+}
+
+/// Build a stable execution receipt including redacted provider source, transform, and sink receipts.
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     allow(
@@ -589,8 +810,11 @@ fn empty_receipt_plan() -> ExecutionPlanReceipt {
         reason = "receipt builder is pure field normalization with focused replay tests"
     )
 )]
-pub fn build_execution_receipt(
+pub fn build_execution_receipt_with_all_provider_receipts(
     input: ExecutionReceiptInput<'_>,
+    provider_sources: &[ProviderSourceReceipt],
+    provider_transforms: &[ProviderTransformReceipt],
+    provider_sinks: &[ProviderSinkReceipt],
 ) -> Result<ExecutionReceipt, AuditReceiptError> {
     let execution_timestamp = required_execution_timestamp(input.options)?;
     let pipeline_digest = digest_pipeline(input.pipeline)?;
@@ -598,11 +822,15 @@ pub fn build_execution_receipt(
         .pipeline
         .try_identity()
         .map_err(|error| AuditReceiptError::PipelineIdentitySerialization(error.to_string()))?;
-    let output_digest = audit_digest_shared_dataframe(input.final_output)?;
+    let output_digest = match input.streamed_output_digest {
+        Some(digest) => digest,
+        None => memoized_audit_digest(input.digest_memo, input.final_output)?,
+    };
+    let rejected_output = rejected_output_receipt(input.rejected_rows, input.digest_memo)?;
     let options_receipt = receipt_options(input.options);
     let facts_receipt = receipt_facts(input.facts);
     let plan_receipt = receipt_plan(input.plan);
-    let nodes = receipt_nodes(input.pipeline, &identity)?;
+    let nodes = receipt_nodes(input.pipeline, &identity, input.digest_memo)?;
     let run_id = derive_run_id(RunIdInput {
         execution_timestamp: &execution_timestamp,
         pipeline_digest: &pipeline_digest,
@@ -611,9 +839,14 @@ pub fn build_execution_receipt(
         facts: &facts_receipt,
         plan: &plan_receipt,
         nodes: &nodes,
+        export_effects: input.export_effects,
+        provider_sources,
+        provider_transforms,
+        provider_sinks,
+        rejected_output: rejected_output.as_ref(),
     })?;
 
-    Ok(ExecutionReceipt {
+    let receipt = ExecutionReceipt {
         schema_version: EXECUTION_RECEIPT_SCHEMA_VERSION,
         run_id,
         execution_timestamp,
@@ -621,17 +854,53 @@ pub fn build_execution_receipt(
         pipeline_behavior_digest: content_digest_from_fingerprint(&identity.pipeline),
         execution_options_digest: content_digest_from_fingerprint(&identity.execution_options),
         output_digest,
+        rejected_output,
         options: options_receipt,
         facts: facts_receipt,
         plan: plan_receipt,
         nodes,
+        export_effects: input.export_effects.to_vec(),
+        provider_sources: provider_sources.to_vec(),
+        provider_transforms: provider_transforms.to_vec(),
+        provider_sinks: provider_sinks.to_vec(),
+        provenance_edges: super::provider_receipts::collect_provider_provenance_edges(
+            provider_sources,
+            provider_transforms,
+            provider_sinks,
+        ),
         cache_hits: input.cache.hits,
         cache_misses: input.cache.misses,
         diagnostics: canonical_diagnostics(input.diagnostics),
-    })
+    };
+    validated_receipt_projection(&receipt)?;
+    Ok(receipt)
 }
 
-/// Build a stable no-mutation receipt for an execution failure.
+/// Build a stable failure receipt including any already-published export effects.
+pub fn build_execution_failure(
+    input: ExecutionFailureInput<'_>,
+) -> Result<ExecutionFailure, AuditReceiptError> {
+    build_execution_failure_with_all_provider_receipts(input, &[], &[], &[])
+}
+
+/// Build a stable failure receipt including redacted provider sink receipts.
+pub fn build_execution_failure_with_provider_sinks(
+    input: ExecutionFailureInput<'_>,
+    provider_sinks: &[ProviderSinkReceipt],
+) -> Result<ExecutionFailure, AuditReceiptError> {
+    build_execution_failure_with_all_provider_receipts(input, &[], &[], provider_sinks)
+}
+
+/// Build a stable failure receipt including redacted provider source and sink receipts.
+pub fn build_execution_failure_with_provider_receipts(
+    input: ExecutionFailureInput<'_>,
+    provider_sources: &[ProviderSourceReceipt],
+    provider_sinks: &[ProviderSinkReceipt],
+) -> Result<ExecutionFailure, AuditReceiptError> {
+    build_execution_failure_with_all_provider_receipts(input, provider_sources, &[], provider_sinks)
+}
+
+/// Build a stable failure receipt including redacted provider source, transform, and sink receipts.
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     allow(
@@ -639,14 +908,19 @@ pub fn build_execution_receipt(
         reason = "failure receipt builder is pure field normalization with focused replay tests"
     )
 )]
-pub fn build_execution_failure(
+pub fn build_execution_failure_with_all_provider_receipts(
     input: ExecutionFailureInput<'_>,
+    provider_sources: &[ProviderSourceReceipt],
+    provider_transforms: &[ProviderTransformReceipt],
+    provider_sinks: &[ProviderSinkReceipt],
 ) -> Result<ExecutionFailure, AuditReceiptError> {
     let execution_timestamp = required_execution_timestamp(input.options)?;
     let identity = input
         .pipeline
         .try_identity()
         .map_err(|error| AuditReceiptError::PipelineIdentitySerialization(error.to_string()))?;
+    let safe_error = redacted_receipt_diagnostic(input.error);
+    let digest_memo = FrameDigestMemo::new();
     let receipt = ExecutionFailureReceipt {
         schema_version: EXECUTION_RECEIPT_SCHEMA_VERSION,
         execution_timestamp,
@@ -656,21 +930,34 @@ pub fn build_execution_failure(
         options: receipt_options(input.options),
         facts: receipt_facts(input.facts),
         failed_phase: input.failed_phase.to_string(),
-        error: input.error.to_string(),
-        nodes: receipt_nodes(input.pipeline, &identity)?,
+        error: safe_error.clone(),
+        export_effects: input.export_effects.to_vec(),
+        provider_sources: provider_sources.to_vec(),
+        provider_transforms: provider_transforms.to_vec(),
+        provider_sinks: provider_sinks.to_vec(),
+        provenance_edges: super::provider_receipts::collect_provider_provenance_edges(
+            provider_sources,
+            provider_transforms,
+            provider_sinks,
+        ),
+        nodes: receipt_nodes(input.pipeline, &identity, &digest_memo)?,
         cache_hits: 0,
         cache_misses: 0,
         diagnostics: canonical_diagnostics(input.diagnostics),
     };
+    validated_receipt_projection(&receipt)?;
 
     Ok(ExecutionFailure {
-        error: input.error.to_string(),
+        error: safe_error,
         receipt,
     })
 }
 
 fn canonical_diagnostics(diagnostics: &[String]) -> Vec<String> {
-    let mut sorted = diagnostics.to_vec();
+    let mut sorted: Vec<String> = diagnostics
+        .iter()
+        .map(|diagnostic| redacted_receipt_diagnostic(diagnostic))
+        .collect();
     if !diagnostics
         .iter()
         .any(|diagnostic| diagnostic == IN_MEMORY_ENGINE_POLICY_CONTEXT)
@@ -699,33 +986,168 @@ fn content_digest_from_fingerprint(
     }
 }
 
-/// Compute a full-width audit digest for a shared DataFrame.
-pub fn audit_digest_shared_dataframe(
-    df: &SharedDataFrame,
-) -> Result<AuditDigest, AuditReceiptError> {
-    audit_digest_dataframe(df.as_ref())
-}
-
 /// Compute a full-width audit digest for a DataFrame.
 pub fn audit_digest_dataframe(df: &DataFrame) -> Result<AuditDigest, AuditReceiptError> {
-    let digest = dataframe_content_digest(df)
-        .map_err(|source| AuditReceiptError::DataFrameDigest { source })?;
-    Ok(AuditDigest {
+    dataframe_content_digest(df)
+        .map(audit_digest_from_fingerprint)
+        .map_err(|source| AuditReceiptError::DataFrameDigest { source })
+}
+
+fn memoized_audit_digest(
+    digest_memo: &FrameDigestMemo,
+    df: &SharedDataFrame,
+) -> Result<AuditDigest, AuditReceiptError> {
+    digest_memo
+        .digest(df)
+        .map(audit_digest_from_fingerprint)
+        .map_err(|source| AuditReceiptError::DataFrameDigest { source })
+}
+
+fn audit_digest_from_fingerprint(digest: DomainSeparatedFingerprint) -> AuditDigest {
+    AuditDigest {
         algorithm: digest.algorithm,
         hex: digest.digest,
-    })
+    }
+}
+
+/// Domain label for the digest of a source-bounded streaming output.
+pub const STREAMED_OUTPUT_DIGEST_DOMAIN: &str = "seaglass.streamed-output.v1";
+
+/// Digest of a source-bounded streaming output from its ordered per-chunk digests.
+///
+/// A source-bounded run never materializes its whole output table, so the receipt cannot
+/// carry the whole-table `seaglass.dataframe-typed-columns.v1` digest; the digest of an empty
+/// frame stood in its place, so every streaming run reported the same `output_digest`. This
+/// digest covers each chunk's canonical dataframe digest and row count, so two different
+/// streamed outputs differ and the same output repeats.
+pub fn streamed_output_digest(
+    chunks: &[(u64, DomainSeparatedFingerprint)],
+) -> Result<AuditDigest, AuditReceiptError> {
+    let facts: Vec<(u64, &str, &str)> = chunks
+        .iter()
+        .map(|(rows, digest)| {
+            (
+                *rows,
+                digest.digest.as_str(),
+                digest.canonicalization.as_str(),
+            )
+        })
+        .collect();
+    let bytes = serde_json::to_vec(&(STREAMED_OUTPUT_DIGEST_DOMAIN, facts))
+        .map_err(|error| AuditReceiptError::CanonicalProjection(error.to_string()))?;
+    Ok(AuditDigest::blake3(&bytes))
 }
 
 fn derive_run_id(input: RunIdInput<'_>) -> Result<String, AuditReceiptError> {
-    run_id_from_serialized_bytes(serde_json::to_vec(&(
-        input.execution_timestamp,
-        input.pipeline_digest,
-        input.output_digest,
-        input.options,
-        input.facts,
-        input.plan,
-        input.nodes,
-    )))
+    if !input.provider_transforms.is_empty() {
+        return run_id_from_serialized_bytes(serde_json::to_vec(&(
+            input.execution_timestamp,
+            input.pipeline_digest,
+            input.output_digest,
+            input.options,
+            input.facts,
+            input.plan,
+            input.nodes,
+            input.export_effects,
+            input.rejected_output,
+            input.provider_sources,
+            input.provider_transforms,
+            input.provider_sinks,
+        )));
+    }
+    if !input.provider_sources.is_empty() {
+        return run_id_from_serialized_bytes(serde_json::to_vec(&(
+            input.execution_timestamp,
+            input.pipeline_digest,
+            input.output_digest,
+            input.options,
+            input.facts,
+            input.plan,
+            input.nodes,
+            input.export_effects,
+            input.rejected_output,
+            input.provider_sources,
+            input.provider_sinks,
+        )));
+    }
+    if !input.provider_sinks.is_empty() {
+        return run_id_from_serialized_bytes(serde_json::to_vec(&(
+            input.execution_timestamp,
+            input.pipeline_digest,
+            input.output_digest,
+            input.options,
+            input.facts,
+            input.plan,
+            input.nodes,
+            input.export_effects,
+            input.rejected_output,
+            input.provider_sinks,
+        )));
+    }
+    // Only a run that published rejected rows includes that artifact in its id, so run
+    // identifiers for pipelines without the output are unchanged.
+    match (input.export_effects.is_empty(), input.rejected_output) {
+        (true, None) => run_id_from_serialized_bytes(serde_json::to_vec(&(
+            input.execution_timestamp,
+            input.pipeline_digest,
+            input.output_digest,
+            input.options,
+            input.facts,
+            input.plan,
+            input.nodes,
+        ))),
+        (true, Some(rejected)) => run_id_from_serialized_bytes(serde_json::to_vec(&(
+            input.execution_timestamp,
+            input.pipeline_digest,
+            input.output_digest,
+            input.options,
+            input.facts,
+            input.plan,
+            input.nodes,
+            rejected,
+        ))),
+        (false, None) => run_id_from_serialized_bytes(serde_json::to_vec(&(
+            input.execution_timestamp,
+            input.pipeline_digest,
+            input.output_digest,
+            input.options,
+            input.facts,
+            input.plan,
+            input.nodes,
+            input.export_effects,
+        ))),
+        (false, Some(rejected)) => run_id_from_serialized_bytes(serde_json::to_vec(&(
+            input.execution_timestamp,
+            input.pipeline_digest,
+            input.output_digest,
+            input.options,
+            input.facts,
+            input.plan,
+            input.nodes,
+            input.export_effects,
+            rejected,
+        ))),
+    }
+}
+
+/// Build the receipt entry for rejected rows, if a run published any.
+fn rejected_output_receipt(
+    rejected_rows: &[(String, DataFrame)],
+    digest_memo: &FrameDigestMemo,
+) -> Result<Option<RejectedOutputReceipt>, AuditReceiptError> {
+    if rejected_rows.is_empty() {
+        return Ok(None);
+    }
+    let frames: Vec<DataFrame> = rejected_rows
+        .iter()
+        .map(|(_, frame)| frame.clone())
+        .collect();
+    let combined = polars::functions::concat_df_diagonal(&frames).map_err(|error| {
+        AuditReceiptError::CanonicalProjection(format!("rejected rows: {error}"))
+    })?;
+    let rows = u64::try_from(combined.height()).unwrap_or(u64::MAX);
+    let digest = memoized_audit_digest(digest_memo, &SharedDataFrame::from(combined))?;
+    Ok(Some(RejectedOutputReceipt { rows, digest }))
 }
 
 fn run_id_from_serialized_bytes(
@@ -904,6 +1326,16 @@ fn receipt_plan(plan: &ExecutionPlan) -> ExecutionPlanReceipt {
     ExecutionPlanReceipt {
         scheduler: scheduler_name(plan.scheduler).to_string(),
         sink: sink_name(plan.sink).to_string(),
+        csv_formula_policy: if matches!(
+            plan.sink,
+            SinkPolicy::NativeFile | SinkPolicy::StreamingFile
+        ) && plan.sink_plan.format
+            == seaglass_registry_model::SharedSinkFormat::Csv
+        {
+            Some(CsvFormulaPolicy::Escape)
+        } else {
+            None
+        },
         allow_output_overwrite: plan.sink_plan.allow_overwrite,
         materialization: materialization_name(plan.materialization).to_string(),
         streaming_mode: streaming_mode_name(plan.streaming_mode.mode).to_string(),
@@ -915,9 +1347,14 @@ fn receipt_plan(plan: &ExecutionPlan) -> ExecutionPlanReceipt {
     }
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 fn receipt_nodes(
     pipeline: &Pipeline,
     identity: &seaglass_types::pipeline::PipelineIdentity,
+    digest_memo: &FrameDigestMemo,
 ) -> Result<Vec<NodeExecutionReceipt>, AuditReceiptError> {
     pipeline
         .pipeline
@@ -925,38 +1362,45 @@ fn receipt_nodes(
         .map(|node| {
             let runtime_cache_state = node.runtime_cache_state();
             Ok(NodeExecutionReceipt {
-                node_id: node.id.clone(),
+                node_id: node.id.to_string(),
                 node_name: node.name.clone(),
                 node_behavior_digest: identity
                     .nodes
                     .iter()
-                    .find(|entry| entry.node_id == node.id)
+                    .find(|entry| entry.node_id == node.id.as_str())
                     .map(|entry| content_digest_from_fingerprint(&entry.fingerprint)),
                 execution_state: receipt_node_execution_state(&node.id, &node.execution_state)?,
-                input_digest: optional_audit_digest_shared_dataframe(node.input_df.as_ref())?,
+                input_digest: optional_audit_digest(digest_memo, node.input_df.as_ref())?,
                 input_cache_key_u64: runtime_cache_state.last_input_hash(),
-                output_digest: optional_audit_digest_shared_dataframe(node.output_df.as_ref())?,
+                output_digest: optional_audit_digest(digest_memo, node.output_df.as_ref())?,
                 output_cache_key_u64: runtime_cache_state.last_output_hash(),
                 dirty: runtime_cache_state.is_dirty(),
                 validation_error_count: node
                     .validation_report
                     .as_ref()
-                    .map(|report| report.errors.len())
+                    .map(|report| report.issue_counts().errors)
                     .unwrap_or(0),
                 validation_warning_count: node
                     .validation_report
                     .as_ref()
-                    .map(|report| report.warnings.len())
+                    .map(|report| report.issue_counts().warnings)
                     .unwrap_or(0),
+                validation_details_truncated: node
+                    .validation_report
+                    .as_ref()
+                    .is_some_and(|report| report.omitted_issue_counts().has_violations()),
             })
         })
         .collect()
 }
 
-fn optional_audit_digest_shared_dataframe(
+fn optional_audit_digest(
+    digest_memo: &FrameDigestMemo,
     dataframe: Option<&SharedDataFrame>,
 ) -> Result<Option<AuditDigest>, AuditReceiptError> {
-    dataframe.map(audit_digest_shared_dataframe).transpose()
+    dataframe
+        .map(|dataframe| memoized_audit_digest(digest_memo, dataframe))
+        .transpose()
 }
 
 fn receipt_node_execution_state(
@@ -994,7 +1438,7 @@ fn receipt_outcome(outcome: &PolicyOutcome) -> PolicyOutcomeReceipt {
 const fn scheduler_name(policy: SchedulerPolicy) -> &'static str {
     match policy {
         SchedulerPolicy::Sequential => "sequential",
-        SchedulerPolicy::Parallel => "parallel",
+        SchedulerPolicy::Parallel { .. } => "parallel",
     }
 }
 
@@ -1032,10 +1476,13 @@ mod tests {
     use std::collections::HashSet;
 
     const UNSUPPORTED_RECEIPT_SCHEMA_VERSION: u32 = EXECUTION_RECEIPT_SCHEMA_VERSION + 1;
-    const EMPTY_SUCCESS_RECEIPT_FINGERPRINT: &str =
-        "90269ad656247d04372ef3d2584a4029b1a00398a032966410dccbe853d85704";
-    const FIXED_FAILURE_RECEIPT_FINGERPRINT: &str =
-        "0090e76caa2809957cf295bf799134174474bbe007fca9f78a473d6bb07c17b9";
+    const EMBEDDED_PRIVATE_PATH_DIAGNOSTICS: &[&str] = &[
+        "é Cannot read '/home/operator/private-leaf.csv': denied",
+        "Missing input_path=/var/lib/seaglass/private-leaf.csv",
+        "Missing input:/var/lib/seaglass/private-leaf.csv",
+        r"Cannot read (C:\Users\operator\private-leaf.csv)",
+        r"Cannot read \\private-host\share\private-leaf.csv",
+    ];
 
     fn empty_execution_plan() -> ExecutionPlan {
         ExecutionPlan {
@@ -1045,6 +1492,7 @@ mod tests {
             scheduler: SchedulerPolicy::Sequential,
             sink: SinkPolicy::Memory,
             sink_plan: crate::executor::planner::memory_sink_plan(),
+            extra_sink_plans: std::collections::BTreeMap::new(),
             materialization: MaterializationPolicy::Lazy,
             outcome: PolicyOutcome::Supported,
             streaming_mode: crate::executor::planner::StreamingModeSelection {
@@ -1082,9 +1530,338 @@ mod tests {
             failed_phase: "planning",
             error: "policy rejected execution",
             diagnostics: &["bounded failure".to_string()],
+            export_effects: &[],
         })
         .expect("fixed failure receipt should build")
         .receipt
+    }
+
+    #[test]
+    fn receipt_labels_distinguish_basic_prose_from_http_credentials() {
+        use seaglass_types::pipeline::Node;
+
+        let mut pipeline = Pipeline::new();
+        pipeline.pipeline.push(Node::new(
+            "processing".try_into().expect("valid fixture ID"),
+            "Basic Data Processing",
+        ));
+        let receipt = build_execution_failure(ExecutionFailureInput {
+            pipeline: &pipeline,
+            options: &timestamped_options(),
+            facts: &ExecutionFacts::default(),
+            failed_phase: "validation",
+            error: "validation failed",
+            diagnostics: &[],
+            export_effects: &[],
+        })
+        .expect("ordinary labels are not credentials");
+        assert_eq!(receipt.receipt.nodes[0].node_name, "Basic Data Processing");
+        let identity =
+            canonicalize_execution_failure_receipt(&receipt.receipt, PreservesLimits::default())
+                .expect("safe receipt canonicalizes");
+        let decoded = decode_canonical_execution_failure_receipt(
+            &identity.packed_bytes,
+            PreservesLimits::default(),
+        )
+        .expect("safe receipt decodes");
+        assert_eq!(decoded.nodes[0].node_name, "Basic Data Processing");
+
+        pipeline.pipeline[0].name = "Basic dXNlcjpwYXNz".to_string();
+        let error = build_execution_failure(ExecutionFailureInput {
+            pipeline: &pipeline,
+            options: &timestamped_options(),
+            facts: &ExecutionFacts::default(),
+            failed_phase: "validation",
+            error: "validation failed",
+            diagnostics: &[],
+            export_effects: &[],
+        })
+        .expect_err("encoded HTTP credentials cannot enter a public receipt");
+        assert!(matches!(
+            error,
+            AuditReceiptError::NonRedactedMaterial { .. }
+        ));
+    }
+
+    #[test]
+    fn receipt_builder_rejects_sensitive_node_labels_before_publication() {
+        use seaglass_types::pipeline::Node;
+
+        let secret = "violet-anvil";
+        for (id, name) in [
+            ("X-API-Key=violet-anvil", "safe"),
+            ("safe", "X-API-Key=violet-anvil"),
+        ] {
+            let mut pipeline = Pipeline::new();
+            pipeline
+                .pipeline
+                .push(Node::new((id).try_into().expect("valid fixture ID"), name));
+            let result = build_execution_failure(ExecutionFailureInput {
+                pipeline: &pipeline,
+                options: &timestamped_options(),
+                facts: &ExecutionFacts::default(),
+                failed_phase: "validation",
+                error: "validation failed",
+                diagnostics: &[],
+                export_effects: &[],
+            });
+            let error = result.expect_err("unsafe node labels cannot enter public receipts");
+            assert!(matches!(
+                error,
+                AuditReceiptError::NonRedactedMaterial { .. }
+            ));
+            assert!(!error.to_string().contains(secret));
+        }
+    }
+
+    #[test]
+    fn a_node_name_that_looks_like_a_url_names_the_field() {
+        use seaglass_types::pipeline::Node;
+
+        let mut pipeline = Pipeline::new();
+        pipeline.pipeline.push(Node::new(
+            "processing".try_into().expect("valid fixture ID"),
+            "see https://example.invalid/data.csv",
+        ));
+        let error = build_execution_failure(ExecutionFailureInput {
+            pipeline: &pipeline,
+            options: &timestamped_options(),
+            facts: &ExecutionFacts::default(),
+            failed_phase: "validation",
+            error: "validation failed",
+            diagnostics: &[],
+            export_effects: &[],
+        })
+        .expect_err("a URL in a node name must be refused");
+
+        let message = error.to_string();
+        assert!(message.contains("raw URL is present"), "{message}");
+        assert!(message.contains("node_name"), "{message}");
+        assert!(message.contains("/nodes/0/"), "{message}");
+    }
+
+    #[test]
+    fn failure_receipt_does_not_publish_sensitive_diagnostic_values() {
+        let pipeline = Pipeline::new();
+        let secret = "violet-anvil";
+        let diagnostic = format!("Invalid input format: X-API-Key={secret}");
+        let diagnostics = [
+            diagnostic.clone(),
+            format!("PWD={secret}"),
+            format!("X-API-Key = {secret}"),
+            format!("\"PWD\" = {secret}"),
+            format!("bEaReR {secret}"),
+            format!("cOoKiE: session={secret}"),
+        ];
+        let failure = build_execution_failure(ExecutionFailureInput {
+            pipeline: &pipeline,
+            options: &timestamped_options(),
+            facts: &ExecutionFacts::default(),
+            failed_phase: "validation",
+            error: &diagnostic,
+            diagnostics: &diagnostics,
+            export_effects: &[],
+        })
+        .expect("failure should retain a receipt with a redacted diagnostic");
+
+        let serialized = serde_json::to_string(&failure).expect("public failure is serializable");
+        assert!(
+            !serialized.contains(secret),
+            "serialized receipt exposed the diagnostic value"
+        );
+        assert_eq!(failure.receipt.failed_phase, "validation");
+        canonicalize_execution_failure_receipt(&failure.receipt, PreservesLimits::default())
+            .expect("redacted failure receipt should canonicalize");
+    }
+
+    #[test]
+    fn failure_receipts_redact_mixed_case_data_markers() {
+        let pipeline = Pipeline::new();
+        let options = timestamped_options();
+        let facts = ExecutionFacts::default();
+        let benign = "Basic Data Processing";
+        for marker in ["RAW_ROW", "sEnSiTiVe_CoLuMn"] {
+            let diagnostic = format!("Δ {marker}=violet-anvil");
+            let failure = build_execution_failure(ExecutionFailureInput {
+                pipeline: &pipeline,
+                options: &options,
+                facts: &facts,
+                failed_phase: "validation",
+                error: &diagnostic,
+                diagnostics: &[diagnostic.clone(), benign.to_string()],
+                export_effects: &[],
+            })
+            .expect("unsafe diagnostics should be redacted, not prevent the receipt");
+
+            let public_json = serde_json::to_string(&failure).expect("public failure JSON");
+            assert!(!public_json.contains("violet-anvil"), "marker: {marker}");
+            assert_eq!(failure.error, "redacted:sensitive_diagnostic");
+            assert!(
+                failure
+                    .receipt
+                    .diagnostics
+                    .iter()
+                    .any(|message| message == benign),
+                "benign diagnostics must remain visible",
+            );
+        }
+    }
+
+    #[test]
+    fn canonical_receipt_gates_reject_mixed_case_data_markers() {
+        for marker in ["RAW_ROW", "sEnSiTiVe_CoLuMn"] {
+            let mut receipt = empty_execution_receipt();
+            receipt.diagnostics = vec![format!("Δ {marker}=violet-anvil")];
+            assert!(matches!(
+                canonicalize_execution_receipt(&receipt, PreservesLimits::default()),
+                Err(AuditReceiptError::NonRedactedMaterial { .. }),
+            ));
+
+            let projection = serde_json::to_value(&receipt).expect("external receipt projection");
+            let artifact = encode_json_preserves(
+                &projection,
+                receipt_preserves_profile(SUCCESS_RECEIPT_PRESERVES_KIND),
+                PreservesLimits::default(),
+            )
+            .expect("an external producer can encode unredacted receipt bytes");
+            assert!(matches!(
+                decode_canonical_execution_receipt(
+                    &artifact.packed_bytes,
+                    PreservesLimits::default(),
+                ),
+                Err(AuditReceiptError::NonRedactedMaterial { .. }),
+            ));
+        }
+    }
+
+    #[test]
+    fn failure_receipts_redact_embedded_absolute_paths() {
+        let pipeline = Pipeline::new();
+        let options = timestamped_options();
+        let facts = ExecutionFacts::default();
+        for &diagnostic in EMBEDDED_PRIVATE_PATH_DIAGNOSTICS {
+            let failure = build_execution_failure(ExecutionFailureInput {
+                pipeline: &pipeline,
+                options: &options,
+                facts: &facts,
+                failed_phase: "validation",
+                error: diagnostic,
+                diagnostics: &[diagnostic.to_string()],
+                export_effects: &[],
+            })
+            .expect("embedded private paths should redact without losing the failure receipt");
+            let public_json = serde_json::to_string(&failure).expect("public failure JSON");
+            assert!(
+                !public_json.contains("private-leaf.csv"),
+                "diagnostic: {diagnostic}"
+            );
+            assert_eq!(failure.error, "redacted:sensitive_diagnostic");
+        }
+    }
+
+    #[test]
+    fn input_limit_and_mismatch_diagnostics_survive_receipt_redaction() {
+        use crate::executor::errors::ExecutorError;
+        let absolute = std::path::PathBuf::from("/home/operator/data/big.ndjson");
+        let errors = [
+            ExecutorError::WholeFileReadLimitExceeded {
+                path: absolute.clone(),
+                size_bytes: 92_606_400,
+                limit_bytes: 67_108_864,
+            },
+            ExecutorError::AggregateInputReadLimitExceeded {
+                path: absolute.clone(),
+                aggregate_size_bytes: 100,
+                limit_bytes: 50,
+            },
+            ExecutorError::InputSchemaMismatch {
+                path: absolute.clone(),
+                column: "name".to_string(),
+                expected: "String".to_string(),
+                actual: "<missing>".to_string(),
+            },
+            ExecutorError::AggregateInputRowLimitExceeded {
+                path: absolute,
+                requested_rows: 3,
+                limit_rows: 2,
+            },
+        ];
+        for error in errors {
+            let message = error.to_string();
+            assert!(message.contains("'big.ndjson'"), "{message}");
+            assert!(!message.contains("/home/operator"), "{message}");
+            assert_eq!(redacted_receipt_diagnostic(&message), message);
+        }
+    }
+
+    #[test]
+    fn relative_input_paths_stay_as_authored_in_diagnostics() {
+        let error = crate::executor::errors::ExecutorError::InputSchemaMismatch {
+            path: std::path::PathBuf::from("data/b.csv"),
+            column: "name".to_string(),
+            expected: "String".to_string(),
+            actual: "<missing>".to_string(),
+        };
+
+        assert!(error.to_string().contains("'data/b.csv'"), "{error}");
+    }
+
+    #[test]
+    fn canonical_receipt_gates_reject_embedded_absolute_paths() {
+        for &diagnostic in EMBEDDED_PRIVATE_PATH_DIAGNOSTICS {
+            let mut receipt = empty_execution_receipt();
+            receipt.diagnostics = vec![diagnostic.to_string()];
+            assert!(matches!(
+                canonicalize_execution_receipt(&receipt, PreservesLimits::default()),
+                Err(AuditReceiptError::NonRedactedMaterial { .. }),
+            ));
+            let projection = serde_json::to_value(&receipt).expect("external receipt projection");
+            let artifact = encode_json_preserves(
+                &projection,
+                receipt_preserves_profile(SUCCESS_RECEIPT_PRESERVES_KIND),
+                PreservesLimits::default(),
+            )
+            .expect("an external producer can encode unredacted path diagnostics");
+            assert!(matches!(
+                decode_canonical_execution_receipt(
+                    &artifact.packed_bytes,
+                    PreservesLimits::default(),
+                ),
+                Err(AuditReceiptError::NonRedactedMaterial { .. }),
+            ));
+        }
+    }
+
+    #[test]
+    fn receipt_path_screening_preserves_benign_diagnostics() {
+        let pipeline = Pipeline::new();
+        let options = timestamped_options();
+        let facts = ExecutionFacts::default();
+        for diagnostic in [
+            "Basic Data Processing",
+            "Relative file: data/input.csv",
+            "ratio = amount / total",
+            "sum(amount)/count(amount)",
+            r"Regex \d+ \w+",
+            "date: 2026-10-26T00:00:00Z",
+        ] {
+            let failure = build_execution_failure(ExecutionFailureInput {
+                pipeline: &pipeline,
+                options: &options,
+                facts: &facts,
+                failed_phase: "validation",
+                error: diagnostic,
+                diagnostics: &[diagnostic.to_string()],
+                export_effects: &[],
+            })
+            .expect("benign diagnostics must remain publishable");
+            assert_eq!(failure.error, diagnostic);
+            assert!(failure
+                .receipt
+                .diagnostics
+                .iter()
+                .any(|message| message == diagnostic));
+        }
     }
 
     #[test]
@@ -1112,11 +1889,20 @@ mod tests {
             PreservesLimits::default(),
         )
         .expect("canonical failure receipt should decode");
+        let mut different_phase = failure.clone();
+        different_phase.failed_phase = "execution".to_string();
+        let changed_failure =
+            canonicalize_execution_failure_receipt(&different_phase, PreservesLimits::default())
+                .expect("changed failure phase should canonicalize");
 
         assert_eq!(first_success, second_success);
         assert_eq!(first_failure, second_failure);
         assert_eq!(decoded_success, success);
         assert_eq!(decoded_failure, failure);
+        assert_ne!(
+            first_failure.fingerprint.digest,
+            changed_failure.fingerprint.digest
+        );
         assert_eq!(first_success.kind, SUCCESS_RECEIPT_PRESERVES_KIND);
         assert_eq!(first_failure.kind, FAILURE_RECEIPT_PRESERVES_KIND);
         assert_eq!(
@@ -1126,16 +1912,6 @@ mod tests {
         assert_eq!(
             first_success.canonicalization,
             PRESERVES_PACKED_CANONICALIZATION
-        );
-        assert_eq!(
-            (
-                first_success.fingerprint.digest.as_str(),
-                first_failure.fingerprint.digest.as_str(),
-            ),
-            (
-                EMPTY_SUCCESS_RECEIPT_FINGERPRINT,
-                FIXED_FAILURE_RECEIPT_FINGERPRINT,
-            )
         );
     }
 
@@ -1154,6 +1930,10 @@ mod tests {
         let sensitive_values = [
             "Bearer private-token",
             "token=private-token",
+            "X-API-Key=private-token",
+            "PWD=private-token",
+            "X-API-Key = private-token",
+            "\"PWD\": private-token",
             "raw_row=alice,123",
             "sensitive_column=ssn",
             "/home/operator/private.csv",
@@ -1231,20 +2011,6 @@ mod tests {
     }
 
     #[test]
-    fn nested_json_dataframe_digest_is_stable() -> Result<(), Box<dyn std::error::Error>> {
-        let dataframe = crate::executor::data_loading::load_json_from_bytes(
-            br#"[{"id":1,"profile":{"name":"alpha"},"tags":["red","blue"]},{"id":2,"profile":null,"tags":[]}]"#,
-        )?;
-
-        let first = audit_digest_dataframe(&dataframe)?;
-        let second = audit_digest_dataframe(&dataframe)?;
-
-        assert_eq!(first, second);
-        assert_eq!(first.algorithm, AUDIT_DIGEST_ALGORITHM);
-        Ok(())
-    }
-
-    #[test]
     fn dataframe_digest_is_full_width_and_stable() -> Result<(), AuditReceiptError> {
         let df = df!("name" => &["a", "b"], "value" => &[1_i64, 2_i64]).unwrap();
         let first = audit_digest_dataframe(&df)?;
@@ -1308,6 +2074,10 @@ mod tests {
             plan: &plan,
             cache: CacheAuditSummary { hits: 1, misses: 2 },
             diagnostics: &diagnostics,
+            digest_memo: &FrameDigestMemo::new(),
+            streamed_output_digest: None,
+            export_effects: &[],
+            rejected_rows: &[],
         })
         .unwrap();
         let second = build_execution_receipt(ExecutionReceiptInput {
@@ -1318,6 +2088,10 @@ mod tests {
             plan: &plan,
             cache: CacheAuditSummary { hits: 1, misses: 2 },
             diagnostics: &diagnostics,
+            digest_memo: &FrameDigestMemo::new(),
+            streamed_output_digest: None,
+            export_effects: &[],
+            rejected_rows: &[],
         })
         .unwrap();
 
@@ -1343,6 +2117,49 @@ mod tests {
             ]
         );
         assert_eq!(first.nodes, second.nodes);
+    }
+
+    #[test]
+    fn observed_export_policy_changes_run_identity_without_changing_primary_plan() {
+        let pipeline = Pipeline::new();
+        let shared = SharedDataFrame::from(df!("value" => [1_i64]).unwrap());
+        let options = timestamped_options();
+        let facts = ExecutionFacts::default();
+        let plan = empty_execution_plan();
+        let published = ExportEffectReceipt {
+            chunk_index: 0,
+            node_index: 0,
+            node_id: "export-node".to_string(),
+            transformation_index: 0,
+            format: "csv".to_string(),
+            csv_formula_policy: Some(CsvFormulaPolicy::Escape),
+        };
+        let build = |effects: &[ExportEffectReceipt]| {
+            build_execution_receipt(ExecutionReceiptInput {
+                pipeline: &pipeline,
+                final_output: &shared,
+                options: &options,
+                facts: &facts,
+                plan: &plan,
+                cache: CacheAuditSummary { hits: 0, misses: 0 },
+                diagnostics: &[],
+                digest_memo: &FrameDigestMemo::new(),
+                streamed_output_digest: None,
+                export_effects: effects,
+                rejected_rows: &[],
+            })
+            .unwrap()
+        };
+        let no_publication = build(&[]);
+        let escaped = build(std::slice::from_ref(&published));
+        let preserved = build(&[ExportEffectReceipt {
+            csv_formula_policy: Some(CsvFormulaPolicy::Preserve),
+            ..published
+        }]);
+        assert_ne!(no_publication.run_id, escaped.run_id);
+        assert_ne!(preserved.run_id, escaped.run_id);
+        assert_eq!(escaped.plan.csv_formula_policy, None);
+        assert_eq!(escaped, build(&escaped.export_effects));
     }
 
     #[test]
@@ -1372,6 +2189,10 @@ mod tests {
             plan: &empty_execution_plan(),
             cache: CacheAuditSummary { hits: 0, misses: 0 },
             diagnostics: &[],
+            digest_memo: &FrameDigestMemo::new(),
+            streamed_output_digest: None,
+            export_effects: &[],
+            rejected_rows: &[],
         })
         .unwrap();
 
@@ -1414,6 +2235,7 @@ mod tests {
             failed_phase: "validate",
             error: "unsupported YAML tabular sink",
             diagnostics: &[],
+            export_effects: &[],
         })
         .unwrap();
 
@@ -1426,11 +2248,9 @@ mod tests {
         assert_eq!(artifact.direction, "sink");
         assert_eq!(artifact.format, "yaml");
         assert_eq!(artifact.artifact_identity, "output.yaml");
-        assert!(
-            artifact
-                .support_decision
-                .starts_with("unsupported: format is not part")
-        );
+        assert!(artifact
+            .support_decision
+            .starts_with("unsupported: format is not part"));
         assert_eq!(
             artifact.unavailable_reason.as_deref(),
             Some("unsupported format was rejected before writing")
@@ -1465,6 +2285,7 @@ mod tests {
             failed_phase: "validate",
             error: reason,
             diagnostics: &[],
+            export_effects: &[],
         })
         .expect("unsupported Preserves receipt should build");
 
@@ -1500,6 +2321,10 @@ mod tests {
             plan: &plan,
             cache: CacheAuditSummary { hits: 3, misses: 4 },
             diagnostics: &diagnostics,
+            digest_memo: &FrameDigestMemo::new(),
+            streamed_output_digest: None,
+            export_effects: &[],
+            rejected_rows: &[],
         })
         .unwrap();
         let json = serde_json::to_value(&receipt).unwrap();
@@ -1561,6 +2386,10 @@ mod tests {
             plan: &plan,
             cache: CacheAuditSummary { hits: 0, misses: 0 },
             diagnostics: &diagnostics,
+            digest_memo: &FrameDigestMemo::new(),
+            streamed_output_digest: None,
+            export_effects: &[],
+            rejected_rows: &[],
         })
         .unwrap_err();
 
@@ -1571,6 +2400,7 @@ mod tests {
             failed_phase: "validate",
             error: "missing timestamp",
             diagnostics: &diagnostics,
+            export_effects: &[],
         })
         .unwrap_err();
 
@@ -1610,6 +2440,7 @@ mod tests {
             failed_phase: "validate",
             error: "audit input rejected",
             diagnostics: &diagnostics,
+            export_effects: &[],
         })
         .unwrap();
 

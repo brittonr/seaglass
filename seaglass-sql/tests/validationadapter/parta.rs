@@ -137,6 +137,63 @@ fn validate_float_comparison() {
     assert!(validate_row("price < 10.0", &data));
 }
 
+#[test]
+fn scalar_float_comparisons_follow_exact_total_ordering() {
+    use seaglass_sql::adapters::AdapterValue::{Boolean, Float, Integer};
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    for (left, right, order) in [
+        (Float(0.0), Float(1e-17), Less),
+        (Float(1e-17), Float(0.0), Greater),
+        (Float(-1e-17), Float(0.0), Less),
+        (Float(0.0), Float(f64::from_bits(1)), Less),
+        (Float(1.0), Float(1.0 + f64::EPSILON), Less),
+        (Float(-0.0), Float(0.0), Equal),
+        (Float(f64::INFINITY), Float(f64::INFINITY), Equal),
+        (Float(f64::NEG_INFINITY), Float(f64::NEG_INFINITY), Equal),
+        (Float(f64::INFINITY), Float(3.0), Greater),
+        (Float(f64::NAN), Float(3.0), Greater),
+        (Float(3.0), Float(f64::NAN), Less),
+        (Float(f64::NAN), Float(f64::NAN), Equal),
+        (Float(f64::NAN), Float(f64::from_bits(0xfff8_0000_0000_1234)), Equal),
+        (Float(f64::from_bits(0xfff8_0000_0000_1234)), Float(3.0), Greater),
+        (Float(f64::NEG_INFINITY), Float(f64::NAN), Less),
+        (Integer(0), Float(1e-17), Less),
+        (Float(1e-17), Integer(0), Greater),
+        (Integer(0), Float(f64::NAN), Less),
+        (Float(f64::NAN), Integer(0), Greater),
+        (Integer(2), Float(2.0), Equal),
+    ] {
+        let data = row(&[("lhs", left), ("rhs", right)]);
+        for (operator, expected) in [
+            ("=", order == Equal), ("<>", order != Equal),
+            ("<", order == Less), ("<=", order != Greater),
+            (">", order == Greater), (">=", order != Less),
+        ] {
+            let expression = format!("lhs {operator} rhs");
+            assert_eq!(evaluate_expression(&expression, &data), Boolean(expected), "{expression}: {data:?}");
+        }
+    }
+}
+
+#[test]
+fn float_predicates_and_simple_case_use_exact_comparison() {
+    use seaglass_sql::adapters::AdapterValue::{Boolean, Float};
+    let data = row(&[
+        ("tiny", Float(1e-17)), ("nan0", Float(f64::NAN)),
+        ("nan1", Float(f64::from_bits(0xfff8_0000_0000_1234))),
+    ]);
+    for (expression, expected) in [
+        ("tiny IN (0.0)", false), ("tiny NOT IN (0.0)", true),
+        ("tiny BETWEEN 0.0 AND 0.0", false), ("tiny NOT BETWEEN 0.0 AND 0.0", true),
+        ("CASE tiny WHEN 0.0 THEN TRUE ELSE FALSE END", false),
+        ("nan0 IN (nan1)", true), ("nan0 NOT IN (nan1)", false),
+        ("nan0 BETWEEN 0.0 AND nan1", true),
+        ("CASE nan0 WHEN nan1 THEN TRUE ELSE FALSE END", true),
+    ] {
+        assert_eq!(evaluate_expression(expression, &data), Boolean(expected), "{expression}");
+    }
+}
+
 // --- Logical operators ---
 
 #[test]

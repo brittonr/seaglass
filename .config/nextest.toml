@@ -37,6 +37,17 @@ test-group = "file-import-serial"
 [test-groups.file-import-serial]
 max-threads = 1
 
+# The TPC-H data rails run all 22 queries over the 1 GB scale-1 tables when the fetched data
+# is present (about 110 s each in a debug build on their own). Give them room under load and
+# run them one at a time so they do not compete for memory and cores.
+[[profile.default.overrides]]
+filter = "binary(tpch_correctness) | binary(duckdb_differential)"
+slow-timeout = { period = "120s", terminate-after = 5 }
+test-group = "tpch-data-serial"
+
+[test-groups.tpch-data-serial]
+max-threads = 1
+
 [profile.default.junit]
 # Output JUnit XML reports to this directory
 path = "target/nextest/junit.xml"
@@ -70,7 +81,7 @@ fail-fast = false
 retries = 0
 
 [profile.browser-e2e-default]
-# Bounded browser E2E rail. Requires the OMP Eval bridge and app server.
+# Bounded six-test browser E2E profile. Requires an HTTP browser bridge and app server (OMP Eval locally or pinned Nix Firefox in the flake check).
 default-filter = "package(seaglass-test-harness) & (test(interaction_pipeline_add_node) | test(interaction_pipeline_connect_nodes) | test(interaction_file_import) | test(interaction_apply_transformation_changes_data) | test(interaction_validation_panel_after_apply)) & not(binary(postgres_live) | binary(s3_live) | binary(http_webhook_live))"
 slow-timeout = { period = "120s", terminate-after = 1 }
 failure-output = "immediate-final"

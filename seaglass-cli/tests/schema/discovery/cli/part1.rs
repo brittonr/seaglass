@@ -158,10 +158,74 @@ fn schema_discovery_cli_queries_validation_report_type() {
 }
 
 #[test]
+fn schema_discovery_cli_matches_schema_containment() {
+    // The selectors search by containment: a candidate input schema may carry extra
+    // columns, a produced output must contain every requested column, and a type
+    // mismatch matches nothing.
+    let dir = temp_dir();
+    let catalog_path = dir.path().join("catalog.json");
+    write_json(&catalog_path, catalog_json());
+    let schema_path = dir.path().join("schema.json");
+    let selector = |selector: &str, schema: serde_json::Value| -> u64 {
+        write_json(&schema_path, schema);
+        let output = run(cli().args([
+            "schema-discovery",
+            "--catalog",
+            must_some(catalog_path.to_str(), "catalog path is UTF-8"),
+            selector,
+            must_some(schema_path.to_str(), "schema path is UTF-8"),
+        ]));
+        assert!(
+            output.status.success(),
+            "{selector}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let parsed: serde_json::Value = must_ok(
+            serde_json::from_slice(&output.stdout),
+            "schema-discovery prints JSON",
+        );
+        parsed["match_count"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{selector}: match_count"))
+    };
+
+    let email = serde_json::json!({
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email", "data_type": "utf8", "nullable": false }]
+    });
+    let email_and_extra = serde_json::json!({
+        "schema_fingerprint": null,
+        "columns": [
+            { "name": "email", "data_type": "utf8", "nullable": false },
+            { "name": "id", "data_type": "int64", "nullable": false }
+        ]
+    });
+    let email_as_int = serde_json::json!({
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email", "data_type": "int64", "nullable": false }]
+    });
+    let normalized = serde_json::json!({
+        "schema_fingerprint": null,
+        "columns": [{ "name": "email_normalized", "data_type": "utf8", "nullable": false }]
+    });
+    let id_only = serde_json::json!({
+        "schema_fingerprint": null,
+        "columns": [{ "name": "id", "data_type": "int64", "nullable": false }]
+    });
+
+    assert_eq!(selector("--input-schema", email), 1);
+    assert_eq!(selector("--input-schema", email_and_extra), 1);
+    assert_eq!(selector("--input-schema", email_as_int), 0);
+    assert_eq!(selector("--output-schema", normalized), 1);
+    assert_eq!(selector("--output-schema", id_only), 0);
+}
+
+#[test]
 fn schema_discovery_cli_returns_equivalent_json_for_all_catalog_encodings() {
     let dir = temp_dir();
     let json_path = dir.path().join("catalog.json");
     let text_path = dir.path().join("catalog.pr");
+    let text_bom_path = dir.path().join("catalog-bom.pr");
     let packed_path = dir.path().join("catalog.prb");
     let json_value = catalog_json();
     write_json(&json_path, json_value.clone());
@@ -180,12 +244,18 @@ fn schema_discovery_cli_returns_equivalent_json_for_all_catalog_encodings() {
         std::fs::write(&text_path, encoded.text_projection.as_bytes()),
         "write Preserves text fixture",
     );
+    let mut text_with_bom = vec![0xEF, 0xBB, 0xBF];
+    text_with_bom.extend_from_slice(encoded.text_projection.as_bytes());
+    must_ok(
+        std::fs::write(&text_bom_path, text_with_bom),
+        "write BOM-prefixed Preserves text fixture",
+    );
     must_ok(
         std::fs::write(&packed_path, &encoded.packed_bytes),
         "write packed Preserves fixture",
     );
 
-    let outputs: Vec<std::process::Output> = [&json_path, &text_path, &packed_path]
+    let outputs: Vec<std::process::Output> = [&json_path, &text_path, &text_bom_path, &packed_path]
         .into_iter()
         .map(|path| {
             run(cli().args([
@@ -207,6 +277,7 @@ fn schema_discovery_cli_returns_equivalent_json_for_all_catalog_encodings() {
     }
     assert_eq!(outputs[0].stdout, outputs[1].stdout);
     assert_eq!(outputs[1].stdout, outputs[2].stdout);
+    assert_eq!(outputs[2].stdout, outputs[3].stdout);
 }
 
 #[test]
@@ -229,6 +300,52 @@ fn schema_discovery_cli_rejects_malformed_preserves_without_json_fallback() {
     assert!(!output.status.success(), "malformed Preserves must fail");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Preserves"), "unexpected stderr: {stderr}");
+}
+
+#[test]
+fn schema_discovery_cli_requires_exactly_one_selector() {
+    // The help says "Exactly one query selector is required"; no selector and two
+    // selectors both have to be refused before the catalog is read.
+    let dir = temp_dir();
+    let catalog_path = dir.path().join("catalog.json");
+    write_json(&catalog_path, catalog_json());
+    let catalog = must_some(catalog_path.to_str(), "catalog path is UTF-8");
+
+    let none = run(cli().args(["schema-discovery", "--catalog", catalog]));
+    assert_eq!(
+        none.status.code(),
+        Some(3),
+        "stderr: {}",
+        String::from_utf8_lossy(&none.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&none.stderr)
+            .contains("schema-discovery requires exactly one query selector"),
+        "{}",
+        String::from_utf8_lossy(&none.stderr)
+    );
+
+    let two = run(cli().args([
+        "schema-discovery",
+        "--catalog",
+        catalog,
+        "--validation-report-type",
+        "quality-report",
+        "--validation-target-type",
+        "table",
+    ]));
+    assert_eq!(
+        two.status.code(),
+        Some(3),
+        "stderr: {}",
+        String::from_utf8_lossy(&two.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&two.stderr)
+            .contains("schema-discovery requires exactly one query selector"),
+        "{}",
+        String::from_utf8_lossy(&two.stderr)
+    );
 }
 
 #[test]
@@ -275,4 +392,35 @@ fn schema_discovery_cli_rejects_multiple_selectors() {
         stderr.contains("exactly one query selector"),
         "unexpected stderr: {stderr}"
     );
+}
+
+#[test]
+fn schema_discovery_cli_names_the_catalog_it_cannot_read() {
+    let dir = temp_dir();
+    let missing = dir.path().join("missing-catalog.json");
+    let directory = dir.path().join("catalog-directory.json");
+    must_ok(
+        std::fs::create_dir(&directory),
+        "create directory standing in for a catalog",
+    );
+
+    for (catalog, exit_code, expected) in [
+        (&missing, 2, "Input file not found"),
+        (&directory, 1, "Failed to read input data"),
+    ] {
+        let output = run(cli().args([
+            "schema-discovery",
+            "--catalog",
+            must_some(catalog.to_str(), "catalog path is UTF-8"),
+            "--validation-report-type",
+            "quality-report",
+        ]));
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(exit_code), "{stderr}");
+        assert!(
+            stderr.contains(expected) && !stderr.contains("pipeline"),
+            "an unreadable catalog is not a pipeline load failure: {stderr}"
+        );
+    }
 }

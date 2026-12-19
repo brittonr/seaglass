@@ -83,3 +83,53 @@ fn case_identity_binds_sql_and_answer_bytes() -> Result<(), String> {
     assert_ne!(base.case_identity_hex, changed_sql.case_identity_hex);
     Ok(())
 }
+
+#[test]
+fn ordered_result_chunks_compare_the_boundary_row() -> Result<(), String> {
+    let headers = vec!["quantity".to_string()];
+    let expected_rows = vec![vec!["1".to_string()]; MAX_ROWS_PER_OBSERVATION + 1];
+    let mut actual_rows = expected_rows.clone();
+    let column_map = vec![0];
+    let pair = ResultSetPair {
+        actual_rows: &actual_rows,
+        expected_headers: &headers,
+        expected_rows: &expected_rows,
+        column_map: &column_map,
+    };
+    let outcome = compare_result_rows("chunk-boundary", TEST_SQL, b"ordered-answer", &pair)?;
+    assert_eq!(outcome.matched_rows, MAX_ROWS_PER_OBSERVATION + 1);
+
+    actual_rows[MAX_ROWS_PER_OBSERVATION][0] = "2".to_string();
+    let pair = ResultSetPair {
+        actual_rows: &actual_rows,
+        expected_headers: &headers,
+        expected_rows: &expected_rows,
+        column_map: &column_map,
+    };
+    let error = compare_result_rows("chunk-boundary", TEST_SQL, b"ordered-answer", &pair)
+        .expect_err("divergence in the next chunk must fail");
+    assert!(
+        error.contains(&format!(
+            "row {} column 'quantity'",
+            MAX_ROWS_PER_OBSERVATION
+        )),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn q17_reference_does_not_snap_to_conflicting_hf_answer() -> Result<(), String> {
+    let root = find_repo_root().ok_or("could not locate repository root")?;
+    let path = answer_path_for_query(&root, &root, "q17")?;
+    let (headers, rows) = parse_answer_file(&path)?;
+    if headers != ["avg_yearly"] || rows != [vec!["348406.05".to_string()]] {
+        return Err(format!("unexpected TPC q17 fixture: {headers:?} {rows:?}"));
+    }
+    if !cells_match("348406.0542857143", &rows[0][0])
+        || cells_match("348406.0542857143", "348406.02")
+    {
+        return Err("q17 two-decimal comparator confused TPC and HF outputs".into());
+    }
+    Ok(())
+}

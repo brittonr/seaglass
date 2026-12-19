@@ -32,4 +32,4 @@ The capture command requires the live OMP bridge at `127.0.0.1:${SEAGLASS_OMP_BR
 
 Run `./scripts/check-dogfood-browser-matrix.sh --self-test-fail-closed` and `./scripts/check-dogfood-browser-matrix.sh --self-test-unsupported-target` for the missing/unknown-target negative boundaries. A default browser shell-rail pass alone does not promote this matrix; keep the receipt pending without an actual capture and profile pass.
 
-Historical capture reports are not distributed. Collect fresh capture, negative-boundary, and profile results for the exact candidate revision. VM boot/app-HTTP evidence remains a separate rail and cannot establish browser behavior.
+Actual 2026-10-02 capture, negative-boundary checks, and promotion-profile results are recorded in `evidence/final/2026-10-02-browser-matrix-omp-current-summary.txt`; the separate successful VM boot/app-HTTP rail is recorded in `evidence/final/2026-10-02-vm-app-matrix-current-summary.txt`.

@@ -227,7 +227,7 @@ mod tests {
 
     fn pipeline_with_named_node() -> Pipeline {
         let mut pipeline = Pipeline::create_pipeline(CREATED_AT.to_string());
-        pipeline.pipeline.push(Node::new(NODE_ID, NODE_NAME));
+        pipeline.pipeline.push(Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME));
         pipeline
     }
 
@@ -235,7 +235,7 @@ mod tests {
         let mut pipeline = pipeline_with_named_node();
         pipeline
             .pipeline
-            .push(Node::new(CONSUMER_NODE_ID, CONSUMER_NODE_NAME));
+            .push(Node::new((CONSUMER_NODE_ID).try_into().expect("valid fixture ID"), CONSUMER_NODE_NAME));
         pipeline
     }
 
@@ -244,7 +244,7 @@ mod tests {
         let mut pipeline = pipeline_with_source_and_consumer();
         pipeline.pipeline[NODE_INDEX].output_df = Some(source_output_dataframe());
         pipeline.pipeline[CONSUMER_NODE_INDEX].input_source =
-            InputSource::Node(NODE_ID.to_string());
+            InputSource::Node((NODE_ID.to_string()).try_into().expect("valid fixture ID"));
 
         let input = get_input_dataframe(CONSUMER_NODE_INDEX, &pipeline)
             .expect("source output should be available");
@@ -256,7 +256,7 @@ mod tests {
     fn get_input_dataframe_rejects_missing_source_output() {
         let mut pipeline = pipeline_with_source_and_consumer();
         pipeline.pipeline[CONSUMER_NODE_INDEX].input_source =
-            InputSource::Node(MISSING_NODE_ID.to_string());
+            InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
 
         let input = get_input_dataframe(CONSUMER_NODE_INDEX, &pipeline);
 
@@ -352,10 +352,35 @@ mod tests {
         assert!(options
             .iter()
             .any(|option| option.label == NODE_NAME && option.value == MATCHED_SOURCE_VALUE));
+        assert!(
+            !options
+                .iter()
+                .any(|option| option.value == UNMATCHED_SOURCE_VALUE),
+            "a node without ConditionalSplit must not offer its unmatched output"
+        );
+    }
+
+    #[test]
+    fn get_available_input_source_options_offers_unmatched_for_a_split_source() {
+        let mut pipeline = pipeline_with_source_and_consumer();
+        pipeline.pipeline[NODE_INDEX]
+            .transformations
+            .push(seaglass_types::pipeline::Transformation::new(
+                "ConditionalSplit",
+                "",
+                "",
+            ));
+        let options = get_available_input_source_options(CONSUMER_NODE_INDEX, &pipeline.pipeline);
+
         assert!(options
             .iter()
             .any(|option| option.label == "Filter (unmatched)"
                 && option.value == UNMATCHED_SOURCE_VALUE));
+
+        let join_options = get_available_join_source_options(CONSUMER_NODE_INDEX, &pipeline.pipeline);
+        assert!(join_options
+            .iter()
+            .any(|option| option.value == UNMATCHED_SOURCE_VALUE));
     }
 
     #[test]
@@ -365,21 +390,23 @@ mod tests {
 
         assert!(options
             .iter()
-            .all(|option| option.value == MATCHED_SOURCE_VALUE
-                || option.value == UNMATCHED_SOURCE_VALUE));
+            .all(|option| option.value == MATCHED_SOURCE_VALUE));
         assert!(options
             .iter()
             .any(|option| option.value == MATCHED_SOURCE_VALUE));
-        assert!(options
-            .iter()
-            .any(|option| option.value == UNMATCHED_SOURCE_VALUE));
+        assert!(
+            !options
+                .iter()
+                .any(|option| option.value == UNMATCHED_SOURCE_VALUE),
+            "a node without ConditionalSplit must not offer its unmatched output as a join source"
+        );
     }
 
     #[test]
     fn get_initial_source_display_name_falls_back_for_missing_node() {
         let pipeline = pipeline_with_named_node();
-        let mut node = Node::new("consumer", "Consumer");
-        node.input_source = InputSource::Node(MISSING_NODE_ID.to_string());
+        let mut node = Node::new(("consumer").try_into().expect("valid fixture ID"), "Consumer");
+        node.input_source = InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
 
         let source_name = get_initial_source_display_name(&node, &pipeline);
 
@@ -389,8 +416,8 @@ mod tests {
     #[test]
     fn get_initial_source_value_uses_stable_node_value() {
         let pipeline = pipeline_with_source_and_consumer();
-        let mut node = Node::new(CONSUMER_NODE_ID, CONSUMER_NODE_NAME);
-        node.input_source = InputSource::Node(NODE_ID.to_string());
+        let mut node = Node::new((CONSUMER_NODE_ID).try_into().expect("valid fixture ID"), CONSUMER_NODE_NAME);
+        node.input_source = InputSource::Node((NODE_ID.to_string()).try_into().expect("valid fixture ID"));
 
         let source_value = get_initial_source_value(&node, &pipeline);
 
@@ -422,7 +449,7 @@ mod tests {
         let source = convert_source_value_to_source_id(MATCHED_SOURCE_VALUE, &pipeline)
             .expect("stable value should resolve");
 
-        assert_eq!(source, InputSource::Node(NODE_ID.to_string()));
+        assert_eq!(source, InputSource::Node(NODE_ID.try_into().expect("valid fixture ID")));
     }
 
     #[test]

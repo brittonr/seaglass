@@ -1,7 +1,6 @@
 //! Pure business logic for data table components.
 //!
 //! Functional core: testable logic extracted from table UI components.
-//! Tiger Style: Keep UI logic separate from rendering.
 
 use crate::numeric_casts::{bounded_u64_to_usize, usize_to_u64};
 use seaglass_types::pipeline::ValidationErrorRecord;
@@ -27,7 +26,7 @@ pub fn merge_row_highlights(
                 if existing_color.is_none() && color.is_some() {
                     *existing_color = color.clone();
                 }
-                // AIDEV-NOTE: We preserve existing messages, only update color
+                // Keep the existing messages; only the color changes.
             }
             None => {
                 // Add new entry with dynamic highlight color

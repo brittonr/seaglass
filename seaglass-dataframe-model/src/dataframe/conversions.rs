@@ -5,6 +5,7 @@
 
 use polars::prelude::*;
 use polars_io::SerWriter;
+use seaglass_platform_core::download::payload::{CsvFormulaPolicy, Exported};
 
 const DEFAULT_CSV_DELIMITER: u8 = b',';
 const NAN_DISPLAY_VALUE: &str = "NaN";
@@ -68,8 +69,8 @@ pub trait DataFrameConversions {
     /// Get a paginated subset of the DataFrame.
     fn get_page(&self, request: PageRequest) -> DataFrameConversionResult<DataFrame>;
 
-    /// Convert to CSV string with custom delimiter.
-    fn to_csv_string(&self, separator_ascii: u8) -> DataFrameConversionResult<String>;
+    /// Serialize CSV with a custom delimiter and return its formula policy.
+    fn to_csv_export(&self, separator_ascii: u8) -> DataFrameConversionResult<Exported<String>>;
 }
 
 impl DataFrameConversions for DataFrame {
@@ -156,20 +157,24 @@ impl DataFrameConversions for DataFrame {
         Ok(self.slice(page_start_row, slice_row_count))
     }
 
-    fn to_csv_string(&self, separator_ascii: u8) -> DataFrameConversionResult<String> {
+    fn to_csv_export(&self, separator_ascii: u8) -> DataFrameConversionResult<Exported<String>> {
         let mut buffer = Vec::new();
+        let mut write_df =
+            crate::csv_formula::apply_csv_formula_policy(self, CsvFormulaPolicy::Escape)
+                .map_err(|error| DataFrameConversionError::Serialization(error.to_string()))?;
         let mut writer =
             polars_io::csv::write::CsvWriter::new(&mut buffer).with_separator(separator_ascii);
-
-        writer.finish(&mut self.clone()).map_err(|e| {
+        writer.finish(&mut write_df).map_err(|e| {
             DataFrameConversionError::Serialization(format!("CSV serialization failed: {e}"))
         })?;
 
-        String::from_utf8(buffer).map_err(|e| {
-            DataFrameConversionError::Transformation(format!(
-                "Failed to convert CSV to string: {e}"
-            ))
-        })
+        String::from_utf8(buffer)
+            .map(|content| Exported::csv(content, CsvFormulaPolicy::Escape))
+            .map_err(|e| {
+                DataFrameConversionError::Transformation(format!(
+                    "Failed to convert CSV to string: {e}"
+                ))
+            })
     }
 }
 
@@ -306,3 +311,102 @@ fn format_float(value: f64) -> String {
 }
 
 include!("conversions/batch.rs");
+
+#[cfg(test)]
+mod csv_export_tests {
+    use super::*;
+    use polars::df;
+    use polars_io::{
+        SerReader,
+        csv::read::{CsvParseOptions, CsvReadOptions},
+    };
+
+    #[test]
+    fn public_csv_conversion_escapes_formulas_without_changing_typed_negatives() {
+        let source = df!(
+            "name" => ["=SUM(1,2)", "plain"],
+            "number" => [-3_i64, 4_i64],
+        )
+        .expect("source frame");
+        let csv = source.to_csv_export(b';').expect("CSV export");
+        assert_eq!(csv.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
+        let decoded = CsvReadOptions::default()
+            .with_parse_options(CsvParseOptions::default().with_separator(b';'))
+            .into_reader_with_file_handle(std::io::Cursor::new(csv.content))
+            .finish()
+            .expect("CSV should parse");
+        assert_eq!(
+            decoded
+                .column("name")
+                .expect("name")
+                .str()
+                .expect("text")
+                .get(0),
+            Some("'=SUM(1,2)"),
+        );
+        assert_eq!(
+            decoded
+                .column("name")
+                .expect("name")
+                .str()
+                .expect("text")
+                .get(1),
+            Some("plain"),
+        );
+        assert_eq!(
+            decoded
+                .column("number")
+                .expect("number")
+                .i64()
+                .expect("numeric")
+                .get(0),
+            Some(-3),
+        );
+        assert_eq!(
+            source
+                .column("name")
+                .expect("source name")
+                .str()
+                .expect("text")
+                .get(0),
+            Some("=SUM(1,2)"),
+        );
+    }
+
+    #[test]
+    fn batch_csv_exports_keep_policy_and_data_per_frame() {
+        let first = df!("name" => ["@lookup"]).expect("first frame");
+        let second = df!("name" => ["plain"]).expect("second frame");
+        let exports = BatchConverter::new()
+            .to_csv_exports(&[first, second])
+            .expect("batch CSV exports");
+        let decoded = exports
+            .into_iter()
+            .map(|export| {
+                assert_eq!(export.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
+                CsvReadOptions::default()
+                    .into_reader_with_file_handle(std::io::Cursor::new(export.content))
+                    .finish()
+                    .expect("CSV frame should decode")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            decoded[0]
+                .column("name")
+                .expect("name")
+                .str()
+                .expect("text")
+                .get(0),
+            Some("'@lookup")
+        );
+        assert_eq!(
+            decoded[1]
+                .column("name")
+                .expect("name")
+                .str()
+                .expect("text")
+                .get(0),
+            Some("plain")
+        );
+    }
+}

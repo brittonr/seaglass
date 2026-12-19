@@ -6,7 +6,7 @@ let C = import "../../../contracts/test_harness.ncl" in
     {
       area = "fixture-area",
       members = ["fixture-crate"],
-      rails = [{ name = "fixture", command = "scripts/check-fixture.sh", kind = "unit", default_local = false, evidence = ["../secret.log"] }],
+      rails = [{ name = "fixture", command = "scripts/check-fixture.sh", kind = "unit", default_local = false, evidence = ["../outside.log"] }],
       positive_cases = ["happy path"],
       negative_cases = ["bad input"],
       failure_handoff = "attach logs",

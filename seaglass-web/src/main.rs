@@ -332,7 +332,7 @@ fn app() -> Element {
     if let Ok(metadata) =
         services::transformation_registry_service::list_transformation_metadata_for_contracts()
     {
-        seaglass_nickel::set_transformation_metadata(metadata);
+        seaglass_config_nickel::set_transformation_metadata(metadata);
     }
 
     // Initialize terminal theme from localStorage
@@ -583,10 +583,6 @@ fn render_overlay_panels(
     // Read pipeline state for validation panel
     let pipeline_state = (*app_state.global_radio.read()).clone();
     debug_assert!(pipeline_state.pipeline.len() <= pipeline_state.pipeline.capacity());
-    debug_assert!(pipeline_state
-        .pipeline
-        .iter()
-        .all(|node| !node.id.is_empty()));
 
     rsx! {
         // Command History Panel overlay

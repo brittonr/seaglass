@@ -16,7 +16,6 @@ struct MenuItem {
 #[derive(Clone, Copy)]
 struct MenuTargetFlags {
     has_input: bool,
-    has_split: bool,
 }
 
 fn menu_items_for_target(target: &ContextMenuTarget, flags: MenuTargetFlags) -> Vec<MenuItem> {
@@ -31,21 +30,10 @@ fn menu_items_for_target(target: &ContextMenuTarget, flags: MenuTargetFlags) -> 
                 action_id: "delete-node",
             }];
             if flags.has_input {
-                if flags.has_split {
-                    items.push(MenuItem {
-                        label: "Disconnect Matched",
-                        action_id: "disconnect",
-                    });
-                    items.push(MenuItem {
-                        label: "Disconnect Unmatched",
-                        action_id: "disconnect",
-                    });
-                } else {
-                    items.push(MenuItem {
-                        label: "Disconnect",
-                        action_id: "disconnect",
-                    });
-                }
+                items.push(MenuItem {
+                    label: "Disconnect",
+                    action_id: "disconnect",
+                });
             }
             items
         }
@@ -85,17 +73,13 @@ fn build_action(action_id: &str, menu_state: &ContextMenuState) -> Option<Pendin
 pub fn CanvasContextMenu(
     menu_state: ContextMenuState,
     has_input: bool,
-    has_split: bool,
     canvas_width: f32,
     canvas_height: f32,
     mut visual_state: Signal<VisualGraphState>,
 ) -> Element {
     let items = menu_items_for_target(
         &menu_state.target,
-        MenuTargetFlags {
-            has_input,
-            has_split,
-        },
+        MenuTargetFlags { has_input },
     );
 
     let menu_width = 160.0_f32;
@@ -151,5 +135,24 @@ pub fn CanvasContextMenu(
                 }
             })}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_target_still_offers_one_disconnect_action() {
+        let items = menu_items_for_target(
+            &ContextMenuTarget::Node("split".to_string()),
+            MenuTargetFlags { has_input: true },
+        );
+        let labels: Vec<&str> = items.iter().map(|item| item.label).collect();
+        assert_eq!(labels, vec!["Delete Node", "Disconnect"]);
+        assert_eq!(
+            items.iter().filter(|item| item.action_id == "disconnect").count(),
+            1
+        );
     }
 }

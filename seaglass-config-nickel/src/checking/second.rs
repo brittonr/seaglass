@@ -46,6 +46,12 @@ pub fn validate_pipeline_contracts(
                 Some(type_name) => type_name,
                 None => continue,
             };
+            // The executor skips a disabled transformation, so its parameter record is not
+            // part of the running configuration; required-parameter checks already followed
+            // this rule, and unknown parameters must not fail validate or warn on a run.
+            if transform.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) {
+                continue;
+            }
 
             let Some(meta) = metadata.iter().find(|meta| meta.name == type_name) else {
                 continue;
@@ -99,6 +105,9 @@ pub fn validate_pipeline_contracts_from_operations(
                 Some(type_name) => type_name,
                 None => continue,
             };
+            if transform.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) {
+                continue;
+            }
             let Some(operation) = operations
                 .iter()
                 .find(|operation| operation.name.as_str() == type_name)

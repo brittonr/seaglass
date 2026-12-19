@@ -11,25 +11,21 @@ const NULL_VALUE_ESTIMATE_BYTES: u64 = 8;
 const DEFAULT_STRING_VALUE_BYTES: u64 = 32;
 const DEFAULT_COMPLEX_VALUE_BYTES: u64 = 16;
 
-// AIDEV-NOTE: NodeMemoryStats tracks performance metrics for optimization decisions
 /// Memory usage statistics for a node
-/// Tiger Style: Use u64 for byte counts (portable across architectures),
+/// Use u64 for byte counts (portable across architectures),
 /// u32 for bounded counts like rows/columns.
 #[derive(Debug, Clone, Default)]
 pub struct NodeMemoryStats {
     /// Peak memory usage in bytes.
-    /// Tiger Style: Use u64 for byte counts - portable and handles large files.
     pub peak_memory_bytes: u64,
     /// Current memory usage in bytes.
-    /// Tiger Style: Use u64 for byte counts - portable and handles large files.
     pub current_memory_bytes: u64,
     /// Processing time
     pub processing_time: Duration,
     /// Number of rows processed.
-    /// Tiger Style: Use u32 for row counts - 4B rows is sufficient for any dataset.
+    /// A u32 holds 4B rows, which is sufficient for any dataset.
     pub rows_processed: u32,
     /// Number of columns.
-    /// Tiger Style: Use u32 for column counts - bounded by practical limits.
     pub columns: u32,
 }
 
@@ -158,7 +154,7 @@ impl PipelineMemoryTracker {
 
     /// Get peak memory usage
     pub fn peak_memory_mb(&self) -> f64 {
-        // Tiger Style: Use total_cmp for proper f64 ordering (handles NaN deterministically)
+        // Use total_cmp for proper f64 ordering (handles NaN deterministically)
         // NaN values sort to the end, so max will return a valid number if any exist
         self.node_stats
             .values()
@@ -167,7 +163,6 @@ impl PipelineMemoryTracker {
             .unwrap_or(0.0)
     }
 
-    // AIDEV-NOTE: Memory report provides actionable insights for pipeline optimization
     /// Generate a memory report
     pub fn report(&self) -> String {
         let mut summary_text = String::new();
@@ -184,7 +179,12 @@ impl PipelineMemoryTracker {
         ));
 
         summary_text.push_str("Node Statistics:\n");
-        for (node_id, stats) in &self.node_stats {
+        let mut node_ids: Vec<&String> = self.node_stats.keys().collect();
+        node_ids.sort();
+        for node_id in node_ids {
+            let Some(stats) = self.node_stats.get(node_id) else {
+                continue;
+            };
             summary_text.push_str(&format!("\n{node_id}: \n"));
             summary_text.push_str(&format!("  Memory: {:.2} MB\n", stats.memory_mb()));
             summary_text.push_str(&format!("  Processing time: {:?}\n", stats.processing_time));
@@ -205,9 +205,7 @@ pub struct NodeTimer {
     start_time: Instant,
 }
 
-// AIDEV-NOTE: Memory estimation helps identify memory-intensive transformations
 /// Estimate memory usage of a DataFrame
-/// Tiger Style: Returns u64 for byte counts - portable and handles large datasets.
 pub fn estimate_dataframe_memory(df: &DataFrame) -> u64 {
     let mut total_bytes: u64 = 0;
 
@@ -220,12 +218,10 @@ pub fn estimate_dataframe_memory(df: &DataFrame) -> u64 {
 }
 
 /// Estimate memory usage of a Series
-/// Tiger Style: Returns u64 for byte counts.
 fn estimate_series_memory(series: &Series) -> u64 {
     let value_count = series.len();
     let data_size_bytes = estimate_data_type_memory(series.dtype(), value_count, series);
 
-    // AIDEV-NOTE: Null bitmap uses 1 bit per value, packed into bytes.
     let null_bitmap_size_bytes = if series.null_count() > 0 {
         packed_bitmap_size_bytes(value_count)
     } else {
@@ -238,7 +234,6 @@ fn estimate_series_memory(series: &Series) -> u64 {
 }
 
 /// Estimate memory usage based on data type
-/// Tiger Style: Returns u64 for byte counts.
 fn estimate_data_type_memory(dtype: &DataType, value_count: usize, series: &Series) -> u64 {
     match dtype {
         DataType::Boolean => estimate_boolean_memory(value_count),
@@ -260,21 +255,18 @@ fn estimate_data_type_memory(dtype: &DataType, value_count: usize, series: &Seri
 }
 
 /// Estimate memory for boolean data type
-/// Tiger Style: Returns u64 for byte counts.
 fn estimate_boolean_memory(value_count: usize) -> u64 {
     packed_bitmap_size_bytes(value_count)
 }
 
 /// Estimate memory for numeric data types
-/// Tiger Style: Returns u64 for byte counts.
 fn estimate_numeric_memory(value_count: usize, bytes_per_value: u64) -> u64 {
     saturating_u64_count(value_count).saturating_mul(bytes_per_value)
 }
 
 /// Estimate memory for string data type
-/// Tiger Style: Returns u64 for byte counts.
 fn estimate_string_memory(series: &Series, value_count: usize) -> u64 {
-    // AIDEV-NOTE: String memory includes per-string overhead in Rust.
+    // Include Rust's per-string overhead.
     if let Ok(str_series) = series.str() {
         str_series
             .iter()
@@ -291,13 +283,36 @@ fn estimate_string_memory(series: &Series, value_count: usize) -> u64 {
 }
 
 /// Estimate memory for temporal data types (Date, Datetime, Duration, Time)
-/// Tiger Style: Returns u64 for byte counts.
 fn estimate_temporal_memory(value_count: usize, bytes_per_value: u64) -> u64 {
     estimate_numeric_memory(value_count, bytes_per_value)
 }
 
 /// Estimate memory for unknown or complex data types
-/// Tiger Style: Returns u64 for byte counts.
 fn estimate_default_memory(value_count: usize) -> u64 {
     saturating_u64_count(value_count).saturating_mul(DEFAULT_COMPLEX_VALUE_BYTES)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_report_lists_nodes_in_stable_order() {
+        let mut tracker = PipelineMemoryTracker::new();
+        tracker.start();
+        let later_node = tracker.start_node("node_b");
+        tracker.finish_node(later_node, None);
+        let earlier_node = tracker.start_node("node_a");
+        tracker.finish_node(earlier_node, None);
+        tracker.finish();
+
+        let report = tracker.report();
+        let earlier = report.find("node_a").expect("report should list node_a");
+        let later = report.find("node_b").expect("report should list node_b");
+        assert!(
+            earlier < later,
+            "report nodes must be ordered by id, not insertion:\n{report}"
+        );
+        assert!(report.contains("Pipeline Memory Report"));
+    }
 }

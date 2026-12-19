@@ -7,7 +7,7 @@
 //! Pure constants for the Seaglass data transformation pipeline.
 //!
 //! All constant data is generated from Nickel source-of-truth files in
-//! `seaglass-nickel/src/configs/*.ncl`. The generated Rust lives in
+//! `seaglass-config-nickel/src/configs/*.ncl`. The generated Rust lives in
 //! `src/generated/`. Hand-written utility functions (hex_to_rgba, etc.)
 //! live alongside as thin wrappers.
 //!

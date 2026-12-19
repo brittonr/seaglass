@@ -12,7 +12,6 @@ use seaglass_registry_model::{ParameterType, TransformationMetadata};
 use seaglass_types::mapping_schema::{
     json_params_to_string, FieldMapping, FieldReference, MappingDocument,
 };
-use seaglass_types::pipeline::{OutputMode, Transformation};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
@@ -48,8 +47,7 @@ impl From<seaglass_config_nickel::NickelError> for MappingParseError {
 }
 
 const CONCATENATE_TRANSFORMATION: &str = "Concatenate";
-const DEFAULT_TRANSFORMATION_INDEX: u32 = 0;
-const MULTIPLE_SOURCE_FACTORY_DELIMITER: &str = ",";
+const RENAME_COLUMN_TRANSFORMATION: &str = "RenameColumn";
 const MULTIPLE_SOURCE_LABEL_DELIMITER: &str = ", ";
 const OUTPUT_MODE_NEW_COLUMN: &str = "newcolumn";
 const OUTPUT_MODE_REPLACE: &str = "replace";
@@ -58,9 +56,6 @@ pub mod error_owner {
     pub use crate::{MappingParseError, MappingPlanError};
 }
 
-pub mod evaluator_owner {
-    pub use crate::{MappingDocumentEvaluator, NickelMappingDocumentEvaluator};
-}
 
 pub mod parser_owner {
     pub use crate::MappingCoreParser;
@@ -105,11 +100,13 @@ pub mod template_owner {
 /// Pure mapping-to-transformation planning errors.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
 pub enum MappingPlanError {
-    #[error("Transformation not found in registry: {0}")]
-    TransformationNotFound(String),
-
     #[error("Multiple source fields not supported for transformation: {0}")]
     MultipleSourcesNotSupported(String),
+
+    #[error("Invalid multi-source Concatenate mapping: {0}")]
+    InvalidConcatenate(String),
+    #[error("Invalid RenameColumn mapping: {0}")]
+    InvalidRename(String),
 
     #[error("Invalid output mode: {0}")]
     InvalidOutputMode(String),
@@ -128,6 +125,7 @@ pub enum MappingOutputIntent {
 pub struct MappingTransformIntent {
     pub transformation_type: String,
     pub source_column: String,
+    pub multi_source_columns: Option<Vec<String>>,
     pub source_label: String,
     pub target_field: String,
     pub params: HashMap<String, String>,
@@ -145,20 +143,28 @@ impl MappingTransformPlanner {
     ) -> Result<MappingTransformIntent, MappingPlanError> {
         intent_from_mapping(mapping)
     }
-
-    /// Compatibility adapter: lower a mapping intent into a pipeline transformation.
-    pub fn transformation_from_mapping(
-        mapping: &FieldMapping,
-    ) -> Result<Transformation, MappingPlanError> {
-        let intent = intent_from_mapping(mapping)?;
-        transformation_from_intent(&intent)
-    }
 }
 
 fn intent_from_mapping(mapping: &FieldMapping) -> Result<MappingTransformIntent, MappingPlanError> {
+    let (source_column, multi_source_columns) = match &mapping.source_field {
+        FieldReference::Single(field) => (field.clone(), None),
+        FieldReference::Multiple(fields) if mapping.transformation_type == CONCATENATE_TRANSFORMATION => {
+            validate_multi_source_concat(mapping, fields)?;
+            (fields[0].clone(), Some(fields.clone()))
+        }
+        FieldReference::Multiple(_) => {
+            return Err(MappingPlanError::MultipleSourcesNotSupported(
+                mapping.transformation_type.clone(),
+            ));
+        }
+    };
+    if mapping.transformation_type == RENAME_COLUMN_TRANSFORMATION {
+        validate_mapping_rename(mapping)?;
+    }
     Ok(MappingTransformIntent {
         transformation_type: mapping.transformation_type.clone(),
-        source_column: source_column(mapping)?,
+        source_column,
+        multi_source_columns,
         source_label: source_column_description(mapping),
         target_field: mapping.target_field.clone(),
         params: mapping_params(mapping),
@@ -167,57 +173,48 @@ fn intent_from_mapping(mapping: &FieldMapping) -> Result<MappingTransformIntent,
     })
 }
 
-fn transformation_from_intent(
-    intent: &MappingTransformIntent,
-) -> Result<Transformation, MappingPlanError> {
-    Ok(Transformation {
-        type_name: intent.transformation_type.parse().map_err(|_| {
-            MappingPlanError::TransformationNotFound(intent.transformation_type.clone())
-        })?,
-        column: intent.source_column.clone(),
-        description: format!(
-            "Mapping: {} -> {}",
-            intent.source_label, intent.target_field
-        ),
-        enabled: true,
-        params: Some(intent.params.clone()),
-        where_clause: intent.where_clause.clone(),
-        validate: None,
-        index: DEFAULT_TRANSFORMATION_INDEX,
-        output_mode: pipeline_output_mode(&intent.output_mode),
-    })
-}
-
-fn source_column(mapping: &FieldMapping) -> Result<String, MappingPlanError> {
-    match &mapping.source_field {
-        FieldReference::Single(field) => Ok(field.clone()),
-        FieldReference::Multiple(_fields) => {
-            if mapping.transformation_type.as_str() == CONCATENATE_TRANSFORMATION {
-                Ok(String::new())
-            } else {
-                Err(MappingPlanError::MultipleSourcesNotSupported(
-                    mapping.transformation_type.clone(),
-                ))
+fn validate_multi_source_concat(
+    mapping: &FieldMapping,
+    fields: &[String],
+) -> Result<(), MappingPlanError> {
+    if fields.len() < 2 || fields.iter().any(|field| field.trim().is_empty()) {
+        return Err(MappingPlanError::InvalidConcatenate(
+            "at least two non-empty source columns are required".to_string(),
+        ));
+    }
+    if let Some(params) = &mapping.params {
+        for (name, value) in params {
+            if name != "separator" || !value.is_string() {
+                return Err(MappingPlanError::InvalidConcatenate(
+                    "only a string separator parameter is supported".to_string(),
+                ));
             }
         }
     }
+    Ok(())
+}
+
+fn validate_mapping_rename(mapping: &FieldMapping) -> Result<(), MappingPlanError> {
+    if !matches!(mapping.source_field, FieldReference::Single(_))
+        || !mapping.params.as_ref().is_some_and(|params| {
+            params.len() == 1
+                && params.get("new_name").and_then(serde_json::Value::as_str)
+                    == Some(mapping.target_field.as_str())
+        })
+    {
+        return Err(MappingPlanError::InvalidRename(
+            "expected one source field and new_name equal to target_field".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn mapping_params(mapping: &FieldMapping) -> HashMap<String, String> {
-    let Some(mapping_params) = &mapping.params else {
-        return HashMap::new();
-    };
-
-    let mut converted = json_params_to_string(mapping_params);
-    if mapping.transformation_type.as_str() == CONCATENATE_TRANSFORMATION {
-        if let FieldReference::Multiple(fields) = &mapping.source_field {
-            converted.insert(
-                "columns".to_string(),
-                fields.join(MULTIPLE_SOURCE_FACTORY_DELIMITER),
-            );
-        }
-    }
-    converted
+    mapping
+        .params
+        .as_ref()
+        .map(json_params_to_string)
+        .unwrap_or_default()
 }
 
 fn mapping_output_intent(mapping: &FieldMapping) -> Result<MappingOutputIntent, MappingPlanError> {
@@ -248,14 +245,6 @@ fn explicit_output_intent(mode: &str) -> Result<MappingOutputIntent, MappingPlan
     }
 }
 
-fn pipeline_output_mode(intent: &MappingOutputIntent) -> OutputMode {
-    match intent {
-        MappingOutputIntent::Replace => OutputMode::Replace,
-        MappingOutputIntent::NewColumn => OutputMode::NewColumn,
-        MappingOutputIntent::CustomColumn(column) => OutputMode::CustomColumn(column.clone()),
-    }
-}
-
 fn normalized_output_mode(mode: &str) -> String {
     mode.chars()
         .filter(|character| *character != '_' && *character != '-')
@@ -270,20 +259,6 @@ fn source_column_description(mapping: &FieldMapping) -> String {
     }
 }
 
-/// Adapter port for turning mapping source text into an in-memory document.
-pub trait MappingDocumentEvaluator {
-    fn evaluate_mapping_source(&self, content: &str) -> Result<MappingDocument, MappingParseError>;
-}
-
-/// Compatibility Nickel evaluator used by legacy mapping parse helpers.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NickelMappingDocumentEvaluator;
-
-impl MappingDocumentEvaluator for NickelMappingDocumentEvaluator {
-    fn evaluate_mapping_source(&self, content: &str) -> Result<MappingDocument, MappingParseError> {
-        seaglass_config_nickel::evaluate_mapping_str(content).map_err(MappingParseError::from)
-    }
-}
 
 /// Pipeline-free mapping parser core.
 pub struct MappingCoreParser;
@@ -291,16 +266,7 @@ pub struct MappingCoreParser;
 impl MappingCoreParser {
     /// Parse Nickel mapping content into a `MappingDocument` without global registry validation.
     pub fn parse_unvalidated(content: &str) -> Result<MappingDocument, MappingParseError> {
-        let evaluator = NickelMappingDocumentEvaluator;
-        Self::parse_unvalidated_with_evaluator(content, &evaluator)
-    }
-
-    /// Parse mapping content with an explicit evaluator without global registry validation.
-    pub fn parse_unvalidated_with_evaluator<E: MappingDocumentEvaluator + ?Sized>(
-        content: &str,
-        evaluator: &E,
-    ) -> Result<MappingDocument, MappingParseError> {
-        evaluator.evaluate_mapping_source(content)
+        seaglass_config_nickel::evaluate_mapping_strict_str(content).map_err(MappingParseError::from)
     }
 
     /// Parse Nickel mapping content and validate it against caller-provided metadata.
@@ -308,17 +274,7 @@ impl MappingCoreParser {
         content: &str,
         all_transformations: &[TransformationMetadata],
     ) -> Result<MappingDocument, MappingParseError> {
-        let evaluator = NickelMappingDocumentEvaluator;
-        Self::parse_with_metadata_and_evaluator(content, all_transformations, &evaluator)
-    }
-
-    /// Parse mapping content with an explicit evaluator and caller-provided metadata.
-    pub fn parse_with_metadata_and_evaluator<E: MappingDocumentEvaluator + ?Sized>(
-        content: &str,
-        all_transformations: &[TransformationMetadata],
-        evaluator: &E,
-    ) -> Result<MappingDocument, MappingParseError> {
-        let doc = Self::parse_unvalidated_with_evaluator(content, evaluator)?;
+        let doc = Self::parse_unvalidated(content)?;
         Self::validate_document_with_metadata(&doc, all_transformations)?;
         Ok(doc)
     }
@@ -465,6 +421,11 @@ fn validate_transform_references(
     all_transformations: &[TransformationMetadata],
 ) -> Result<(), MappingParseError> {
     for mapping in &doc.mappings {
+        if mapping.transformation_type == RENAME_COLUMN_TRANSFORMATION {
+            validate_mapping_rename(mapping)
+                .map_err(|error| MappingParseError::SchemaValidation(error.to_string()))?;
+            continue;
+        }
         let Some(metadata) = all_transformations
             .iter()
             .find(|metadata| metadata.name == mapping.transformation_type)
@@ -475,6 +436,13 @@ fn validate_transform_references(
             )));
         };
 
+        if let FieldReference::Multiple(fields) = &mapping.source_field {
+            if mapping.transformation_type == CONCATENATE_TRANSFORMATION {
+                validate_multi_source_concat(mapping, fields)
+                    .map_err(|error| MappingParseError::SchemaValidation(error.to_string()))?;
+                continue;
+            }
+        }
         MappingCoreParser::validate_transform_params_with_metadata(
             &mapping.transformation_type,
             &mapping.params,
@@ -603,44 +571,6 @@ mod tests {
     const TEST_TRANSFORM: &str = "UpperCase";
     const REQUIRED_PARAM: &str = "value";
 
-    #[derive(Debug, Clone, Copy)]
-    enum EvaluatorMode {
-        Document(&'static str),
-        Failing(&'static str),
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    struct StaticMappingDocumentEvaluator {
-        mode: EvaluatorMode,
-    }
-
-    impl StaticMappingDocumentEvaluator {
-        fn with_transform(transform: &'static str) -> Self {
-            Self {
-                mode: EvaluatorMode::Document(transform),
-            }
-        }
-
-        fn failing(message: &'static str) -> Self {
-            Self {
-                mode: EvaluatorMode::Failing(message),
-            }
-        }
-    }
-
-    impl MappingDocumentEvaluator for StaticMappingDocumentEvaluator {
-        fn evaluate_mapping_source(
-            &self,
-            _content: &str,
-        ) -> Result<MappingDocument, MappingParseError> {
-            match self.mode {
-                EvaluatorMode::Document(transform) => Ok(document(transform)),
-                EvaluatorMode::Failing(message) => {
-                    Err(MappingParseError::NickelError(message.to_string()))
-                }
-            }
-        }
-    }
 
     fn metadata(required: bool) -> TransformationMetadata {
         TransformationMetadata {
@@ -699,162 +629,22 @@ mod tests {
         }
     }
 
-    fn planned_transformation(mapping: &FieldMapping) -> Transformation {
-        match MappingTransformPlanner::transformation_from_mapping(mapping) {
-            Ok(transformation) => transformation,
-            Err(error) => panic!("mapping transformation should plan: {error}"),
-        }
-    }
 
     #[test]
-    fn transformation_intent_builds_custom_column_without_pipeline_lowering() {
-        let mapping = field_mapping("name", "name_upper", "UpperCase");
-
-        let intent = MappingTransformPlanner::intent_from_mapping(&mapping)
-            .expect("mapping intent should plan without pipeline lowering");
-
-        assert_eq!(intent.transformation_type, "UpperCase");
-        assert_eq!(intent.source_column, "name");
-        assert_eq!(intent.source_label, "name");
-        assert_eq!(intent.target_field, "name_upper");
-        assert!(matches!(
-            intent.output_mode,
-            MappingOutputIntent::CustomColumn(ref name) if name == "name_upper"
-        ));
-    }
-
-    #[test]
-    fn transformation_intent_rejects_empty_output_mode_before_adapter_lowering() {
-        let mut mapping = field_mapping("name", "name", "UpperCase");
-        mapping.output_mode = Some("   ".to_string());
-
-        let result = MappingTransformPlanner::intent_from_mapping(&mapping);
-
-        assert!(matches!(
-            result,
-            Err(MappingPlanError::InvalidOutputMode(_))
-        ));
-    }
-
-    #[test]
-    fn transformation_plan_builds_custom_column_without_registry() {
-        let mapping = field_mapping("name", "name_upper", "UpperCase");
-
-        let transformation = planned_transformation(&mapping);
-
-        assert_eq!(transformation.type_name.as_str(), "UpperCase");
-        assert_eq!(transformation.column, "name");
-        assert!(matches!(
-            transformation.output_mode,
-            OutputMode::CustomColumn(ref name) if name == "name_upper"
-        ));
-    }
-
-    #[test]
-    fn transformation_plan_uses_explicit_replace_output_mode() {
-        let mut mapping = field_mapping("name", "name_upper", "UpperCase");
-        mapping.output_mode = Some("Replace".to_string());
-
-        let transformation = planned_transformation(&mapping);
-
-        assert!(matches!(transformation.output_mode, OutputMode::Replace));
-    }
-
-    #[test]
-    fn transformation_plan_accepts_new_column_output_mode() {
-        let mut mapping = field_mapping("name", "name", "UpperCase");
-        mapping.output_mode = Some("new_column".to_string());
-
-        let transformation = planned_transformation(&mapping);
-
-        assert!(matches!(transformation.output_mode, OutputMode::NewColumn));
-    }
-
-    #[test]
-    fn transformation_plan_rejects_empty_output_mode() {
-        let mut mapping = field_mapping("name", "name", "UpperCase");
-        mapping.output_mode = Some("   ".to_string());
-
-        let result = MappingTransformPlanner::transformation_from_mapping(&mapping);
-
-        assert!(matches!(
-            result,
-            Err(MappingPlanError::InvalidOutputMode(_))
-        ));
-    }
-
-    #[test]
-    fn transformation_plan_preserves_custom_type_for_catalog_adapter() {
-        let mapping = field_mapping("name", "name", "MissingTransform");
-
-        let transformation = planned_transformation(&mapping);
-
-        assert_eq!(transformation.type_name.as_str(), "MissingTransform");
-    }
-
-    #[test]
-    fn transformation_plan_rejects_multiple_sources_for_non_concat() {
-        let mut mapping = field_mapping("name", "name", "UpperCase");
-        mapping.source_field =
-            FieldReference::Multiple(vec!["first".to_string(), "last".to_string()]);
-
-        let result = MappingTransformPlanner::transformation_from_mapping(&mapping);
-
-        assert!(matches!(
-            result,
-            Err(MappingPlanError::MultipleSourcesNotSupported(_))
-        ));
-    }
-
-    #[test]
-    fn transformation_plan_concatenate_sources_adds_columns_param() {
-        let mut mapping = field_mapping("ignored", "full_name", CONCATENATE_TRANSFORMATION);
-        mapping.source_field =
-            FieldReference::Multiple(vec!["first".to_string(), "last".to_string()]);
-        mapping.params = Some(MappingJsonMap::new());
-
-        let transformation = planned_transformation(&mapping);
-
-        assert_eq!(transformation.column, "");
-        assert_eq!(
-            transformation
-                .params
-                .and_then(|params| params.get("columns").cloned()),
-            Some("first,last".to_string())
-        );
-    }
-
-    #[test]
-    fn parse_unvalidated_with_evaluator_accepts_document() {
-        let evaluator = StaticMappingDocumentEvaluator::with_transform(TEST_TRANSFORM);
-
-        let result = MappingCoreParser::parse_unvalidated_with_evaluator("ignored", &evaluator);
-
-        let doc = match result {
-            Ok(doc) => doc,
-            Err(error) => panic!("explicit evaluator should parse mapping document: {error}"),
-        };
-        assert_eq!(doc.mappings[0].transformation_type, TEST_TRANSFORM);
-    }
-
-    #[test]
-    fn parse_with_metadata_and_evaluator_validates_document() {
-        let evaluator = StaticMappingDocumentEvaluator::with_transform(TEST_TRANSFORM);
-        let metadata = vec![metadata(false)];
-
-        let result =
-            MappingCoreParser::parse_with_metadata_and_evaluator("ignored", &metadata, &evaluator);
-
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn parse_unvalidated_with_evaluator_propagates_failure() {
-        let evaluator = StaticMappingDocumentEvaluator::failing("nickel denied");
-
-        let result = MappingCoreParser::parse_unvalidated_with_evaluator("ignored", &evaluator);
-
-        assert!(matches!(result, Err(MappingParseError::NickelError(_))));
+    fn nickel_mapping_parser_rejects_unknown_authored_fields() {
+        let source = r#"{
+          metadata = { name = "Customers", version = "1.0.0" },
+          source = { format = "csv" },
+          target = { format = "csv" },
+          mappings = [{ source_field = "name", target_field = "name_upper", transformation_type = "UpperCase" }],
+        }"#;
+        let doc = MappingCoreParser::parse_unvalidated(source)
+            .expect("strict authored mapping should deserialize");
+        assert_eq!(doc.mappings[0].target_field, "name_upper");
+        let unknown = source.replace("target_field = \"name_upper\",", "target_field = \"name_upper\", legacy_field = true,");
+        let error = MappingCoreParser::parse_unvalidated(&unknown)
+            .expect_err("unknown mapping field must not be discarded");
+        assert!(error.to_string().contains("legacy_field"), "{error}");
     }
 
     #[test]

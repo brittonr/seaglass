@@ -210,7 +210,7 @@ fn benchmark_pipeline(
         .to_string();
     let mut pipeline = seaglass_types::pipeline::Pipeline::new();
     pipeline.file_loaded = true;
-    let mut node = seaglass_types::pipeline::Node::new(SCALE_NODE_ID, SCALE_NODE_NAME);
+    let mut node = seaglass_types::pipeline::Node::new((SCALE_NODE_ID).try_into().expect("valid fixture ID"), SCALE_NODE_NAME);
     node.input_source = seaglass_types::pipeline::InputSource::Original;
     node.transformations
         .push(seaglass_types::pipeline::Transformation::new(

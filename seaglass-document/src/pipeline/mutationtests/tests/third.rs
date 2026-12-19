@@ -1,20 +1,20 @@
     #[test]
     fn set_input_source_original() {
         let mut doc = make_populated_doc();
-        doc.set_input_source("node_2", &seaglass_types::pipeline::input_source::InputSource::Node("node_1".to_string()))
+        doc.set_input_source("node_2", &seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("node_1").expect("valid fixture ID")))
             .unwrap();
 
         let p = doc.materialize().expect("materialize failed");
         assert_eq!(
             p.pipeline[1].input_source,
-            seaglass_types::pipeline::input_source::InputSource::Node("node_1".to_string())
+            seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("node_1").expect("valid fixture ID"))
         );
     }
 
     #[test]
     fn set_input_source_back_to_original() {
         let mut doc = make_populated_doc();
-        doc.set_input_source("node_2", &seaglass_types::pipeline::input_source::InputSource::Node("node_1".to_string()))
+        doc.set_input_source("node_2", &seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("node_1").expect("valid fixture ID")))
             .unwrap();
         doc.set_input_source("node_2", &seaglass_types::pipeline::input_source::InputSource::Original)
             .unwrap();
@@ -23,24 +23,6 @@
         assert_eq!(p.pipeline[1].input_source, seaglass_types::pipeline::input_source::InputSource::Original);
     }
 
-    #[test]
-    fn set_input_source_rejects_empty_node_id_without_mutating() {
-        let mut doc = make_populated_doc();
-
-        let err = doc
-            .set_input_source("node_2", &seaglass_types::pipeline::input_source::InputSource::Node(String::new()))
-            .unwrap_err();
-        assert!(matches!(
-            err,
-            crate::common::error::DocumentError::ValidationError(message)
-                if message == "pipeline node 'node_2' input source node id must not be empty"
-        ));
-
-        let p = doc
-            .materialize_fresh()
-            .expect("materialize after rejection");
-        assert_eq!(p.pipeline[1].input_source, seaglass_types::pipeline::input_source::InputSource::Original);
-    }
 
     // -----------------------------------------------------------------------
     // Task 2.2: Transformation mutations

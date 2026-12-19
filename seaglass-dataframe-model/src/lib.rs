@@ -18,6 +18,8 @@
 //! This crate owns shared DataFrame wrappers, helper types, and the explicit
 //! in-memory collection adapter. Polars dependencies remain visible here
 //! instead of leaking through unrelated model crates.
+#[path = "csv/formula.rs"]
+pub mod csv_formula;
 
 #[path = "dataframe/conversions.rs"]
 pub mod dataframe_conversions;

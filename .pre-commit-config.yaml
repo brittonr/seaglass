@@ -13,3 +13,52 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: example-fixture-execution
+        name: Proof-carrying example fixture execution
+        entry: scripts/check-example-fixture-execution.sh
+        language: system
+        pass_filenames: false
+        files: '^(examples/|docs/example-fixture-coverage\.ncl|docs/generated/example-fixture-evidence\.json|seaglass-cli/tests/proof_carrying_examples\.rs|test-support/seaglass-runtime-fixtures/)'
+        always_run: false
+      - id: agent-text
+        name: Agent instruction text and Markdown links
+        entry: scripts/check-agent-text.sh
+        language: system
+        pass_filenames: false
+        files: '(\.md$|^\.agents/)'
+      - id: cairn-sync-archive-hygiene
+        name: Cairn archive names, archived tasks, and durable specs
+        entry: scripts/check-cairn-sync-archive-hygiene.sh
+        language: system
+        pass_filenames: false
+        files: '^\.cairn/'
+      - id: mutation-oracle-policy
+        name: Mutation oracle policy generated artifact
+        entry: scripts/check-mutation-oracle-policy.sh
+        language: system
+        pass_filenames: false
+        files: '^docs/(mutation-oracle-policy\.ncl|generated/mutation-oracle-policy\.json)$'
+      - id: changelog-entry
+        name: Crate source changes add a CHANGELOG entry
+        entry: scripts/check-changelog-entry.sh
+        language: system
+        pass_filenames: false
+        files: '^(seaglass-[^/]+/src/.*\.rs|CHANGELOG\.md)$'
+      - id: rustfmt-ratchet
+        name: Rust files that were rustfmt-clean stay clean
+        entry: scripts/check-rustfmt-ratchet.sh
+        language: system
+        pass_filenames: false
+        files: '\.rs$'
+      - id: ambient-fact-boundary
+        name: Ambient facts are classified and every allowlist entry is used
+        entry: scripts/check-ambient-fact-boundary.rs
+        language: system
+        pass_filenames: false
+        files: '\.(rs|md|ncl|sh|toml)$'
+      - id: script-rust-migration
+        name: Shell/Python scripts are classified in the Rust migration inventory
+        entry: env RUSTC_WRAPPER= CARGO_BUILD_RUSTC_WRAPPER= cargo run -q -p seaglass-script-tools --bin check-script-rust-migration
+        language: system
+        pass_filenames: false
+        files: '(\.(sh|py)$|^scripts/script-rust-migration-inventory\.json$|^\.pre-commit-config\.yaml$|^flake\.nix$|^nix/|Cargo\.toml$|^seaglass-script-tools/src/inventory)'

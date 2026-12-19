@@ -89,7 +89,7 @@ Provider-backed cache identity includes provider, ABI, operation, parameters, tr
 
 ## Registry adapter isolation
 
-`seaglass-transform-registry` is a connector-neutral core with no concrete adapter features or vendor clients. Select narrow owners explicitly: `seaglass-connector-local-file`, `seaglass-connector-duckdb`, `seaglass-connector-s3`, `seaglass-connector-postgres`, `seaglass-connector-http-webhook`, and `seaglass-provider-extism`. Composition roots depend only on the connectors they enable.
+`seaglass-transform-registry` is a connector-neutral core with no concrete adapter features or vendor clients. Select narrow owners explicitly: `seaglass-connector-local-file`, `seaglass-connector-duckdb`, `seaglass-connector-sqlite`, `seaglass-connector-s3`, `seaglass-connector-postgres`, `seaglass-connector-http-webhook`, and `seaglass-provider-extism`. Composition roots depend only on the connectors they enable.
 
 ## Current extension guidance
 

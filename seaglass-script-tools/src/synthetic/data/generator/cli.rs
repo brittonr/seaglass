@@ -1,6 +1,10 @@
 pub(super) const BAD_FORMAT_MARKER: &str = "supports CSV output paths only";
 
 const BAD_FORMAT_OUTPUT_NAME: &str = "bad.parquet";
+const CLI_BINARY_NAME: &str = "seaglass-cli";
+const CARGO_TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
+const DEBUG_PROFILE_DIR: &str = "debug";
+const WORKSPACE_TARGET_DIR: &str = "target";
 pub(super) const BAD_FORMAT_LOG_NAME: &str = "bad-format.log";
 const BAD_FORMAT_ROW_TOTAL: u64 = 1;
 const BAD_FORMAT_SEED: u64 = 1;
@@ -65,18 +69,37 @@ pub(super) fn assert_bad_format_fails(
     handle_bad_format_output(out_dir, output)
 }
 
-fn base_command(args: CommandArgs<'_>) -> crate::command::Spec {
-    debug_assert!(args.rows > 0);
-    debug_assert!(!args.mode.is_empty());
+/// Resolve the already-built CLI so probes validate its contract instead of
+/// cargo's build diagnostics.
+fn cli_binary(repo_root: &std::path::Path) -> std::path::PathBuf {
+    debug_assert!(!repo_root.as_os_str().is_empty());
 
+    let target_dir = std::env::var_os(CARGO_TARGET_DIR_ENV)
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| repo_root.join(WORKSPACE_TARGET_DIR));
+    target_dir.join(DEBUG_PROFILE_DIR).join(CLI_BINARY_NAME)
+}
+
+fn cli_command(repo_root: &std::path::Path) -> crate::command::Spec {
+    let binary = cli_binary(repo_root);
+    if binary.is_file() {
+        return crate::command::Spec::new(binary.display().to_string());
+    }
     crate::command::Spec::new("cargo")
         .arg("run")
         .arg("-q")
         .arg("-p")
         .arg("seaglass-cli")
         .arg("--bin")
-        .arg("seaglass-cli")
+        .arg(CLI_BINARY_NAME)
         .arg("--")
+}
+
+fn base_command(args: CommandArgs<'_>) -> crate::command::Spec {
+    debug_assert!(args.rows > 0);
+    debug_assert!(!args.mode.is_empty());
+
+    cli_command(args.repo_root)
         .arg("generate-data")
         .arg("--schema")
         .arg(args.schema_path.display().to_string())

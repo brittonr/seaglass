@@ -91,7 +91,8 @@ impl super::FlexibleDockingService {
         Ok(legacy_zone_name)
     }
 
-    /// Split a zone.
+    /// Split a zone. Unlike `create_zone`, returns the raw new `NodeId` and registers no
+    /// `legacy_name`, so `get_zone_id` cannot find it by name; the only caller ignores the id.
     pub fn split_zone(
         &mut self,
         zone_id: &str,

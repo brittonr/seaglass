@@ -39,6 +39,11 @@ const CONFIG_CONTRACT_MAP: &[(&str, &str, &str)] = &[
     ("keybindings.ncl", "keybindings.ncl", "KeyBindings"),
     ("theme.ncl", "theme.ncl", "ThemeConfig"),
     ("palette.ncl", "palette_config.ncl", "PaletteConfig"),
+    (
+        "sample_validations.ncl",
+        "sample_validations_config.ncl",
+        "SampleValidationsConfig",
+    ),
 ];
 
 fn validate_all_configs(cfg_dir: &std::path::Path, contracts_dir: &std::path::Path) {

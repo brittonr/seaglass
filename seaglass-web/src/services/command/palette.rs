@@ -137,7 +137,9 @@ fn handle_duplicate_node(
             .find(|node| node.id == selected_id)
             .map(|node| {
                 let mut clone = node.clone();
-                clone.id = crate::ids::duplicated_node_id(&node.id);
+                clone.id = crate::ids::duplicated_node_id(&node.id)
+                    .try_into()
+                    .expect("generated duplicate node ID is nonblank");
                 clone.name = format!("{} (copy)", node.name);
                 if let Some(ref mut position) = clone.position {
                     position.x += DUPLICATE_NODE_OFFSET_PX;

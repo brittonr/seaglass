@@ -1,11 +1,19 @@
 #[test]
 fn common_semantic_invariant_contracts_accept_and_reject_boundaries() {
     assert_eq!(
-        contract_accepts("1", seaglass_config_nickel::contracts::COMMON, "PositiveInteger"),
+        contract_accepts(
+            "1",
+            seaglass_config_nickel::contracts::COMMON,
+            "PositiveInteger"
+        ),
         serde_json::Value::from(1)
     );
     assert_contract_error_mentions(
-        contract_rejects("1.5", seaglass_config_nickel::contracts::COMMON, "PositiveInteger"),
+        contract_rejects(
+            "1.5",
+            seaglass_config_nickel::contracts::COMMON,
+            "PositiveInteger",
+        ),
         "positive integer",
     );
 
@@ -18,16 +26,28 @@ fn common_semantic_invariant_contracts_accept_and_reject_boundaries() {
         serde_json::Value::from("2026-07-02T12:34:56Z")
     );
     assert_contract_error_mentions(
-        contract_rejects(r#""2026-07-02""#, seaglass_config_nickel::contracts::COMMON, "Rfc3339Like"),
+        contract_rejects(
+            r#""2026-07-02""#,
+            seaglass_config_nickel::contracts::COMMON,
+            "Rfc3339Like",
+        ),
         "RFC3339-like timestamp",
     );
 
     assert_eq!(
-        contract_accepts(r#""browser-e2e""#, seaglass_config_nickel::contracts::COMMON, "ProfileName"),
+        contract_accepts(
+            r#""browser-e2e""#,
+            seaglass_config_nickel::contracts::COMMON,
+            "ProfileName"
+        ),
         serde_json::Value::from("browser-e2e")
     );
     assert_contract_error_mentions(
-        contract_rejects(r#""bad profile""#, seaglass_config_nickel::contracts::COMMON, "ProfileName"),
+        contract_rejects(
+            r#""bad profile""#,
+            seaglass_config_nickel::contracts::COMMON,
+            "ProfileName",
+        ),
         "profile name",
     );
 }
@@ -35,19 +55,35 @@ fn common_semantic_invariant_contracts_accept_and_reject_boundaries() {
 #[test]
 fn shared_strict_predicates_accept_valid_scalar_and_list_values() {
     assert_eq!(
-        contract_accepts(r#""replace""#, seaglass_config_nickel::contracts::COMMON, "OutputModeStrict"),
+        contract_accepts(
+            r#""replace""#,
+            seaglass_config_nickel::contracts::COMMON,
+            "OutputModeStrict"
+        ),
         serde_json::Value::from("replace")
     );
     assert_eq!(
-        contract_accepts(r#""255, 102, 0""#, seaglass_config_nickel::contracts::COMMON, "RgbTriple"),
+        contract_accepts(
+            r#""255, 102, 0""#,
+            seaglass_config_nickel::contracts::COMMON,
+            "RgbTriple"
+        ),
         serde_json::Value::from("255, 102, 0")
     );
     assert_eq!(
-        contract_accepts(r#""1rem 2px""#, seaglass_config_nickel::contracts::COMMON, "CssLengthList"),
+        contract_accepts(
+            r#""1rem 2px""#,
+            seaglass_config_nickel::contracts::COMMON,
+            "CssLengthList"
+        ),
         serde_json::Value::from("1rem 2px")
     );
     assert_eq!(
-        contract_accepts(r#"["theme"]"#, seaglass_config_nickel::contracts::COMMON, "NonEmptyArray"),
+        contract_accepts(
+            r#"["theme"]"#,
+            seaglass_config_nickel::contracts::COMMON,
+            "NonEmptyArray"
+        ),
         serde_json::Value::Array(vec![serde_json::Value::from("theme")])
     );
 }
@@ -74,52 +110,65 @@ fn shared_strict_predicates_reject_malformed_scalar_and_list_values() {
 }
 
 #[test]
-fn shared_compatibility_predicates_keep_permissive_boundaries_named() {
-    assert_eq!(
-        contract_accepts(
+fn shared_strict_output_mode_rejects_misspelled_variants() {
+    assert_contract_error_mentions(
+        contract_rejects(
             r#""NewColumn""#,
             seaglass_config_nickel::contracts::COMMON,
-            "OutputModeCompatibility"
+            "OutputModeStrict",
         ),
-        serde_json::Value::from("NewColumn")
-    );
-    assert_eq!(
-        contract_accepts(
-            r#""CustomColumn""#,
-            seaglass_config_nickel::contracts::COMMON,
-            "OutputModeMappingCompatibility"
-        ),
-        serde_json::Value::from("CustomColumn")
-    );
-    assert_contract_error_mentions(
-        contract_rejects(r#""NewColumn""#, seaglass_config_nickel::contracts::COMMON, "OutputModeStrict"),
         "replace, newcolumn",
     );
 }
 
 #[test]
-fn predicate_drift_guard_accepts_selected_common_predicate_consumers() {
-    let violations = predicate_drift_violations_for_selected_contracts();
+fn strict_pipeline_delimiter_names_normalize_to_their_character() {
+    // JSON accepts `comma`, `semicolon`, `tab`, and `pipe`; writing the same name into
+    // Nickel used to fail the single-character contract, so a converted document did not load.
+    for (authored, expected) in [
+        ("comma", ","),
+        ("semicolon", ";"),
+        ("TAB", "\t"),
+        ("pipe", "|"),
+        ("\\t", "\t"),
+        ("X", "X"),
+    ] {
+        let source = format!(
+            r#"{{ version = "0.1.0", io = {{ delimiter = "{authored}" }}, pipeline = [{{ id = "node-a", name = "A" }}] }}"#
+        );
+        let value = seaglass_config_nickel::evaluator::evaluate_pipeline_strict_str::<
+            serde_json::Value,
+        >(&source)
+        .must("a delimiter name should pass the strict contract");
+        assert_eq!(value["io"]["delimiter"], expected, "{authored}");
+    }
 
-    assert!(
-        violations.is_empty(),
-        "predicate drift violations: {}",
-        violations.join("; ")
+    let error = strict_pipeline_error(
+        r#"{
+          version = "0.1.0",
+          io = { delimiter = "ab" },
+          pipeline = [{ id = "node-a", name = "A" }],
+        }"#,
+        "a two-character delimiter is neither a name nor one character",
+    );
+    assert_contract_error_mentions(error, "single-character delimiter");
+    assert_eq!(
+        seaglass_config_nickel::evaluator::evaluate_pipeline_strict_str::<serde_json::Value>(
+            r#"{ version = "0.1.0", io = { delimiter = "comma" }, pipeline = [{ id = "node-a", name = "A" }] }"#,
+        )
+        .must("comma alias should evaluate")["io"]["delimiter"],
+        ","
     );
 }
 
 #[test]
-fn predicate_drift_guard_reports_unreviewed_local_predicate_copies() {
-    let violations =
-        predicate_drift_violations_for_source(SYNTHETIC_DRIFT_FILE, SYNTHETIC_LOCAL_COLOR_COPY);
-
-    assert!(violations
-        .iter()
-        .any(|violation| violation.contains("_ColorHex")));
-}
-
-#[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
+    )
+)]
 fn strict_pipeline_metadata_timestamp_is_rfc3339_like() {
     seaglass_config_nickel::evaluator::evaluate_pipeline_strict_str::<serde_json::Value>(
         r#"{
@@ -144,7 +193,13 @@ fn strict_pipeline_metadata_timestamp_is_rfc3339_like() {
 }
 
 #[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
+    )
+)]
 fn config_defaults_reject_fractional_units_and_memory_budget_mismatch() {
     assert_contract_error_mentions(
         contract_rejects(
@@ -168,7 +223,13 @@ fn config_defaults_reject_fractional_units_and_memory_budget_mismatch() {
 }
 
 #[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
+    )
+)]
 fn strict_pipeline_negative_fixture_matrix_rejects_named_families() {
     let fixtures = [
         StrictNegativeFixture {

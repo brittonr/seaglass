@@ -38,7 +38,7 @@ action/property names. Use it separately when its runtime prerequisites exist.
 
 ## Visual region regression rail
 
-Visual comparisons require operator-owned captures and baselines; historical visual baselines are not distributed in this checkout. Inventory checks alone do not run screenshot assertions. Browser-backed visual comparisons require a separate operator run of `scripts/visual_regression.sh` with its app/browser prerequisites.
+`scripts/check-ui-visual-region-regression.sh` verifies non-empty checked-in region baselines for the validation panel, data table, status bar, and transformation controls. `scripts/check-visual-regression-default-rail.sh` validates capture metadata inventory only. Neither runs screenshot assertions or verifies their source by string search. Browser-backed visual comparisons require a separate operator run of `scripts/visual_regression.sh` with its app/browser prerequisites.
 
 ## Supported parity semantics
 
@@ -54,7 +54,12 @@ scripts/check-dogfood-ui-persistence-migration.sh
 scripts/check-dogfood-ui-parity-smoke.sh
 ```
 
-Historical audit receipts are not distributed. Save fresh operator artifacts with the exact revision under test.
+Current bundled audit receipt: `evidence/final/2026-05-13-ui-audit-current.txt`.
 
-The journey, negative fail-closed, keyboard, and persistence gates execute shared-fixture UI contract tests. They do not establish browser-visible behavior. Visual and Bombadil runs remain separate operator rails; passing a contract launcher is not evidence that they ran. Historical region baselines are not available as a public verification oracle.
-The internal dogfood rail invokes the parity launcher through `scripts/dogfood-release-readiness.sh`.
+The journey, negative fail-closed, keyboard, and persistence gates execute
+their shared-fixture UI contract tests. The broader parity smoke also checks
+visual capture inventory and region baselines, failure-bundle behavior, and
+the WASM shell harness. It does not search test or fixture source for function
+names. Browser-backed visual and Bombadil runs remain separate operator rails;
+passing this launcher is not evidence that they ran. The internal dogfood
+rail also invokes this launcher through `scripts/dogfood-release-readiness.sh`.

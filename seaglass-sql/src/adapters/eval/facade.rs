@@ -7,8 +7,7 @@ impl ValidationAdapter {
 
     /// Parse an expression string into a cached ParsedExpr (RT-6).
     fn parse_expression(&self, expression: &str) -> Result<std::sync::Arc<ParsedExpr>> {
-        let normalized = crate::engine::normalizer::normalize(expression);
-        cache::cached_parse(normalized)
+        cache::cached_parse(expression)
     }
 
     /// Evaluate a validation expression against row data

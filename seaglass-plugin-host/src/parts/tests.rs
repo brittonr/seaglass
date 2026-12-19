@@ -225,5 +225,6 @@ fn manifest(capabilities: Vec<seaglass_registry_model::ProviderCapability>) -> P
         operations: Vec::new(),
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     }
 }

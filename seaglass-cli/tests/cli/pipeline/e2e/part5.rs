@@ -53,24 +53,17 @@ fn e2e_dedup_and_sort() {
             NodeConfig::chained(
                 "sort",
                 "dedup",
-                TransformConfig::with_params(
-                    "Sort",
-                    "_row",
-                    &[("columns", "score"), ("descending", "true")],
-                ),
+                TransformConfig::sort(&[("score", true)], true),
             ),
         ],
     );
 
     assert!(ok, "dedup+sort: {stderr}");
     let content = must_some(content, "expected pipeline output content");
-    // Each person should appear once
-    assert_eq!(content.matches("Alice").count(), 1, "Alice once: {content}");
-    assert_eq!(content.matches("Bob").count(), 1, "Bob once: {content}");
     assert_eq!(
-        content.matches("Charlie").count(),
-        1,
-        "Charlie once: {content}"
+        content,
+        "id,name,score\n3,Charlie,95\n1,Alice,90\n2,Bob,85\n",
+        "dedup must run before the descending score sort"
     );
 }
 

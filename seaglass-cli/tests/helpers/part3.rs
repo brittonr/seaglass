@@ -7,6 +7,7 @@ impl TransformConfig {
             params: std::collections::HashMap::new(),
             where_clause: None,
             output_mode: None,
+            nickel_expression: None,
         }
     }
 
@@ -21,6 +22,7 @@ impl TransformConfig {
                 .collect(),
             where_clause: None,
             output_mode: None,
+            nickel_expression: None,
         }
     }
 
@@ -35,7 +37,30 @@ impl TransformConfig {
             params,
             where_clause: None,
             output_mode: None,
+            nickel_expression: None,
         }
+    }
+
+    /// Author Sort through the Nickel helper, retaining per-key directions.
+    pub fn sort(specs: &[(&str, bool)], nulls_last: bool) -> Self {
+        use std::fmt::Write as _;
+
+        let mut expression = String::from("(let T = import \"transforms.ncl\" in T.sort [");
+        for (index, (column, descending)) in specs.iter().enumerate() {
+            if index != 0 {
+                expression.push_str(", ");
+            }
+            write!(
+                expression,
+                "{{ column = {}, descending = {descending} }}",
+                serde_json::json!(column)
+            )
+            .expect("writing to a String cannot fail");
+        }
+        write!(expression, "] {nulls_last})").expect("writing to a String cannot fail");
+        let mut config = Self::simple("Sort", "_row");
+        config.nickel_expression = Some(expression);
+        config
     }
 
     /// Set output mode to "newcolumn".
@@ -199,6 +224,7 @@ impl PipelineConfig {
 // ---------------------------------------------------------------------------
 
 /// Build a valid Nickel pipeline string from a `PipelineConfig`.
+/// Validation indices follow their per-node array positions, starting at zero.
 pub fn build_pipeline_ncl(config: &PipelineConfig) -> String {
     let mut ncl = NickelBuffer::new();
     ncl.push_line("{");
@@ -228,4 +254,24 @@ pub fn create_named_pipeline(
     let content = build_pipeline_ncl(config);
     write_text(&ncl_path, &content, "write named Nickel pipeline");
     ncl_path
+}
+
+/// List every regular file under `root` as sorted relative paths.
+pub fn relative_files(root: &std::path::Path) -> Vec<String> {
+    fn collect(root: &std::path::Path, directory: &std::path::Path, files: &mut Vec<String>) {
+        for entry in must_ok(std::fs::read_dir(directory), "list scratch directory") {
+            let path = must_ok(entry, "read scratch directory entry").path();
+            if path.is_dir() {
+                collect(root, &path, files);
+            } else {
+                let relative = must_ok(path.strip_prefix(root), "relativize scratch path");
+                files.push(relative.display().to_string());
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    collect(root, root, &mut files);
+    files.sort();
+    files
 }

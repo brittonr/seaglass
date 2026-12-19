@@ -5,7 +5,6 @@
 type SqlContext = crate::autocomplete::types::SqlContext;
 
 /// Parse SQL input to determine the current context for autocomplete suggestions.
-/// Tiger Style: Main function under 40 lines, delegates to focused helpers.
 pub fn parse_sql_context(input: &str, cursor_pos: u32) -> SqlContext {
     let pos = super::cursor::byte_index(input, cursor_pos);
     let up_to_cursor = &input[..pos];

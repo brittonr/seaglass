@@ -1,5 +1,9 @@
 use super::*;
 
+/// Single source of truth for the execution receipt contract version.
+const EXPECTED_RECEIPT_SCHEMA_VERSION: u64 =
+    seaglass_pipeline::executor::audit_receipt::EXECUTION_RECEIPT_SCHEMA_VERSION as u64;
+
 pub(super) fn run_cli(
     repo_root: &std::path::Path,
     cwd: &std::path::Path,
@@ -40,6 +44,20 @@ pub(super) fn run_cli(
     }
 }
 
+pub(super) fn copy_fixture(
+    root: &std::path::Path,
+    relative: &str,
+    to: &std::path::Path,
+) -> Result<()> {
+    let from = root.join(relative);
+    std::fs::copy(&from, to)
+        .map(|_| ())
+        .map_err(|source| Error::CopyFixture {
+            from,
+            to: to.to_path_buf(),
+            source,
+        })
+}
 
 pub(super) fn mutate_input_name(path: &std::path::Path) -> Result<()> {
     let text = std::fs::read_to_string(path).map_err(|source| Error::ReadFile {
@@ -92,9 +110,10 @@ pub(super) fn assert_receipt_counts(
             actual: receipt.options.enable_cache,
         });
     }
-    if receipt.schema_version != 1 {
+    if receipt.schema_version != EXPECTED_RECEIPT_SCHEMA_VERSION {
         return Err(Error::SchemaVersion {
             path: path.to_path_buf(),
+            expected: EXPECTED_RECEIPT_SCHEMA_VERSION,
             actual: receipt.schema_version,
         });
     }

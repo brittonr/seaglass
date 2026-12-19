@@ -1,9 +1,8 @@
 impl super::document::ProjectDocument {
     /// Add a directed edge between two ports.
     ///
-    /// Validates direction, type compat, self-loops, and cycles using
-    /// the materialized graph. On success, writes the edge and updates
-    /// the target pipeline node's InputSource.
+    /// Validates direction, type compatibility, self-loops, cycles, and
+    /// target occupancy before updating the matching pipeline input role.
     pub fn add_graph_edge(
         &mut self,
         source_port: seaglass_types::pipeline::port::PortId,
@@ -15,6 +14,11 @@ impl super::document::ProjectDocument {
         // Validate on the materialized graph first
         let snap = self.materialize_fresh()?;
         let graph = &snap.editor_graph;
+        if graph.edges().iter().any(|edge| edge.target == target_port) {
+            return Err(crate::common::error::DocumentError::ValidationError(format!(
+                "graph target port {target_port} already has an incoming edge"
+            )));
+        }
 
         if graph.edge_count() >= MAX_EDGES {
             return Err(crate::common::error::DocumentError::CapacityExceeded(
@@ -29,14 +33,31 @@ impl super::document::ProjectDocument {
             .map_err(|e| crate::common::error::DocumentError::ValidationError(format!("{e}")))?;
 
         // Validation passed — find node IDs for pipeline update
-        let source_node_id = graph
-            .port_owner(source_port)
-            .ok_or_else(|| crate::common::error::DocumentError::NotFound(format!("port {source_port}")))?
-            .to_string();
+        let source_node_id = seaglass_types::pipeline::NodeId::try_from(
+            graph
+                .port_owner(source_port)
+                .ok_or_else(|| crate::common::error::DocumentError::NotFound(format!("port {source_port}")))?,
+        )
+        .map_err(|error| crate::common::error::DocumentError::ValidationError(error.to_string()))?;
         let target_node_id = graph
             .port_owner(target_port)
             .ok_or_else(|| crate::common::error::DocumentError::NotFound(format!("port {target_port}")))?
             .to_string();
+        let source = match graph.port(source_port).map(|port| port.label.as_str()) {
+            Some(seaglass_types::pipeline::port::UNMATCHED_OUTPUT_PORT_LABEL) => {
+                seaglass_types::pipeline::input_source::InputSource::NodeUnmatched(source_node_id)
+            }
+            _ => seaglass_types::pipeline::input_source::InputSource::Node(source_node_id),
+        };
+        let target_is_join = match graph.port(target_port).map(|port| port.label.as_str()) {
+            Some(seaglass_types::pipeline::port::JOIN_INPUT_PORT_LABEL) => true,
+            Some(seaglass_types::pipeline::port::PRIMARY_INPUT_PORT_LABEL) => false,
+            _ => {
+                return Err(crate::common::error::DocumentError::ValidationError(format!(
+                    "graph target port {target_port} has no supported pipeline input role"
+                )));
+            }
+        };
 
         // Build graph→stored port ID mapping so we write stored IDs to Automerge.
         // The materializer assigns fresh port IDs via EditorGraph::add_node (which
@@ -75,20 +96,18 @@ impl super::document::ProjectDocument {
             put_u64(doc, &edge_obj, crate::project::graph_schema::SOURCE, stored_source)?;
             put_u64(doc, &edge_obj, crate::project::graph_schema::TARGET, stored_target)?;
 
-            // --- Pipeline side: update target node's InputSource ---
-            put_string(
-                doc,
-                &target_pipeline_node,
-                crate::pipeline::schema::INPUT_SOURCE,
-                Some(&source_node_id),
-            )?;
+            // --- Pipeline side: update only the connected input role ---
+            if target_is_join {
+                crate::pipeline::source_codec::put_join_source(doc, &target_pipeline_node, Some(&source))?;
+            } else {
+                crate::pipeline::source_codec::put_input_source(doc, &target_pipeline_node, &source)?;
+            }
 
             Ok(())
         })
     }
 
-    /// Remove an edge between two ports.
-    /// Resets the target pipeline node's InputSource to "original".
+    /// Remove an edge between two ports and reset only its pipeline input role.
     pub fn remove_graph_edge(
         &mut self,
         source_port: seaglass_types::pipeline::port::PortId,
@@ -99,6 +118,20 @@ impl super::document::ProjectDocument {
 
         // Find the target node ID from materialized graph for pipeline update
         let snap = self.materialize_fresh()?;
+        if !snap.editor_graph.edges().iter().any(|edge| edge.source == source_port && edge.target == target_port) {
+            return Err(crate::common::error::DocumentError::NotFound(format!(
+                "edge {source_port} → {target_port}"
+            )));
+        }
+        let target_is_join = match snap.editor_graph.port(target_port).map(|port| port.label.as_str()) {
+            Some(seaglass_types::pipeline::port::JOIN_INPUT_PORT_LABEL) => true,
+            Some(seaglass_types::pipeline::port::PRIMARY_INPUT_PORT_LABEL) => false,
+            _ => {
+                return Err(crate::common::error::DocumentError::ValidationError(format!(
+                    "graph target port {target_port} has no supported pipeline input role"
+                )));
+            }
+        };
         let source_node_id = snap.editor_graph.port_owner(source_port);
         let target_node_id = snap
             .editor_graph
@@ -172,9 +205,17 @@ impl super::document::ProjectDocument {
                 )));
             }
 
-            // --- Pipeline side: reset InputSource ---
+            // --- Pipeline side: reset only the disconnected input role ---
             if let Some(item_id) = target_pipeline_node {
-                put_string(doc, &item_id, crate::pipeline::schema::INPUT_SOURCE, Some("original"))?;
+                if target_is_join {
+                    crate::pipeline::source_codec::put_join_source(doc, &item_id, None)?;
+                } else {
+                    crate::pipeline::source_codec::put_input_source(
+                        doc,
+                        &item_id,
+                        &seaglass_types::pipeline::input_source::InputSource::Original,
+                    )?;
+                }
             }
 
             Ok(())

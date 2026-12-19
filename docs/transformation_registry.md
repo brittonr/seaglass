@@ -52,7 +52,7 @@ This guidance applies to repository-owned built-ins. It does not create a user-i
 1. Implement `TransformationDefinition` in the owning transformation module.
 2. Keep parameter parsing and validation explicit and fail-closed.
 3. Register the definition from the built-in initialization path.
-4. Add or update planner capability facts in `seaglass-registry-model/src/metadata/planner_capabilities.rs` when the transform affects streaming compatibility, materialization barriers, cross-node dependencies, cache replay safety, or provenance stability.
+4. Add or update planner capability facts in `seaglass-registry-model/src/metadata/planner/capabilities.rs` when the transform affects streaming compatibility, materialization barriers, cross-node dependencies, cache replay safety, or provenance stability.
 5. Add positive semantic tests and negative invalid-parameter, missing-column, or missing-capability tests.
 6. Update native/WASM metadata parity when the transformation is exposed to browser metadata.
 

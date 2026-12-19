@@ -12,20 +12,62 @@ fn new_project_materializes_empty() {
 }
 
 #[test]
+fn new_at_preserves_created_at_in_the_materialized_project() {
+    const CREATED_AT: &str = "2026-01-01T00:00:00Z";
+    let mut doc = must_ok(
+        seaglass_document::project::ProjectDocument::new_at(CREATED_AT),
+        "create timestamped project",
+    );
+    let snapshot = materialize_cached(&mut doc);
+
+    assert_eq!(snapshot.pipeline.metadata.created_at, CREATED_AT);
+    assert!(snapshot.pipeline.pipeline.is_empty());
+    assert_eq!(snapshot.editor_graph.node_count(), 0);
+}
+
+#[test]
 fn from_pipeline_creates_matching_graph() {
     let mut pipeline = seaglass_types::pipeline::pipeline::Pipeline::create_pipeline(
         "2026-01-01T00:00:00Z".to_string(),
     );
-    let mut n = seaglass_types::pipeline::node::Node::new("n1", "First");
+    let mut n = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("n1").expect("valid fixture ID"), "First");
     n.input_source = seaglass_types::pipeline::input_source::InputSource::Original;
     pipeline.pipeline = vec![n];
     pipeline.force_rebuild_index();
 
-    let mut doc = seaglass_document::project::ProjectDocument::from_pipeline(&pipeline);
+    let mut doc = must_ok(
+        seaglass_document::project::ProjectDocument::try_from_pipeline(&pipeline),
+        "project graph projection",
+    );
     let snap = materialize_cached(&mut doc);
     assert_eq!(snap.pipeline.pipeline.len(), 1);
-    // Graph was built from pipeline's InputSource refs
-    assert!(snap.editor_graph.node_count() >= 1);
+    assert_eq!(snap.editor_graph.node_count(), 1);
+    assert!(snap.editor_graph.node("n1").is_some());
+}
+
+#[test]
+fn from_pipeline_rejects_unavailable_unmatched_role_without_losing_nodes() {
+    use seaglass_types::pipeline::input_source::InputSource;
+    use seaglass_types::pipeline::node::Node;
+
+    let source = Node::new(seaglass_types::pipeline::NodeId::try_from("source").expect("valid fixture ID"), "Source");
+    let mut target = Node::new(seaglass_types::pipeline::NodeId::try_from("target").expect("valid fixture ID"), "Target");
+    target.input_source = InputSource::NodeUnmatched(seaglass_types::pipeline::NodeId::try_from("source").expect("valid fixture ID"));
+    let pipeline = seaglass_types::pipeline::Pipeline::with_nodes(vec![source, target]);
+
+    let error = must_err(
+        seaglass_document::project::ProjectDocument::try_from_pipeline(&pipeline),
+        "missing unmatched source role must reject import",
+    );
+    assert!(matches!(
+        error,
+        seaglass_document::common::DocumentError::GraphProjection(
+            seaglass_types::pipeline::editor_graph::GraphError::RolePortNotFound {
+                node_id,
+                role,
+            }
+        ) if node_id == "source" && role == "unmatched"
+    ));
 }
 
 #[test]
@@ -55,17 +97,22 @@ fn try_from_pipeline_and_graph_rejects_invalid_graph() {
 }
 
 #[test]
-fn from_pipeline_and_graph_round_trips() {
+fn try_from_pipeline_and_graph_round_trips() {
     let pipeline = seaglass_types::pipeline::pipeline::Pipeline::create_pipeline(
         "2026-01-01T00:00:00Z".to_string(),
     );
     let graph = seaglass_types::pipeline::editor_graph::EditorGraph::new();
 
-    let mut doc =
-        seaglass_document::project::ProjectDocument::from_pipeline_and_graph(&pipeline, &graph);
+    let mut doc = must_ok(
+        seaglass_document::project::ProjectDocument::try_from_pipeline_and_graph(
+            &pipeline, &graph,
+        ),
+        "import valid project",
+    );
     let snap = materialize_cached(&mut doc);
     assert!(snap.pipeline.pipeline.is_empty());
     assert_eq!(snap.editor_graph.node_count(), 0);
+    assert_eq!(snap.pipeline.metadata.created_at, pipeline.metadata.created_at);
 }
 
 #[test]

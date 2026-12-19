@@ -39,14 +39,14 @@ impl TransformationDefinition for ExtractYearTransformation {
         &self,
         args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        Ok(col(&args.column).dt().year())
+        Ok(temporal_operand(&args.column, "ExtractYear").dt().year())
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -77,14 +77,14 @@ impl TransformationDefinition for ExtractMonthTransformation {
         &self,
         args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        Ok(col(&args.column).dt().month())
+        Ok(temporal_operand(&args.column, "ExtractMonth").dt().month())
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -115,14 +115,14 @@ impl TransformationDefinition for ExtractDayTransformation {
         &self,
         args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        Ok(col(&args.column).dt().day())
+        Ok(temporal_operand(&args.column, "ExtractDay").dt().day())
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -153,14 +153,14 @@ impl TransformationDefinition for ExtractHourTransformation {
         &self,
         args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        Ok(col(&args.column).dt().hour())
+        Ok(datetime_operand(&args.column, "ExtractHour").dt().hour())
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -191,14 +191,14 @@ impl TransformationDefinition for ExtractMinuteTransformation {
         &self,
         args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        Ok(col(&args.column).dt().minute())
+        Ok(datetime_operand(&args.column, "ExtractMinute").dt().minute())
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -229,14 +229,14 @@ impl TransformationDefinition for ExtractWeekdayTransformation {
         &self,
         args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        Ok(col(&args.column).dt().weekday())
+        Ok(temporal_operand(&args.column, "ExtractWeekday").dt().weekday())
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -267,13 +267,13 @@ impl TransformationDefinition for ExtractQuarterTransformation {
         &self,
         args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        Ok(col(&args.column).dt().quarter())
+        Ok(temporal_operand(&args.column, "ExtractQuarter").dt().quarter())
     }
 
     fn validate_params(
         &self,
-        _params: &std::collections::HashMap<String, String>,
+        params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }

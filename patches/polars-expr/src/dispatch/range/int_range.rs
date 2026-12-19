@@ -55,15 +55,27 @@ pub(super) fn int_ranges(s: &[Column], dtype: DataType) -> PolarsResult<Column> 
     );
 
     let range_impl =
-        |start, end, step: i64, builder: &mut ListPrimitiveChunkedBuilder<Int64Type>| {
+        |start: i64, end: i64, step: i64, builder: &mut ListPrimitiveChunkedBuilder<Int64Type>| {
             match step {
+                0 => polars_bail!(ComputeError: "step must not be zero"),
                 1 => builder.append_values_iter_trusted_len(start..end),
-                2.. => builder.append_values_iter_trusted_len((start..end).step_by(step as usize)),
-                _ => builder.append_values_iter_trusted_len(
-                    (end..start)
-                        .step_by(step.unsigned_abs() as usize)
-                        .map(|x| start - (x - end)),
-                ),
+                _ => {
+                    let count = if (step > 0 && start < end) || (step < 0 && start > end) {
+                        (start.abs_diff(end) - 1) / step.unsigned_abs() + 1
+                    } else {
+                        0
+                    };
+                    let count = usize::try_from(count).map_err(|_| {
+                        polars_err!(ComputeError: "integer range length exceeds platform capacity")
+                    })?;
+                    let mut value = start;
+                    builder.append_values_iter_trusted_len((0..count).map(|_| {
+                        let current = value;
+                        // Emitted values stay in range; only the unused final update may wrap.
+                        value = value.wrapping_add(step);
+                        current
+                    }));
+                },
             };
             Ok(())
         };

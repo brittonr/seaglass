@@ -10,7 +10,10 @@ authors = ["brittonr <b@robitzs.ch>"]
 workspace = true
 
 [dependencies]
+blake3 = "1"
+serde_ignored = { workspace = true }
 serde_json = { workspace = true }
+serde_path_to_error = { workspace = true }
 seaglass-kernel = { path = "../seaglass-kernel" }
 seaglass-preserves = { path = "../seaglass-preserves" }
 seaglass-types = { path = "../seaglass-types" }
@@ -19,6 +22,7 @@ seaglass-document = { path = "../seaglass-document", optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+automerge = "0.5"
 tempfile = "3"
 
 [features]

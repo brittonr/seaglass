@@ -11,7 +11,7 @@ impl TabularFormatIdentity for JsonFormatHandler {
     }
 
     fn extensions(&self) -> &'static [&'static str] {
-        &[JSON_EXTENSION]
+        &[JSON_EXTENSION, "jsonl", "ndjson"]
     }
 
     fn mime_type(&self) -> &'static str {

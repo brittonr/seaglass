@@ -1,6 +1,6 @@
 mod tests {
     use super::{
-        DownloadPayloadContent, DownloadPayloadError, DownloadPayloadRequest,
+        CsvFormulaPolicy, DownloadPayloadContent, DownloadPayloadError, DownloadPayloadRequest,
         plan_download_payload, plan_serializable_json_download, serialize_csv_download,
     };
     use serde::Serialize;
@@ -41,6 +41,7 @@ mod tests {
         assert_eq!(plan.safe_filename, BYTE_FILE_NAME);
         assert_eq!(plan.bytes, BYTE_PAYLOAD);
         assert_eq!(plan.mime_type, EXPLICIT_MIME_TYPE);
+        assert_eq!(plan.csv_formula_policy, None);
         Ok(())
     }
 
@@ -97,6 +98,7 @@ mod tests {
 
         assert_eq!(plan.bytes, CSV_EXPECTED_CONTENT.as_bytes());
         assert_eq!(plan.mime_type, "text/csv");
+        assert_eq!(plan.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
         Ok(())
     }
 
@@ -110,7 +112,33 @@ mod tests {
 
         let csv = serialize_csv_download(&headers, &rows)?;
 
-        assert_eq!(csv, CSV_SPECIAL_EXPECTED_CONTENT);
+        assert_eq!(csv.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
+        assert_eq!(csv.content, CSV_SPECIAL_EXPECTED_CONTENT);
+        Ok(())
+    }
+
+    #[test]
+    fn csv_download_rejects_escaped_header_collision_without_exposing_name() {
+        let headers = ["=secret".to_string(), "'=secret".to_string()];
+        let error = serialize_csv_download(&headers, &[]).expect_err("collision must reject");
+        let message = error.to_string();
+        assert!(message.contains("column index 1"), "{message}");
+        assert!(!message.contains("secret"), "{message}");
+    }
+
+    #[test]
+    fn csv_download_hardens_control_prefixed_quoted_formulas() -> TestResult {
+        let headers = vec!["formula".to_string(), "other".to_string()];
+        let rows = vec![vec![
+            "\r\t=HYPERLINK(\"https://example.invalid\",\"click\")".to_string(),
+            "benign".to_string(),
+        ]];
+
+        let csv = serialize_csv_download(&headers, &rows)?;
+        assert_eq!(
+            csv.content,
+            "formula,other\r\n\"'\r\t=HYPERLINK(\"\"https://example.invalid\"\",\"\"click\"\")\",benign\r\n"
+        );
         Ok(())
     }
 
@@ -127,6 +155,7 @@ mod tests {
 
         assert_eq!(json, JSON_EXPECTED_CONTENT);
         assert_eq!(plan.mime_type, JSON_MIME_TYPE);
+        assert_eq!(plan.csv_formula_policy, None);
         Ok(())
     }
 

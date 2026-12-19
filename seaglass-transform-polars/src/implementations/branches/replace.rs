@@ -104,6 +104,8 @@ impl TransformationDefinition for ConditionalReplaceTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_branch_params(params, &["condition", "if_true", "if_false"])?;
+        reject_blank_condition(params)?;
         // Check required parameters
         for param in &["condition", "if_true", "if_false"] {
             if !params.contains_key(*param) {

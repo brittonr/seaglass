@@ -18,6 +18,9 @@
 
 extern crate alloc;
 
+pub mod redaction;
+pub mod suggest;
+
 #[path = "pipeline/mod.rs"]
 mod durable;
 #[path = "editor/mod.rs"]

@@ -11,6 +11,13 @@ const MIN_TYPE_WIDTH: usize = 4;
 const TABLE_OUTPUT_CAPACITY_BYTES: usize = 256;
 const COMPACT_PROFILE_LINE_CAPACITY: usize = 5;
 const PERCENT_SCALE: f64 = 100.0;
+/// Magnitudes below this print in scientific notation, where two decimals would
+/// show a nonzero value as zero.
+const SCIENTIFIC_BELOW: f64 = 0.01;
+/// Magnitude at which a plain two-decimal rendering stops being readable: `1e308` printed a
+/// 309-character integer part in the profile table.
+const SCIENTIFIC_ABOVE: f64 = 1.0e15;
+const STATISTIC_DECIMALS: usize = 2;
 const COUNT_ROW: &str = "row_count";
 const COUNT_NULL: &str = "null_count";
 const COUNT_UNIQUE: &str = "unique_count";
@@ -23,6 +30,7 @@ pub struct ColumnProfileFacts {
     pub dtype: String,
     pub row_count: u64,
     pub null_count: u64,
+    /// Distinct non-null values; missing values are reported by `null_count`.
     pub unique_count: u64,
     pub min: Option<String>,
     pub max: Option<String>,
@@ -39,6 +47,7 @@ pub struct ColumnProfile {
     pub row_count: u32,
     pub null_count: u32,
     pub null_pct: f64,
+    /// Distinct non-null values; missing values are reported by `null_count`.
     pub unique_count: u32,
     pub min: Option<String>,
     pub max: Option<String>,
@@ -78,8 +87,6 @@ pub enum ColumnProfileError {
         column_name: String,
         top_value: String,
     },
-    #[error("column {column_name} has a non-finite mean")]
-    NonFiniteMean { column_name: String },
     #[error("{count_name} {value} exceeds supported display range for column {column_name}")]
     CountOutOfRange {
         column_name: String,
@@ -167,7 +174,9 @@ fn validate_profile_facts(fact: &ColumnProfileFacts) -> Result<(), ColumnProfile
         });
     }
     validate_top_value(fact)?;
-    validate_mean(fact)?;
+    // A non-finite mean is a fact about the data (`NaN`/`inf` in a float column), not a
+    // malformed profile: `format_statistic` renders it, so a display option must not fail
+    // the run over it.
     Ok(())
 }
 
@@ -184,17 +193,6 @@ fn validate_top_value(fact: &ColumnProfileFacts) -> Result<(), ColumnProfileErro
         }),
         (Some(_), _) => Ok(()),
     }
-}
-
-fn validate_mean(fact: &ColumnProfileFacts) -> Result<(), ColumnProfileError> {
-    if let Some(mean) = fact.mean {
-        if !mean.is_finite() {
-            return Err(ColumnProfileError::NonFiniteMean {
-                column_name: fact.column_name.clone(),
-            });
-        }
-    }
-    Ok(())
 }
 
 fn checked_display_count(
@@ -216,6 +214,18 @@ fn null_percentage(row_count: u64, null_count: u64) -> f64 {
     (null_count as f64 / row_count as f64) * PERCENT_SCALE
 }
 
+/// Format a profile statistic with two decimals, or in scientific notation
+/// (`1.00e-7`, `1.00e308`) where two decimals would show a nonzero value as `0.00`
+/// or an integer part too long to read.
+pub fn format_statistic(value: f64) -> String {
+    let magnitude = value.abs();
+    if value != 0.0 && !(SCIENTIFIC_BELOW..SCIENTIFIC_ABOVE).contains(&magnitude) {
+        format!("{value:.precision$e}", precision = STATISTIC_DECIMALS)
+    } else {
+        format!("{value:.precision$}", precision = STATISTIC_DECIMALS)
+    }
+}
+
 /// Format a ColumnProfile as a compact multi-line string for the stats row.
 pub fn format_profile_compact(profile: &ColumnProfile) -> String {
     let mut lines = Vec::with_capacity(COMPACT_PROFILE_LINE_CAPACITY);
@@ -231,7 +241,7 @@ pub fn format_profile_compact(profile: &ColumnProfile) -> String {
     }
 
     if let Some(mean) = profile.mean {
-        lines.push(format!("mean: {mean:.2}"));
+        lines.push(format!("mean: {}", format_statistic(mean)));
     }
 
     if let Some(ref top) = profile.top_value {
@@ -242,6 +252,31 @@ pub fn format_profile_compact(profile: &ColumnProfile) -> String {
 }
 
 /// Format profiles as a CLI-friendly table string.
+/// Terminal display width of `text` (CJK and emoji occupy two cells).
+fn display_width(text: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(text)
+}
+
+/// Left-align `text` in `width` display cells.
+fn pad_end(text: &str, width: usize) -> String {
+    let mut padded = String::with_capacity(text.len().saturating_add(width));
+    padded.push_str(text);
+    for _ in display_width(text)..width {
+        padded.push(' ');
+    }
+    padded
+}
+
+/// Right-align `text` in `width` display cells.
+fn pad_start(text: &str, width: usize) -> String {
+    let mut padded = String::with_capacity(text.len().saturating_add(width));
+    for _ in display_width(text)..width {
+        padded.push(' ');
+    }
+    padded.push_str(text);
+    padded
+}
+
 pub fn format_profiles_table(profiles: &[ColumnProfile]) -> String {
     debug_assert!(profiles.iter().all(|p| p.null_count <= p.row_count));
     debug_assert!(profiles.iter().all(|p| p.null_pct >= 0.0));
@@ -252,13 +287,13 @@ pub fn format_profiles_table(profiles: &[ColumnProfile]) -> String {
 
     let name_w = profiles
         .iter()
-        .map(|p| p.column_name.len())
+        .map(|p| display_width(&p.column_name))
         .max()
         .unwrap_or(MIN_COLUMN_WIDTH)
         .max(MIN_COLUMN_WIDTH);
     let type_w = profiles
         .iter()
-        .map(|p| p.dtype.len())
+        .map(|p| display_width(&p.dtype))
         .max()
         .unwrap_or(MIN_TYPE_WIDTH)
         .max(MIN_TYPE_WIDTH);
@@ -266,8 +301,16 @@ pub fn format_profiles_table(profiles: &[ColumnProfile]) -> String {
     let mut out = String::with_capacity(TABLE_OUTPUT_CAPACITY_BYTES);
 
     out.push_str(&format!(
-        "{:<name_w$}  {:<type_w$}  {:>5}  {:>10}  {:>6}  {:>8}  {:>8}  {:>8}  {}\n",
-        "Column", "Type", "Rows", "Nulls", "Uniq", "Min", "Max", "Mean", "Top Value"
+        "{}  {}  {}  {}  {}  {}  {}  {}  {}\n",
+        pad_end("Column", name_w),
+        pad_end("Type", type_w),
+        pad_start("Rows", 5),
+        pad_start("Nulls", 10),
+        pad_start("Uniq", 6),
+        pad_start("Min", 8),
+        pad_start("Max", 8),
+        pad_start("Mean", 8),
+        "Top Value"
     ));
     out.push_str(&format!(
         "{:-<name_w$}  {:-<type_w$}  {:->5}  {:->10}  {:->6}  {:->8}  {:->8}  {:->8}  {:-<14}\n",
@@ -280,7 +323,7 @@ pub fn format_profiles_table(profiles: &[ColumnProfile]) -> String {
         let max = p.max.as_deref().unwrap_or("-");
         let mean = p
             .mean
-            .map(|m| format!("{m:.2}"))
+            .map(format_statistic)
             .unwrap_or_else(|| "-".to_string());
         let top = match &p.top_value {
             Some(v) => format!("\"{}\" (x{})", v, p.top_freq),
@@ -288,8 +331,16 @@ pub fn format_profiles_table(profiles: &[ColumnProfile]) -> String {
         };
 
         out.push_str(&format!(
-            "{:<name_w$}  {:<type_w$}  {:>5}  {:>10}  {:>6}  {:>8}  {:>8}  {:>8}  {}\n",
-            p.column_name, p.dtype, p.row_count, nulls, p.unique_count, min, max, mean, top
+            "{}  {}  {}  {}  {}  {}  {}  {}  {}\n",
+            pad_end(&p.column_name, name_w),
+            pad_end(&p.dtype, type_w),
+            pad_start(&p.row_count.to_string(), 5),
+            pad_start(&nulls, 10),
+            pad_start(&p.unique_count.to_string(), 6),
+            pad_start(min, 8),
+            pad_start(max, 8),
+            pad_start(&mean, 8),
+            top
         ));
     }
 
@@ -308,7 +359,7 @@ mod tests {
     const BOOLEAN_DTYPE: &str = "Boolean";
     const NUMERIC_ROW_COUNT: u64 = 5;
     const NUMERIC_NULL_COUNT: u64 = 1;
-    const NUMERIC_UNIQUE_COUNT: u64 = 4;
+    const NUMERIC_UNIQUE_COUNT: u64 = 3;
     const NUMERIC_MIN: &str = "25";
     const NUMERIC_MAX: &str = "40";
     const NUMERIC_MEAN: f64 = 30.0;
@@ -316,11 +367,11 @@ mod tests {
     const NUMERIC_TOP_FREQ: u64 = 2;
     const STRING_ROW_COUNT: u64 = 4;
     const STRING_NULL_COUNT: u64 = 1;
-    const STRING_UNIQUE_COUNT: u64 = 3;
+    const STRING_UNIQUE_COUNT: u64 = 2;
     const STRING_TOP_FREQ: u64 = 2;
     const BOOLEAN_ROW_COUNT: u64 = 4;
     const BOOLEAN_NULL_COUNT: u64 = 1;
-    const BOOLEAN_UNIQUE_COUNT: u64 = 3;
+    const BOOLEAN_UNIQUE_COUNT: u64 = 2;
     const BOOLEAN_TOP_FREQ: u64 = 2;
     const EXPECTED_SINGLE_PROFILE_COUNT: usize = 1;
     const EXPECTED_PAIR_PROFILE_COUNT: usize = 2;
@@ -489,13 +540,19 @@ mod tests {
     }
 
     #[test]
-    fn compute_column_profiles_rejects_non_finite_mean() {
-        let mut fact = numeric_fact();
-        fact.mean = Some(f64::NAN);
-
-        let error = compute_column_profiles(&[fact]).expect_err("NaN mean should fail closed");
-
-        assert!(matches!(error, ColumnProfileError::NonFiniteMean { .. }));
+    fn compute_column_profiles_renders_a_non_finite_mean() {
+        // A float column holding NaN or infinities has a non-finite mean; that is data, not
+        // a malformed profile, and `--profile` must not fail the run over it.
+        for (mean, expected) in [
+            (f64::NAN, "NaN"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+        ] {
+            let mut fact = numeric_fact();
+            fact.mean = Some(mean);
+            let profile = compute_column_profiles(&[fact]).expect("a non-finite mean is a fact");
+            assert_eq!(format_statistic(profile[0].mean.expect("mean")), expected);
+        }
     }
 
     #[test]
@@ -510,6 +567,17 @@ mod tests {
             error,
             ColumnProfileError::TopFrequencyWithoutValue { .. }
         ));
+    }
+
+    #[test]
+    fn wide_values_pad_by_display_width_not_char_count() {
+        assert_eq!(display_width("東京"), 4);
+        assert_eq!(display_width("ada"), 3);
+
+        assert_eq!(display_width(&pad_end("東京", 6)), 6);
+        assert_eq!(pad_end("東京", 6), "東京  ");
+        assert_eq!(display_width(&pad_start("東京", 6)), 6);
+        assert_eq!(pad_start("10", 4), "  10");
     }
 
     #[test]
@@ -554,5 +622,39 @@ mod tests {
         assert!(compact.contains("18 .. 85"));
         assert!(compact.contains("mean: 42.30"));
         assert!(compact.contains("top: \"25\" (x8)"));
+    }
+
+    #[test]
+    fn format_statistic_keeps_small_nonzero_values_visible() {
+        for (value, expected) in [
+            (0.0, "0.00"),
+            (30.0, "30.00"),
+            (42.3, "42.30"),
+            (-7.256, "-7.26"),
+            (0.01, "0.01"),
+            (0.0099, "9.90e-3"),
+            (1.0e-7, "1.00e-7"),
+            (-0.000_123_456, "-1.23e-4"),
+            // A huge magnitude keeps two significant decimals instead of a 309-digit integer
+            // part (`1e308` used to print in full).
+            (1.0e15, "1.00e15"),
+            (1.0e308, "1.00e308"),
+            (-1.7e18, "-1.70e18"),
+        ] {
+            assert_eq!(format_statistic(value), expected, "{value}");
+        }
+    }
+
+    #[test]
+    fn format_profiles_table_shows_a_tiny_mean_in_scientific_notation() {
+        let mut fact = numeric_fact();
+        fact.mean = Some(2.5e-7);
+        let profiles = compute_column_profiles(&[fact]).expect("valid facts should format");
+
+        let table = format_profiles_table(&profiles);
+        let compact = format_profile_compact(&profiles[0]);
+
+        assert!(table.contains("2.50e-7"), "{table}");
+        assert!(compact.contains("mean: 2.50e-7"), "{compact}");
     }
 }

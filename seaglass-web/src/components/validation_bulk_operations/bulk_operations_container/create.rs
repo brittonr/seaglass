@@ -1,7 +1,7 @@
 //! Create-collection dialog shell.
 
 use dioxus::prelude::*;
-use seaglass_ui::components::button::{Button, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonVariant};
 
 const DESCRIPTION_TEXTAREA_ROWS: i32 = 3;
 const MODAL_STYLE: &str =

@@ -1,4 +1,4 @@
-#!/usr/bin/env -S nix shell nixpkgs#cargo --command cargo -Zscript
+#!/usr/bin/env -S nix shell "github:nix-community/fenix?rev=7b33c6466f781cd699fe250c5b69dc4193da67a7#minimal.toolchain" nixpkgs#gcc -c cargo -q -Zscript
 ---cargo
 [dependencies]
 ---

@@ -13,12 +13,14 @@ use crate::schema::Transformation;
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
 use seaglass_registry_model::{
     admit_host_capabilities, classify_extension_surface, evaluate_cache_eligibility,
-    validate_host_plan_bounds, AbiLimits, AbiValue, BuiltInSteelEvaluatorPolicy, CacheDecision,
+    validate_host_plan_bounds, AbiValue, BuiltInSteelEvaluatorPolicy, CacheDecision,
     CacheDenialReason, CacheEligibility, DataPlanePayload, EndpointMetadata, EndpointMode,
     ExecutionMode, ExecutionReceipt, ExecutionReceiptStatus, ExtensionSurfaceFacts,
     HostCapabilityAdmission, HostPluginPolicy, OperationMetadata, PlanRequest, PlanResponse,
-    PluginManifest, ProductKind, ProviderCapability, SinkRequest, SinkResponse, SourceRequest,
-    SourceResponse, TableSchema, TransformPlan, ValidateRequest, ValidateResponse,
+    PluginManifest, ProductKind, ProviderCapability, ProviderDispatchError,
+    ProviderEndpointDispatcher, ProviderEndpointPolicy, ProviderEndpointRegistry, SinkRequest,
+    SinkResponse, SourceRequest, SourceResponse, TableSchema, TransformPlan, TransformRequest,
+    TransformResponse, ValidateRequest, ValidateResponse,
 };
 use std::collections::BTreeMap;
 
@@ -30,23 +32,6 @@ pub trait ProviderOperationRegistry {
     fn resolve_operation(&self, operation: &str) -> Option<(PluginManifest, OperationMetadata)>;
 }
 
-/// Registry view needed by source/sink I/O provider boundaries.
-pub trait ProviderEndpointRegistry {
-    /// Resolve a source endpoint to the owning provider manifest and endpoint metadata.
-    fn resolve_source_endpoint(
-        &self,
-        provider: &str,
-        endpoint: &str,
-    ) -> Option<(PluginManifest, EndpointMetadata)>;
-
-    /// Resolve a sink endpoint to the owning provider manifest and endpoint metadata.
-    fn resolve_sink_endpoint(
-        &self,
-        provider: &str,
-        endpoint: &str,
-    ) -> Option<(PluginManifest, EndpointMetadata)>;
-}
-
 /// Runtime dispatch seam for invoking provider transform validation and planning.
 pub trait ProviderTransformPlanner {
     /// Validate input schema and parameters before planning.
@@ -55,30 +40,6 @@ pub trait ProviderTransformPlanner {
 
     /// Return a host-lowerable transform plan for the requested operation.
     fn plan(&self, request: PlanRequest) -> Result<PlanResponse, ProviderDispatchError>;
-}
-
-/// Runtime dispatch seam for invoking provider source/sink endpoints.
-pub trait ProviderEndpointDispatcher {
-    /// Invoke a source endpoint after the pipeline boundary has resolved it.
-    fn source(&self, request: SourceRequest) -> Result<SourceResponse, ProviderDispatchError>;
-
-    /// Invoke a sink endpoint after the pipeline boundary has resolved it.
-    fn sink(&self, request: SinkRequest) -> Result<SinkResponse, ProviderDispatchError>;
-}
-
-/// Structured provider dispatch failure surfaced at the pipeline boundary.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ProviderDispatchError {
-    /// The provider dispatcher rejected or failed the endpoint call.
-    #[error("provider endpoint dispatch failed: {0}")]
-    Provider(String),
-}
-
-impl ProviderDispatchError {
-    /// Wrap a provider-specific failure without exposing backend handles.
-    pub fn provider(error: impl ToString) -> Self {
-        Self::Provider(error.to_string())
-    }
 }
 
 /// Host-owned policy for an explicitly provider-backed transform call.
@@ -159,25 +120,6 @@ pub enum ProviderTransformRoute {
     Provider(Box<ResolvedProviderTransform>),
 }
 
-/// Host-owned policy for a source/sink provider endpoint call.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProviderEndpointPolicy {
-    /// ABI limits applied to the provider request.
-    pub limits: AbiLimits,
-    /// Capabilities explicitly allowed for this invocation.
-    pub allowed_capabilities: Vec<ProviderCapability>,
-}
-
-impl ProviderEndpointPolicy {
-    /// Construct an endpoint policy from explicit host-owned limits and capabilities.
-    pub fn new(limits: AbiLimits, allowed_capabilities: Vec<ProviderCapability>) -> Self {
-        Self {
-            limits,
-            allowed_capabilities,
-        }
-    }
-}
-
 /// A resolved source endpoint plus host-owned invocation policy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PipelineSourceDispatch {
@@ -195,6 +137,17 @@ pub struct PipelineSinkDispatch {
     /// Host-owned invocation policy.
     pub policy: ProviderEndpointPolicy,
     /// Data-plane input payload to write.
+    pub input: DataPlanePayload,
+}
+
+/// A resolved mid-pipeline transform endpoint plus host-owned invocation policy and input payload.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PipelineTransformDispatch {
+    /// Resolved provider transform endpoint.
+    pub transform: ResolvedProviderTransformEndpoint,
+    /// Host-owned invocation policy.
+    pub policy: ProviderEndpointPolicy,
+    /// Data-plane input payload to transform.
     pub input: DataPlanePayload,
 }
 
@@ -302,6 +255,17 @@ pub struct ResolvedProviderSink {
     pub endpoint: EndpointMetadata,
 }
 
+/// Engine-owned resolution result for a mid-pipeline transform endpoint invocation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedProviderTransformEndpoint {
+    /// Durable pipeline invocation; contains no backend handles.
+    pub invocation: ProviderEndpointInvocation,
+    /// Provider manifest resolved by the engine registry.
+    pub provider: PluginManifest,
+    /// Endpoint metadata resolved by the engine registry.
+    pub endpoint: EndpointMetadata,
+}
+
 impl ResolvedProviderTransform {
     /// Stable cache key for the resolved provider invocation.
     pub fn cache_key(&self) -> String {
@@ -401,6 +365,7 @@ impl ResolvedProviderTransform {
             transaction_ref: None,
             status: ExecutionReceiptStatus::Succeeded,
             diagnostics: Vec::new(),
+            provenance_edges: Vec::new(),
         }
     }
 }
@@ -564,7 +529,7 @@ pub fn execute_provider_transform<P: ProviderTransformPlanner>(
 }
 
 /// Resolve a source endpoint through the engine registry seam.
-pub fn resolve_pipeline_source<R: ProviderEndpointRegistry>(
+pub fn resolve_pipeline_source<R: ProviderEndpointRegistry + ?Sized>(
     registry: &R,
     invocation: ProviderEndpointInvocation,
 ) -> Option<ResolvedProviderSource> {
@@ -578,7 +543,7 @@ pub fn resolve_pipeline_source<R: ProviderEndpointRegistry>(
 }
 
 /// Resolve a sink endpoint through the engine registry seam.
-pub fn resolve_pipeline_sink<R: ProviderEndpointRegistry>(
+pub fn resolve_pipeline_sink<R: ProviderEndpointRegistry + ?Sized>(
     registry: &R,
     invocation: ProviderEndpointInvocation,
 ) -> Option<ResolvedProviderSink> {
@@ -591,8 +556,22 @@ pub fn resolve_pipeline_sink<R: ProviderEndpointRegistry>(
     })
 }
 
+/// Resolve a mid-pipeline transform endpoint through the engine registry seam.
+pub fn resolve_pipeline_transform_endpoint<R: ProviderEndpointRegistry + ?Sized>(
+    registry: &R,
+    invocation: ProviderEndpointInvocation,
+) -> Option<ResolvedProviderTransformEndpoint> {
+    let (provider, endpoint) =
+        registry.resolve_transform_endpoint(&invocation.provider, &invocation.endpoint)?;
+    Some(ResolvedProviderTransformEndpoint {
+        invocation,
+        provider,
+        endpoint,
+    })
+}
+
 /// Invoke a resolved source endpoint through a host-provided dispatcher.
-pub fn dispatch_pipeline_source<D: ProviderEndpointDispatcher>(
+pub fn dispatch_pipeline_source<D: ProviderEndpointDispatcher + ?Sized>(
     dispatcher: &D,
     dispatch: PipelineSourceDispatch,
 ) -> Result<SourceResponse, ProviderDispatchError> {
@@ -606,7 +585,7 @@ pub fn dispatch_pipeline_source<D: ProviderEndpointDispatcher>(
 }
 
 /// Invoke a resolved sink endpoint through a host-provided dispatcher.
-pub fn dispatch_pipeline_sink<D: ProviderEndpointDispatcher>(
+pub fn dispatch_pipeline_sink<D: ProviderEndpointDispatcher + ?Sized>(
     dispatcher: &D,
     dispatch: PipelineSinkDispatch,
 ) -> Result<SinkResponse, ProviderDispatchError> {
@@ -614,6 +593,21 @@ pub fn dispatch_pipeline_sink<D: ProviderEndpointDispatcher>(
         provider: dispatch.sink.invocation.provider,
         endpoint: dispatch.sink.invocation.endpoint,
         params: dispatch.sink.invocation.params,
+        input: dispatch.input,
+        limits: dispatch.policy.limits,
+        allowed_capabilities: dispatch.policy.allowed_capabilities,
+    })
+}
+
+/// Invoke a resolved mid-pipeline transform endpoint through a host-provided dispatcher.
+pub fn dispatch_pipeline_transform<D: ProviderEndpointDispatcher + ?Sized>(
+    dispatcher: &D,
+    dispatch: PipelineTransformDispatch,
+) -> Result<TransformResponse, ProviderDispatchError> {
+    dispatcher.transform(TransformRequest {
+        provider: dispatch.transform.invocation.provider,
+        endpoint: dispatch.transform.invocation.endpoint,
+        params: dispatch.transform.invocation.params,
         input: dispatch.input,
         limits: dispatch.policy.limits,
         allowed_capabilities: dispatch.policy.allowed_capabilities,
@@ -750,6 +744,7 @@ fn endpoint_receipt(
         transaction_ref: None,
         status: ExecutionReceiptStatus::Succeeded,
         diagnostics: Vec::new(),
+        provenance_edges: Vec::new(),
     }
 }
 

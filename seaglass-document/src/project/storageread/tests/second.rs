@@ -29,6 +29,108 @@
     }
 
     #[test]
+    fn stored_policy_is_read_even_without_nodes() {
+        use seaglass_types::pipeline::editor_graph::CompatibilityPolicy;
+
+        let mut doc = automerge::AutoCommit::new();
+        let graph_obj = put_map(&mut doc, &automerge::ROOT, crate::project::graph_schema::EDITOR_GRAPH)
+            .expect("graph object");
+        put_string(
+            &mut doc,
+            &graph_obj,
+            crate::project::graph_schema::COMPATIBILITY_POLICY,
+            Some(crate::project::graph_schema::POLICY_SEAGLASS),
+        ).expect("policy");
+        let graph = materialize_graph(&doc, &automerge::ROOT).expect("read graph without nodes");
+        assert_eq!(graph.compatibility_policy(), CompatibilityPolicy::Seaglass);
+        assert_eq!(graph.node_count(), 0);
+
+        put_string(&mut doc, &graph_obj, crate::project::graph_schema::COMPATIBILITY_POLICY, Some("future_policy"))
+            .expect("unknown policy");
+        assert_materialize_error_contains(&doc, "unknown editor graph compatibility policy");
+    }
+
+    #[test]
+    fn project_writer_rejects_cloned_runtime_compatibility_before_mutating_storage() {
+        let mut graph = sample_graph();
+        graph.set_compatibility(Box::new(|_| true)).unwrap();
+        let mut doc = automerge::AutoCommit::new();
+        let error = crate::project::graph_hydrate::try_hydrate_graph(
+            &mut doc,
+            &automerge::ROOT,
+            &graph.clone(),
+        ).expect_err("runtime callback cannot be stored");
+        assert!(error.to_string().contains("runtime compatibility callback"));
+        assert!(get_map(&doc, &automerge::ROOT, crate::project::graph_schema::EDITOR_GRAPH)
+            .expect("read graph key").is_none());
+    }
+
+    #[test]
+    fn project_save_load_preserves_seaglass_wildcard_edges_and_rejects_unknown_policy() {
+        use seaglass_types::pipeline::editor_graph::CompatibilityPolicy;
+
+        let mut graph = seaglass_types::pipeline::editor_graph::EditorGraph::new();
+        graph.add_node("source", "Source", &[], &[seaglass_types::pipeline::port::PortSpec::new("out", "any")])
+            .expect("source");
+        graph.add_node("target", "Target", &[seaglass_types::pipeline::port::PortSpec::new("in", "text")], &[])
+            .expect("target");
+        let source = graph.node("source").expect("source").output_ports[0].id;
+        let target = graph.node("target").expect("target").input_ports[0].id;
+        graph.set_compatibility_policy(CompatibilityPolicy::Seaglass).expect("seaglass policy");
+        graph.add_edge(source, target).expect("wildcard edge");
+
+        let pipeline = seaglass_types::pipeline::pipeline::Pipeline::create_pipeline(String::new());
+        let mut project = crate::project::ProjectDocument::try_from_pipeline_and_graph(&pipeline, &graph)
+            .expect("hydrate project");
+        let bytes = project.save();
+        let mut restored = crate::project::ProjectDocument::from_bytes(&bytes).expect("load project");
+        let snapshot = restored.materialize().expect("materialize project");
+        assert_eq!(snapshot.editor_graph.compatibility_policy(), CompatibilityPolicy::Seaglass);
+        assert_eq!(snapshot.editor_graph.edges().len(), 1);
+        assert!(snapshot.editor_graph.validate_integrity().is_ok());
+        assert!(snapshot.editor_graph.clone().set_compatibility_policy(CompatibilityPolicy::Strict).is_err());
+
+        let graph_obj = get_map(restored.doc(), &automerge::ROOT, crate::project::graph_schema::EDITOR_GRAPH)
+            .expect("read stored graph").expect("stored graph");
+        assert_eq!(
+            get_string(restored.doc(), &graph_obj, crate::project::graph_schema::COMPATIBILITY_POLICY)
+                .expect("read policy").as_deref(),
+            Some(crate::project::graph_schema::POLICY_SEAGLASS),
+        );
+        let raw = restored.raw_doc_for_corruption_fixture();
+        put_string(raw, &graph_obj, crate::project::graph_schema::COMPATIBILITY_POLICY, Some("unknown"))
+            .expect("corrupt policy");
+        let error = materialize_graph(raw, &automerge::ROOT).expect_err("unknown policy rejected");
+        assert!(error.to_string().contains("unknown editor graph compatibility policy"));
+    }
+
+    #[test]
+    fn legacy_graph_storage_defaults_to_strict_and_rejects_wildcard_edges() {
+        let graph = sample_graph();
+        let mut doc = automerge::AutoCommit::new();
+        crate::project::graph_hydrate::try_hydrate_graph(&mut doc, &automerge::ROOT, &graph)
+            .expect("store legacy graph");
+        let graph_obj = get_map(&doc, &automerge::ROOT, crate::project::graph_schema::EDITOR_GRAPH)
+            .expect("graph").expect("graph object");
+        doc.delete(&graph_obj, crate::project::graph_schema::COMPATIBILITY_POLICY)
+            .expect("remove policy from legacy document");
+        assert_eq!(
+            materialize_graph(&doc, &automerge::ROOT).expect("read legacy graph").compatibility_policy(),
+            seaglass_types::pipeline::editor_graph::CompatibilityPolicy::Strict,
+        );
+
+        let nodes_obj = get_map(&doc, &graph_obj, crate::project::graph_schema::NODES)
+            .expect("nodes").expect("nodes object");
+        let node_obj = get_map(&doc, &nodes_obj, "node_a").expect("source").expect("source object");
+        let ports = get_list(&doc, &node_obj, crate::project::graph_schema::OUTPUT_PORTS)
+            .expect("outputs").expect("output list");
+        let port = get_list_map(&doc, &ports, 0).expect("port").expect("port object");
+        put_string(&mut doc, &port, crate::project::graph_schema::TYPE_TAG, Some("any"))
+            .expect("change source to wildcard");
+        assert_materialize_error_contains(&doc, "incompatible");
+    }
+
+    #[test]
     fn materialize_graph_rejects_empty_stored_node_id() {
         let doc = corrupt_graph_doc_with_node(&CorruptNode {
             node_id: "",

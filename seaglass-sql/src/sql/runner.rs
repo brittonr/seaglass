@@ -12,7 +12,7 @@ use super::traits::SqlEngine;
 type DateTimeUtc = chrono::DateTime<chrono::Utc>;
 type ParsedExpr = crate::engine::ParsedExpr;
 type Result<T> = crate::error::Result<T>;
-type TableMap = std::collections::HashMap<String, polars::prelude::DataFrame>;
+type TableMap = std::collections::HashMap<String, polars::prelude::LazyFrame>;
 
 /// SQL engine that works on all targets (native + WASM).
 ///
@@ -44,6 +44,16 @@ impl WasmRuntime {
             now_utc,
         }
     }
+
+    /// Register a lazy query as a named table without collecting it.
+    ///
+    /// The table is cached inside the statement plan, so its upstream
+    /// computation runs at most once per `execute_sql` call even when the
+    /// statement references it several times.
+    pub fn register_lazy_table(&mut self, name: &str, lazy: polars::prelude::LazyFrame) {
+        debug_assert!(!name.is_empty(), "SQL table name must not be empty");
+        self.tables.insert(name.to_lowercase(), lazy.cache());
+    }
 }
 
 impl Default for WasmRuntime {
@@ -73,17 +83,19 @@ impl SqlEngine for WasmRuntime {
     }
 
     fn validate(&self, sql: &str) -> Result<()> {
-        // Tiger Style: validate by parsing; the parsed expression itself is not needed.
-        self.parse_expression(sql)?;
-        Ok(())
+        // Translate, not just parse: execution goes through `parse_to_polars`, and translation
+        // compiles literal `MATCHES` patterns, so a bad regex was refused only when the
+        // condition evaluated on a row.
+        self.parse_to_polars(sql).map(|_| ())
     }
 
     fn register_table(&mut self, name: &str, df: &polars::prelude::DataFrame) -> Result<()> {
-        self.tables.insert(name.to_lowercase(), df.clone());
+        let lazy = polars::prelude::IntoLazy::lazy(df.clone());
+        self.tables.insert(name.to_lowercase(), lazy);
         Ok(())
     }
 
     fn execute_sql(&self, sql: &str) -> Result<polars::prelude::DataFrame> {
-        crate::engine::statement_translator::execute_at(sql, &self.tables, self.now_utc)
+        crate::engine::statement_translator::execute_lazy_at(sql, &self.tables, self.now_utc)
     }
 }

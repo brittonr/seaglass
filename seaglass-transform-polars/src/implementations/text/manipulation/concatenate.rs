@@ -56,7 +56,10 @@ impl TransformationDefinition for ConcatenateTransformation {
         );
 
         Ok(concat_str(
-            [col(&args.column), col(other_column)],
+            [
+                crate::implementations::text::common::text_source(&args.column),
+                crate::implementations::text::common::text_source(other_column),
+            ],
             separator,
             true,
         ))
@@ -66,11 +69,24 @@ impl TransformationDefinition for ConcatenateTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::common::reject_unknown_text_params(params, &["other_column", "separator"])?;
         // Check required parameters
-        if !params.contains_key("other_column") {
+        let Some(other_column) = params.get("other_column") else {
             return Err(ParamValidationError::MissingParameter(
                 "other_column".to_string(),
             ));
+        };
+        if other_column.trim().is_empty() {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: "other_column".to_string(),
+                message: "must name a column".to_string(),
+            });
+        }
+        if other_column.trim() == "*" {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: "other_column".to_string(),
+                message: "'*' is the whole-row placeholder, not a column name".to_string(),
+            });
         }
         Ok(())
     }

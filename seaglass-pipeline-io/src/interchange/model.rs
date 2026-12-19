@@ -7,6 +7,8 @@ pub use crate::configuration::NickelPipelineCodec;
 pub enum PipelineFormatError {
     #[error("Data loading failed: {0}")]
     DataLoading(String),
+    #[error("Invalid durable pipeline field: {0}")]
+    InvalidDurableField(#[from] seaglass_types::parsed::ParseError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -48,7 +50,7 @@ const MISSING_DOCUMENT_CODEC_ERROR: &str = "Seaglass Binary document codec is no
 const MISSING_NICKEL_CODEC_ERROR: &str = "Nickel codec is not installed";
 const JSON_SERIALIZATION_FAILURE: &str = "JSON serialization failed";
 const JSON_DESERIALIZATION_FAILURE: &str = "JSON deserialization failed";
-const PRESERVES_PIPELINE_SCHEMA_VERSION: &str = "seaglass.pipeline-spec.v1";
+const PRESERVES_PIPELINE_SCHEMA_VERSION: &str = "seaglass.pipeline-spec.v2";
 const PRESERVES_PIPELINE_KIND: &str = "pipeline-spec";
 const POSIX_PATH_SEPARATOR: char = '/';
 const WINDOWS_PATH_SEPARATOR: char = '\\';

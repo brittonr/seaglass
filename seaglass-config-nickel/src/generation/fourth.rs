@@ -1,13 +1,9 @@
 /// Build a complete dynamic pipeline contract that includes per-transformation
 /// parameter validation.
 ///
-/// Takes the static pipeline contract source and transformation metadata, then
-/// adds wrapper contracts that first apply the static `Transformation` and
-/// `_TransformationStrict` contracts before dispatching to registry-backed
-/// params validation. Unknown transformation names pass through this dynamic
-/// params layer so compatibility imports can preserve legacy payloads; strict
-/// authored semantic validation separately requires registry facts or declared
-/// `plugin:`/`custom:` extension markers.
+/// Applies the static authored transformation shape before registry-backed
+/// parameter validation; unknown transformation names are checked by the
+/// strict graph name policy.
 #[cfg(feature = "registry-contracts")]
 pub fn build_dynamic_pipeline_contract(
     static_contract: &str,
@@ -27,14 +23,9 @@ pub fn build_dynamic_pipeline_contract(
   _TransformationParamsValidator = {validator},
 
   _TransformationStrictDynamic = fun label value =>
-    let checked = value | _TransformationStrict in
+    let checked = value | _TransformationStepStrict in
     _TransformationParamsValidator label checked,"#
     );
-    let compatibility_dynamic_definition = r#"
-
-  _TransformationDynamic = fun label value =>
-    let checked = value | Transformation in
-    _TransformationParamsValidator label checked,"#;
 
     let with_strict_dynamic = insert_after_record_definition(RecordInsertion {
         contract: static_contract,
@@ -46,16 +37,7 @@ pub fn build_dynamic_pipeline_contract(
         TRANSFORMATION_STRICT_ARRAY_REFERENCE,
         TRANSFORMATION_STRICT_DYNAMIC_ARRAY_REFERENCE,
     );
-    let with_compatibility_dynamic = insert_after_record_definition(RecordInsertion {
-        contract: &with_strict_reference,
-        marker: TRANSFORMATION_DEFINITION_MARKER,
-        prefix: TRANSFORMATION_DEFINITION_PREFIX,
-        insertion: compatibility_dynamic_definition,
-    });
-    let output = with_compatibility_dynamic.replace(
-        TRANSFORMATION_ARRAY_REFERENCE,
-        TRANSFORMATION_DYNAMIC_ARRAY_REFERENCE,
-    );
+    let output = with_strict_reference;
 
     assert_contract_output_within_bound(
         &output,
@@ -165,7 +147,7 @@ fn param_contract_field_output_cap(param: &seaglass_registry_model::ParameterDef
         field_byte_count = field_byte_count.saturating_add(" | optional".len());
     }
 
-    if let Some(default) = &param.default_value {
+    if let Some(default) = param.default_value.as_ref().filter(|_| !param.required) {
         field_byte_count = field_byte_count
             .saturating_add(" | default = \"\"".len())
             .saturating_add(seaglass_nickel_eval::nickel_utils::escape_nickel_string(default).len());

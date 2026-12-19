@@ -12,7 +12,7 @@ nix develop -c bash -lc './scripts/check-supported-wasm.sh'
 
 The script runs `cargo check -p <package> --target wasm32-unknown-unknown` for the packages whose public contract includes WASM compilation. It sets `CARGO_TARGET_DIR=$PWD/target` by default and clears an ambient `RUSTC_WRAPPER` unless the caller explicitly provides one.
 
-Add a package to `WASM_SUPPORTED_PACKAGES` in `seaglass-script-tools/src/supported_wasm.rs` when browser/shared code starts depending on its WASM contract; `scripts/check-supported-wasm.sh` remains the compatibility entrypoint.
+Add a package to `SUPPORTED_PACKAGES` in `seaglass-script-tools/src/wasm/supported.rs` when browser/shared code starts depending on its WASM contract; `scripts/check-supported-wasm.sh` remains the compatibility entrypoint.
 
 ## Agent-session embedding path
 
@@ -57,6 +57,4 @@ For time API safety in WASM-compiled crates, also run the Rust-backed compatibil
 nix develop -c bash -lc './scripts/check_wasm_time.sh'
 ```
 
-The scoped crate list and detection rules live in `seaglass-script-tools/src/wasm_time.rs`.
-
-For optimized web bundles, see [WASM Optimization Guide](./WASM_OPTIMIZATION.md).
+The scoped crate list and detection rules live in `seaglass-script-tools/src/wasm/time.rs`.

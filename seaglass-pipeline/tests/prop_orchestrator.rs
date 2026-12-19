@@ -15,7 +15,6 @@
 
 #![allow(unknown_lints)]
 
-use chrono::{DateTime, Utc};
 use hegel::TestCase;
 use hegel::generators::*;
 use polars::prelude::*;
@@ -31,8 +30,6 @@ use seaglass_types::pipeline::node::Node;
 use seaglass_types::pipeline::transformation::{OutputMode, Transformation};
 use seaglass_types::validation::ValidationMode;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::UNIX_EPOCH;
 
 const MIN_RANDOM_DF_ROWS: u32 = 1;
 const MAX_RANDOM_DF_ROWS: u32 = 30;
@@ -93,12 +90,7 @@ fn i32_from_u32(value: u32, context: &str) -> Option<i32> {
 }
 
 fn empty_ctx() -> ProcessingContext {
-    ProcessingContext {
-        node_outputs: Arc::new(HashMap::new()),
-        now_utc: DateTime::<Utc>::from(UNIX_EPOCH),
-        validation_policy:
-            seaglass_pipeline::executor::validation::ValidationExecutionPolicy::default(),
-    }
+    ProcessingContext::default()
 }
 
 fn empty_initial_input() -> NodeInput {
@@ -217,10 +209,17 @@ fn linear_pipeline(node_count: u32) -> (Vec<Node>, Vec<String>) {
 
     for node_index in 0..node_count {
         let id = node_id(node_index);
-        let mut node = Node::new(&id, &format!("Node {node_index}"));
+        let mut node = Node::new(
+            id.as_str().try_into().expect("valid fixture ID"),
+            format!("Node {node_index}"),
+        );
         if node_index > 0 {
             let previous_index = node_index.saturating_sub(1_u32);
-            node.input_source = InputSource::Node(node_id(previous_index));
+            node.input_source = InputSource::Node(
+                (node_id(previous_index))
+                    .try_into()
+                    .expect("valid fixture ID"),
+            );
         }
         order.push(id);
         nodes.push(node);
@@ -231,12 +230,19 @@ fn linear_pipeline(node_count: u32) -> (Vec<Node>, Vec<String>) {
 /// Generate a fan-out pipeline: one root, then N children all reading from root.
 fn fanout_pipeline(children: u32) -> (Vec<Node>, String) {
     let root_id = node_id(DEFAULT_ITEM_INDEX);
-    let mut nodes = vec![Node::new(&root_id, "Root")];
+    let mut nodes = vec![Node::new(
+        root_id.as_str().try_into().expect("valid fixture ID"),
+        "Root",
+    )];
 
     for child_index in 1..=children {
         let id = node_id(child_index);
-        let mut node = Node::new(&id, &format!("Child {child_index}"));
-        node.input_source = InputSource::Node(root_id.clone());
+        let mut node = Node::new(
+            id.as_str().try_into().expect("valid fixture ID"),
+            format!("Child {child_index}"),
+        );
+        node.input_source =
+            InputSource::Node((root_id.clone()).try_into().expect("valid fixture ID"));
         nodes.push(node);
     }
     (nodes, root_id)
@@ -246,13 +252,13 @@ fn fanout_pipeline(children: u32) -> (Vec<Node>, String) {
 /// D depends on B (primary input).
 #[allow(dead_code)]
 fn diamond_pipeline() -> Vec<Node> {
-    let a = Node::new("A", "A");
-    let mut b = Node::new("B", "B");
-    b.input_source = InputSource::Node("A".to_string());
-    let mut c = Node::new("C", "C");
-    c.input_source = InputSource::Node("A".to_string());
-    let mut d = Node::new("D", "D");
-    d.input_source = InputSource::Node("B".to_string());
+    let a = Node::new(("A").try_into().expect("valid fixture ID"), "A");
+    let mut b = Node::new(("B").try_into().expect("valid fixture ID"), "B");
+    b.input_source = InputSource::Node(("A".to_string()).try_into().expect("valid fixture ID"));
+    let mut c = Node::new(("C").try_into().expect("valid fixture ID"), "C");
+    c.input_source = InputSource::Node(("A".to_string()).try_into().expect("valid fixture ID"));
+    let mut d = Node::new(("D").try_into().expect("valid fixture ID"), "D");
+    d.input_source = InputSource::Node(("B".to_string()).try_into().expect("valid fixture ID"));
     vec![a, b, c, d]
 }
 
@@ -280,7 +286,10 @@ fn random_acyclic_pipeline(tc: &TestCase) -> Vec<Node> {
 
     for node_index in 0..node_count {
         let id = node_id(node_index);
-        let mut node = Node::new(&id, &format!("Node {node_index}"));
+        let mut node = Node::new(
+            id.as_str().try_into().expect("valid fixture ID"),
+            format!("Node {node_index}"),
+        );
         if node_index > 0 {
             let max_source_index = node_index.saturating_sub(1_u32);
             let source_idx = tc.draw(
@@ -289,7 +298,8 @@ fn random_acyclic_pipeline(tc: &TestCase) -> Vec<Node> {
                     .max_value(max_source_index),
             );
             let source_id = node_id(source_idx);
-            node.input_source = InputSource::Node(source_id);
+            node.input_source =
+                InputSource::Node((source_id).try_into().expect("valid fixture ID"));
         }
         nodes.push(node);
     }
@@ -437,7 +447,7 @@ fn fanout_children_after_root(tc: TestCase) {
 /// Original source always returns the initial input.
 #[hegel::test(test_cases = 200)]
 fn original_source_returns_initial(tc: TestCase) {
-    let node = Node::new("test", "Test");
+    let node = Node::new(("test").try_into().expect("valid fixture ID"), "Test");
     let initial = random_df(&tc);
     let initial_input = NodeInput::Materialized(initial.clone());
 
@@ -485,8 +495,9 @@ fn node_source_returns_referenced_output(tc: TestCase) {
     );
     let source_id = node_id(source_idx);
 
-    let mut node = Node::new("test", "Test");
-    node.input_source = InputSource::Node(source_id.clone());
+    let mut node = Node::new(("test").try_into().expect("valid fixture ID"), "Test");
+    node.input_source =
+        InputSource::Node((source_id.clone()).try_into().expect("valid fixture ID"));
 
     let initial_input = empty_initial_input();
 
@@ -527,8 +538,8 @@ fn missing_node_source_is_err(tc: TestCase) {
                 .max_value(MAX_MISSING_NODE_SUFFIX),
         )
     );
-    let mut node = Node::new("test", "Test");
-    node.input_source = InputSource::Node(missing_id);
+    let mut node = Node::new(("test").try_into().expect("valid fixture ID"), "Test");
+    node.input_source = InputSource::Node((missing_id).try_into().expect("valid fixture ID"));
 
     let initial = empty_initial_input();
     let result = resolve_node_inputs(&node, &HashMap::<String, NodeInput>::new(), &initial);
@@ -546,8 +557,9 @@ fn missing_unmatched_source_is_err(tc: TestCase) {
                 .max_value(MAX_MISSING_NODE_SUFFIX),
         )
     );
-    let mut node = Node::new("test", "Test");
-    node.input_source = InputSource::NodeUnmatched(missing_id);
+    let mut node = Node::new(("test").try_into().expect("valid fixture ID"), "Test");
+    node.input_source =
+        InputSource::NodeUnmatched((missing_id).try_into().expect("valid fixture ID"));
 
     let initial = empty_initial_input();
     let result = resolve_node_inputs(&node, &HashMap::<String, NodeInput>::new(), &initial);
@@ -570,8 +582,9 @@ fn unmatched_source_uses_key_convention(tc: TestCase) {
     let mut outputs: HashMap<String, NodeInput> = HashMap::with_capacity(1);
     outputs.insert(unmatched_key, NodeInput::Materialized(unmatched_df.clone()));
 
-    let mut node = Node::new("test", "Test");
-    node.input_source = InputSource::NodeUnmatched(source_id);
+    let mut node = Node::new(("test").try_into().expect("valid fixture ID"), "Test");
+    node.input_source =
+        InputSource::NodeUnmatched((source_id).try_into().expect("valid fixture ID"));
 
     let initial = empty_initial_input();
     let Some((primary, _)) = ok_or_return(
@@ -599,7 +612,10 @@ fn passthrough_preserves_data(tc: TestCase) {
     let height = df.height();
     let width = df.width();
 
-    let node = Node::new("pass", "Passthrough");
+    let node = Node::new(
+        ("pass").try_into().expect("valid fixture ID"),
+        "Passthrough",
+    );
     let input = NodeInput::Materialized(df);
     let ctx = empty_ctx();
 
@@ -642,7 +658,10 @@ fn passthrough_works_with_lazy_input(tc: TestCase) {
     let df = random_df(&tc);
     let height = df.height();
 
-    let node = Node::new("pass", "Passthrough");
+    let node = Node::new(
+        ("pass").try_into().expect("valid fixture ID"),
+        "Passthrough",
+    );
     let lazy = df.as_ref().clone().lazy();
     let input = NodeInput::Lazy(lazy);
     let ctx = empty_ctx();
@@ -679,7 +698,10 @@ fn passthrough_chain_preserves_rows(tc: TestCase) {
     let mut current = NodeInput::Materialized(df);
 
     for node_index in 0..chain_len {
-        let node = Node::new(&node_id(node_index), &format!("Node {node_index}"));
+        let node = Node::new(
+            node_id(node_index).try_into().expect("valid fixture ID"),
+            format!("Node {node_index}"),
+        );
         let Some(output) = ok_or_return(
             NodeProcessor::process(&node, current, None, &ctx),
             "passthrough chain node should process",
@@ -734,7 +756,7 @@ fn transform_preserves_structure(tc: TestCase) {
     };
     let df = df.into_shared();
 
-    let mut node = Node::new("t", "Transform");
+    let mut node = Node::new(("t").try_into().expect("valid fixture ID"), "Transform");
     node.transformations
         .push(uppercase_transformation("name".to_string(), true));
 
@@ -771,7 +793,7 @@ fn disabled_transforms_are_noop(tc: TestCase) {
     let width = df.width();
     let col_name = df.get_column_names()[0].to_string();
 
-    let mut node = Node::new("d", "Disabled");
+    let mut node = Node::new(("d").try_into().expect("valid fixture ID"), "Disabled");
     node.transformations
         .push(uppercase_transformation(col_name, false));
 
@@ -851,7 +873,7 @@ fn lazy_checkpoint_materialize_when_required(tc: TestCase) {
 /// materialized under Lazy or Checkpoint.
 #[hegel::test(test_cases = 100)]
 fn plain_nodes_stay_lazy(_tc: TestCase) {
-    let node = Node::new("plain", "Plain");
+    let node = Node::new(("plain").try_into().expect("valid fixture ID"), "Plain");
     assert!(!MaterializationPolicy::Lazy.should_materialize(&node, false));
     assert!(!MaterializationPolicy::Checkpoint.should_materialize(&node, false));
 }
@@ -903,7 +925,7 @@ fn orchestrator_simulation_passthrough(tc: TestCase) {
 
     for node in &nodes {
         assert!(
-            outputs.contains_key(&node.id),
+            outputs.contains_key(node.id.as_str()),
             "node {} should have output",
             node.id
         );
@@ -979,9 +1001,10 @@ fn fanout_children_get_same_rows(tc: TestCase) {
 
     for node in &nodes {
         if node.id != root_id {
-            let Some(child_output) =
-                some_or_return(outputs.get(&node.id), "fanout child output should exist")
-            else {
+            let Some(child_output) = some_or_return(
+                outputs.get(node.id.as_str()),
+                "fanout child output should exist",
+            ) else {
                 return;
             };
             let Some(child_df) = ok_or_return(
@@ -1006,7 +1029,10 @@ fn make_test_node(options: TestNodeOptions) -> Node {
     debug_assert!(!TEST_NODE_ID.is_empty());
     debug_assert!(VALIDATION_EXPRESSION_NOT_NULL.contains(VALIDATION_COLUMN_COL_0));
 
-    let mut node = Node::new(TEST_NODE_ID, TEST_NODE_NAME);
+    let mut node = Node::new(
+        (TEST_NODE_ID).try_into().expect("valid fixture ID"),
+        TEST_NODE_NAME,
+    );
     if options.has_validation {
         node.validations.push(Validation {
             name: VALIDATION_CHECK_NAME.to_string(),
@@ -1063,7 +1089,10 @@ fn empty_input_passthrough_does_not_panic(tc: TestCase) {
         "empty fixture should have requested columns"
     );
 
-    let node = Node::new("empty_pass", "EmptyPassthrough");
+    let node = Node::new(
+        ("empty_pass").try_into().expect("valid fixture ID"),
+        "EmptyPassthrough",
+    );
     let input = NodeInput::Materialized(df);
     let ctx = empty_ctx();
 
@@ -1103,7 +1132,10 @@ fn empty_input_transform_does_not_panic(_tc: TestCase) {
     };
     let df = df.into_shared();
 
-    let mut node = Node::new("empty_t", "EmptyTransform");
+    let mut node = Node::new(
+        ("empty_t").try_into().expect("valid fixture ID"),
+        "EmptyTransform",
+    );
     node.transformations
         .push(uppercase_transformation("name".to_string(), true));
 

@@ -63,6 +63,25 @@ fn from_extension_unknown() {
 }
 
 #[test]
+fn from_extension_does_not_infer_a_format_from_extensionless_names() {
+    for path in [
+        "json",
+        "./json",
+        "/tmp/json",
+        "catalog.json/schema",
+        ".json",
+        "catalog/.json",
+        "pipeline.",
+    ] {
+        assert_eq!(PipelineFormat::from_extension(path), None, "{path}");
+    }
+    assert_eq!(
+        PipelineFormat::from_extension("catalog.json/.pipeline.JSON"),
+        Some(PipelineFormat::Json)
+    );
+}
+
+#[test]
 fn extension_fact_detector_accepts_supported_codec_extension() {
     let detection = detect_pipeline_format_from_extension_request(PipelineFormatExtensionRequest {
         extension: "NCL",
@@ -124,6 +143,18 @@ fn from_name_roundtrip() {
 }
 
 #[test]
+fn from_name_ignores_surrounding_whitespace() {
+    assert_eq!(
+        PipelineFormat::from_name(" JSON "),
+        Some(PipelineFormat::Json)
+    );
+    assert_eq!(
+        PipelineFormat::from_name("\tNCL\n"),
+        Some(PipelineFormat::Nickel)
+    );
+}
+
+#[test]
 fn from_name_long_forms() {
     assert_eq!(
         PipelineFormat::from_name("nickel"),
@@ -165,7 +196,8 @@ fn json_pipeline_spec_roundtrip_preserves_durable_contract() {
 #[test]
 fn json_pipeline_compatibility_wrapper_uses_durable_spec_contract() {
     let spec = sample_pipeline_spec();
-    let mut pipeline = seaglass_types::pipeline::Pipeline::from_durable_spec(&spec);
+    let mut pipeline = seaglass_types::pipeline::Pipeline::from_durable_spec(&spec)
+        .expect("valid durable spec should convert");
     pipeline.file_loaded = true;
     pipeline.selected_node_id = Some(SELECTED_NODE_ID.to_string());
 

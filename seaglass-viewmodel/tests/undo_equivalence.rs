@@ -86,7 +86,7 @@ struct NodeFixture<'a> {
 }
 
 fn make_node(fixture: NodeFixture<'_>) -> Node {
-    let mut n = Node::new(fixture.id, fixture.name);
+    let mut n = Node::new((fixture.id).try_into().expect("valid fixture ID"), fixture.name);
     n.input_source = InputSource::Original;
     n.position = Some(Position::new(100.0, 200.0));
     n
@@ -123,7 +123,7 @@ fn seed_pipeline() -> Pipeline {
         id: "node_2",
         name: "Second",
     });
-    n2.input_source = InputSource::Node("node_1".to_string());
+    n2.input_source = InputSource::Node(("node_1".to_string()).try_into().expect("valid fixture ID"));
 
     p.pipeline = vec![n1, n2];
     p.force_rebuild_index();
@@ -253,6 +253,7 @@ fn equiv_create_connection() {
         name: "Second",
     });
     n2.input_source = InputSource::File;
+    n2.transformations.push(make_transform("col_a", 0));
     p.pipeline = vec![n1, n2];
     p.force_rebuild_index();
     debug_assert!(p.pipeline.iter().any(|node| node.id == "node_1"));
@@ -279,7 +280,7 @@ fn equiv_change_node_input_source() {
     assert_heads_undo_restores_seed("ChangeNodeInputSource", seed_pipeline(), || {
         Box::new(ChangeNodeInputSourceCommand::new_at(
             "node_2",
-            "file",
+            InputSource::File,
             merge_instant(),
             fixed_timestamp(),
         ))

@@ -11,10 +11,11 @@ workspace = true
 [dependencies]
 # Workspace crates
 seaglass-agent-session = { path = "../seaglass-agent-session" }
-seaglass-nickel = { path = "../seaglass-nickel" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel" }
 seaglass-types = { path = "../seaglass-types" }
 seaglass-transformations = { path = "../seaglass-transformations" }
 seaglass-data-io = { path = "../seaglass-data-io" }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
 seaglass-runtime = { path = "../seaglass-runtime" }
 
 # HTTP/3 over iroh
@@ -51,7 +52,6 @@ web-time = { workspace = true }
 http-body-util = "0.1"
 seaglass-test-time = { path = "../test-support/seaglass-test-time" }
 tower = { version = "0.5", features = ["util"] }
-tempfile = "3"
 
 [[bin]]
 name = "seaglass-daemon"

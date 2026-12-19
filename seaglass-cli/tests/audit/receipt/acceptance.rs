@@ -11,3 +11,4 @@ include!("acceptance/part1.rs");
 include!("acceptance/part2.rs");
 include!("acceptance/part3.rs");
 include!("acceptance/part4.rs");
+include!("acceptance/part5.rs");

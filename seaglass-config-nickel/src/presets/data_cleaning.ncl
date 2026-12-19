@@ -17,8 +17,8 @@ let V = import "validations.ncl" in
   # User must supply these via merge
   columns | not_exported,
 
-  # Optional IO config — defaults to CSV
-  io | not_exported | default = {
+  # Optional IO config — defaults to CSV and stays exported in the generated pipeline.
+  io | default = {
     input_files = ["input.csv"],
     output_file = "output.csv",
     input_format = "csv",

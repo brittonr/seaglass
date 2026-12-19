@@ -39,10 +39,18 @@ status = 'active'
 email IS NOT NULL
 ```
 
-For columns with special characters or spaces, use backticks:
+For columns with special characters or spaces, quote the name with backticks or double quotes. Both name a column; string literals use single quotes (see [Literals](#literals)):
 ```sql
 `customer name` = 'John Doe'
-`price (USD)` > 100
+"price (USD)" > 100
+```
+
+Inside a backtick-quoted name, double a backtick to represent one literal backtick. Inside a double-quoted name, double a double quote. The other quote character remains literal. Unterminated quoted names are syntax errors, not automatically repaired names:
+
+```sql
+`a``b` = 7       -- column named a`b
+`a"b` = 99      -- column named a"b
+"a""b" = 99     -- the same a"b column, using double quotes
 ```
 
 ### Literals
@@ -55,9 +63,8 @@ The language supports various literal types:
 -17                   -- Negative integer
 1.23e-4              -- Scientific notation
 
--- Strings (single or double quotes)
+-- Strings (single quotes; a double-quoted "name" is a column, not a string)
 'Hello, World!'
-"Another string"
 'It''s escaped'      -- Escape quotes by doubling
 
 -- Booleans
@@ -70,9 +77,9 @@ FALSE
 NULL
 null                 -- Case insensitive
 
--- Dates
-'2024-07-18'         -- ISO date format
-'2024-07-18T10:30:00' -- ISO datetime format
+-- Dates (no literal syntax: a quoted ISO value is a string)
+'2024-07-18'         -- String; two strings compare as text
+CAST('2024-07-18' AS DATE)  -- Date
 ```
 
 ### Comments
@@ -81,6 +88,15 @@ null                 -- Case insensitive
 /* This is a 
    multi-line comment */
 ```
+
+Line comments run to the next newline or the end of the expression. Block comments may be nested; an unterminated block comment is a syntax error. Quotes, backticks, brackets and dialect keywords inside comments are comment text, not expression syntax. Comments can appear inside a bracketed IN list or between IN and its opening bracket:
+
+```sql
+text /* an apostrophe ' is just comment text */ MATCHES 'é%'
+value IN /* list note */ [1, /* ] stays inside the comment */ 7]
+```
+
+Comment markers inside string literals or quoted column names remain literal data.
 
 ## Data Types
 
@@ -91,9 +107,9 @@ Seaglass supports the following data types:
 | `Boolean` | True/false values | `true`, `false` |
 | `Integer` | 64-bit signed integers | `42`, `-17`, `0` |
 | `Float` | 64-bit floating point | `3.14`, `-2.5`, `1.23e-4` |
-| `String` | UTF-8 text | `'hello'`, `"world"` |
-| `Date` | Calendar date | `'2024-07-18'` |
-| `DateTime` | Date with time | `'2024-07-18T10:30:00'` |
+| `String` | UTF-8 text | `'hello'` |
+| `Date` | Calendar date | `CAST('2024-07-18' AS DATE)` |
+| `DateTime` | Date with time | `CAST(created_at AS TIMESTAMP)` |
 | `Null` | Absence of value | `NULL` |
 
 ## Operators
@@ -157,25 +173,25 @@ NOT (price > 100) OR (discount > 0.2)
 ### String Concatenation
 
 ```sql
--- Using || operator
+-- Using || operator (both operands must be strings)
 first_name || ' ' || last_name
-'Customer: ' || customer_id
+'Customer: ' || CAST(customer_id AS STRING)
 address || ', ' || city || ', ' || state || ' ' || zip
 
 -- Building formatted strings
-'$' || ROUND(price, 2)
+'$' || CAST(ROUND(price, 2) AS STRING)
 ```
 
 ### Operator Precedence
 
 From highest to lowest precedence:
 1. Parentheses `()`
-2. Unary operators: `-`, `+`, `NOT`
+2. Unary operators: `-`, `+`
 3. Multiplication, Division, Modulo: `*`, `/`, `%`
-4. Addition, Subtraction: `+`, `-`
-5. String concatenation: `||`
+4. String concatenation: `||`
+5. Addition, Subtraction: `+`, `-`
 6. Comparison: `=`, `!=`, `<`, `<=`, `>`, `>=`, `LIKE`, `MATCHES`, `IN`, `BETWEEN`, `IS`
-7. Logical NOT: `NOT`
+7. Logical NOT: `NOT` (`NOT qty = 0` means `NOT (qty = 0)`)
 8. Logical AND: `AND`
 9. Logical OR: `OR`
 
@@ -187,8 +203,25 @@ The shared Polars-backed expression translator currently supports the tested sub
 
 ```sql
 -- Case conversion
-UPPER(name)                     -- 'john' → 'JOHN'
+UPPER(name)                     -- 'john' → 'JOHN' (UCASE alias)
+ASCII(name)                     -- First character code
+CHR(65)                         -- 'A' (CHAR/NCHAR alias)
+REPEAT('ab', 3)                 -- 'ababab' (REPLICATE alias)
+SPACE(3)                        -- '   '
+INITCAP('hello WORLD')          -- 'Hello World'
+TRANSLATE('abc', 'ab', 'xy')    -- 'xyc'
+LOWER(name)                     -- 'JOHN' → 'john' (LCASE alias)
 LOWER(email)                    -- 'John@EXAMPLE.COM' → 'john@example.com'
+LEFT(code, 3)                   -- First three characters
+RIGHT(code, 2)                  -- Last two characters
+REVERSE(code)                   -- Reversed characters
+STARTS_WITH(code, 'A')          -- Prefix check
+ENDS_WITH(code, 'Z')            -- Suffix check
+CONTAINS(code, 'AG')            -- Substring check
+INSTR(code, 'AG')               -- Substring position
+CHARINDEX('AG', code)           -- SQL Server substring position
+LPAD(code, 5, '0')              -- Left pad with zeroes
+RPAD(code, 5, '0')              -- Right pad with zeroes
 
 -- Trimming spaces
 TRIM(comment)                   -- '  hello  ' → 'hello'
@@ -197,12 +230,16 @@ RTRIM(text)                     -- 'hello  ' → 'hello'
 
 -- Length
 LENGTH(description)             -- Returns character count
+OCTET_LENGTH(description)       -- Returns byte count
+BIT_LENGTH(description)         -- Returns bit count
 CHAR_LENGTH(description)        -- Alias for LENGTH
 LENGTH(TRIM(name))              -- Combine with other functions
 
--- Substring
+-- Substring and splitting
 SUBSTRING(phone, 1, 3)          -- Extract area code
 SUBSTR(name, 2, 3)              -- 1-indexed substring alias
+SPLIT_PART(address, ',', 2)     -- 1-based part after a literal separator
+REGEXP_SPLIT_PART(address, '\\s+', 1)
 
 -- Replace
 REPLACE(phone, '-', '')         -- Remove dashes
@@ -212,20 +249,39 @@ REPLACE(text, 'old', 'new')     -- Replace all occurrences
 CONCAT(first, ' ', last)        -- Alternative to ||
 ```
 
-Registry-only/planned string helpers such as `SPLIT`, `CONCAT_WS`, and `POSITION` must not be documented as shared-engine executable support until translator tests exist.
+`CONCAT` is the two-argument spelling of `||` in this engine: a null argument
+makes the result null (`CONCAT(g, 'x')` on a null `g` is null, and `COALESCE`
+is how you give it a default). PostgreSQL's `CONCAT` instead treats null as an
+empty string, so a query copied from there can differ on null rows.
+
+`CONCAT_WS(separator, ...values)` joins values with a literal separator and skips null values; a NULL separator makes the result NULL. `POSITION(substring IN text)` returns the 1-based character position, or 0 when absent; the substring may be any string expression, and either null input makes the result null. `SPLIT_PART(text, separator, n)` and `REGEXP_SPLIT_PART(text, pattern, n)` return the positive 1-based part, NULL when the part is out of range or the index is non-positive/null, and NULL for a null input. A literal empty `SPLIT_PART` separator is refused (PostgreSQL errors on it); an empty regex pattern splits into characters, as PostgreSQL does. `SPLIT(text, separator)` and `REGEX_SPLIT(text, pattern)` return list columns; `LIST_JOIN(list, separator[, null_replacement])` joins them back to text, stringifying numeric or temporal list elements; `ARRAY_JOIN` filters nulls unless a replacement is given. CSV sinks cannot publish a list column, so use `SPLIT_PART` or `LIST_JOIN` when the result must be scalar; Parquet/JSON can carry the list directly.
 
 ### Numeric Functions
 
 ```sql
 -- Basic math
 ABS(balance)                    -- Absolute value: -10 → 10
+GREATEST(a, b, ...)             -- Greatest non-null value
+LEAST(a, b, ...)                -- Least non-null value
 ROUND(price, 2)                 -- Round to 2 decimals: 3.14159 → 3.14
 FLOOR(rating)                   -- Round down: 4.7 → 4
 CEIL(rating)                    -- Round up: 4.2 → 5
 
 -- Advanced math
 SQRT(value)                     -- Square root
+CBRT(value)                     -- Cube root
 POWER(base, exponent)           -- Exponentiation: POWER(2, 3) → 8
+SIGN(value)                     -- -1, 0, or 1
+EXP(value)                      -- e raised to the value
+PI()                            -- π
+TRUNC(value, 2)                 -- Truncate toward zero
+MOD(a, b)                       -- Remainder
+DEGREES(radians)                -- Radians to degrees
+RADIANS(degrees)                -- Degrees to radians
+LOG(base, value)                -- Logarithm in a base
+SIN(value), COS(value), TAN(value) -- Trigonometry
+SINH(value), COSH(value), TANH(value) -- Hyperbolic
+COT(value), SEC(value), CSC(value) -- Reciprocal trig
 
 -- Examples
 ROUND(price * 1.08, 2)          -- Add 8% tax and round
@@ -233,7 +289,7 @@ ABS(target - actual)            -- Distance from target
 CEIL(items / items_per_box)     -- Number of boxes needed
 ```
 
-`LOG`, `LN`, `LOG10`, `LOG2`, and `CEILING` are registry-only/planned for the shared engine and currently fail closed with explicit diagnostics.
+`LN(x)` is the natural logarithm, `LOG10(x)` and `LOG(x)` base 10, and `LOG2(x)` base 2; text arguments are trimmed and parsed as floats. `CEILING` runs as an alias for `CEIL`.
 
 ### Date/Time Functions
 
@@ -241,6 +297,8 @@ Time-dependent functions require an explicit shell-owned timestamp context via `
 
 ```sql
 -- Extraction
+STRFTIME(created_at, '%Y-%m')   -- Format as 2024-05
+STRPTIME('2024-05-15', '%Y-%m-%d') -- Parse a datetime
 YEAR(created_at)                -- Extract year: 2024
 MONTH(birth_date)               -- Extract month: 1-12
 DAY(event_date)                 -- Extract day: 1-31
@@ -258,14 +316,17 @@ YEAR(NOW()) - YEAR(birth_date)  -- Approximate age
 MONTH(order_date) = MONTH(NOW()) -- Orders this month
 ```
 
-`TODAY`, `DATE_ADD`, and `DATE_DIFF` are registry-only/planned for the shared engine until executable translator tests exist.
+`DATE_ADD(date, days)` adds whole days, `DATE_SUB(date, days)` subtracts them, and `DATE_DIFF(end, start)` returns whole days between two dates; `DATEDIFF('unit', start, end)` accepts day, week, hour, minute, second, millisecond, microsecond, nanosecond, month, quarter, or year; `DATEADD('unit', count, value)` accepts day, week, hour, minute, second, millisecond, microsecond, nanosecond, month, quarter, or year; calendar units accept runtime counts. `TODAY()` runs as an alias for `CURRENT_DATE`.
+
+`DATE`, `MAKE_DATE`, `MAKE_TIMESTAMP`, `TIME`, `CENTURY`, `DECADE`, `MONTHNAME`, `DAYNAME`, `YEAR`, `MONTH`, `DAY`, `HOUR`, `MINUTE`, `SECOND`, `MILLISECOND`, `MICROSECOND`, `NANOSECOND`, `QUARTER`, `WEEK`/`ISOWEEK`, `ISOYEAR`, `DAYOFYEAR`/`DOY`, and `WEEKDAY`/`DAYOFWEEK`/`DOW`/`ISODOW` need a Date or DateTime value; `WEEKDAY` is ISO (Monday=1); `LAST_DAY`/`MONTH_END` and `MONTH_START` return month boundaries; `WEEK_START`/`WEEK_END` return Monday/Sunday; `YEAR_START`/`YEAR_END` return January 1 and December 31; `QUARTER_START`/`QUARTER_END` return the quarter boundaries; `UNIX_TIMESTAMP`/`EPOCH` return epoch seconds; `FROM_UNIXTIME` and `TO_TIMESTAMP` convert epoch seconds to a datetime; `TO_TIMESTAMP(text, format)` parses formatted text; `EXTRACT(part FROM value)`, `DATE_PART('part', value)`, and SQL Server's `DATEPART(part, value)` support year, ISO year, month, week, day, day of week, day of year, hour, minute, second, quarter, and epoch. A CSV date column loads as text and fails with the error "year operation not supported for dtype str", so convert it first: `YEAR(CAST(order_date AS DATE))`, or apply a `ToDate` transformation earlier in the node.
+
 ### Aggregate Functions
 
 ```sql
 -- Basic aggregates
-COUNT()                         -- Count all rows
+COUNT(*)                        -- Count all rows
 COUNT(customer_id)              -- Count non-null values
-COUNT_DISTINCT(customer_id)     -- Count unique values
+COUNT(DISTINCT customer_id)     -- Count unique non-null values
 
 SUM(amount)                     -- Total
 AVG(price)                      -- Average
@@ -273,15 +334,15 @@ MIN(price)                      -- Minimum
 MAX(price)                      -- Maximum
 
 -- Statistical
-STDDEV(price)                   -- Standard deviation
-VARIANCE(rating)                -- Variance
+STDDEV(price)                   -- Sample standard deviation
+VARIANCE(rating)                -- Sample variance
 MEDIAN(age)                     -- Median value
 MODE(category)                  -- Most common value
 
 -- Advanced statistical
 PERCENTILE(salary, 0.25)        -- First quartile
 PERCENTILE(salary, 0.75)        -- Third quartile
-QUARTILE(score)                 -- Quartile assignment
+QUARTILE(score, 2)              -- Quartile value (0=min, 1=Q1, 2=median, 3=Q3, 4=max)
 
 -- Null handling
 COUNT_NULL(email)               -- Count null values
@@ -292,29 +353,33 @@ CORR(price, demand)             -- Correlation coefficient
 COVAR(x, y)                     -- Covariance
 ```
 
+`STDDEV_POP` and `VAR_POP` divide by the row count instead of the row count minus one. `COUNT_DISTINCT(x)` is accepted as a function and as the `COUNT(DISTINCT x)` form, including multiple arguments, with partition-window forms; `MODE(x)` returns the most frequent value; `STRING_AGG(x, separator ORDER BY ...)` concatenates non-null text with a literal separator and optional ordering; its window form concatenates the whole partition in the same order. `ARRAY_AGG(x)` collects values into a list, including NULL elements; `DISTINCT` collapses duplicates but keeps one NULL. Use `LIST_JOIN` before a CSV sink. `ARRAY_AGG(x ORDER BY ... LIMIT n)` orders the list and keeps the first n values; the limit must be a literal non-negative integer. `PERCENTILE(x, p)` returns the linear-interpolated quantile for `p` from 0 through 1. `COUNT_NULL(x)` counts nulls and `NULL_RATE(x)` returns their fraction of the rows. `CORR(x, y)` is the Pearson correlation and `COVAR(x, y)` the sample covariance. `QUARTILE(x, q)` returns the linear-interpolated quartile for q 0–4 (0=minimum, 1=Q1, 2=median, 3=Q3, 4=maximum).
+
 ### Type Checking Functions
 
 ```sql
 -- Check data types
-IS_NUMERIC(value)               -- Can be converted to number?
 IS_DATE(date_string)            -- Valid date format?
 IS_DATETIME(timestamp_string)   -- Valid datetime?
 IS_BOOLEAN(flag)                -- Boolean value?
 
 -- Validation functions
 IS_EMAIL(email)                 -- Valid email format?
-IS_PHONE(phone)                 -- Valid phone number?
+IS_PHONE(phone)                 -- Valid US or international phone number?
 IS_URL(website)                 -- Valid URL?
 IS_UUID(identifier)             -- Valid UUID?
-
--- Character type checks
-IS_ALPHA(code)                  -- Letters only?
-IS_ALPHANUMERIC(id)            -- Letters and numbers only?
+IS_NUMERIC(value)               -- Numeric column or finite numeric text?
+IS_ALPHA(value)                 -- Text with letters only?
+IS_ALPHANUMERIC(value)          -- Text with letters/digits only?
 
 -- Examples
-IS_EMAIL(email) AND email NOT LIKE '%@temp%'  -- Valid non-temporary email
-IS_NUMERIC(age_str) AND TO_INT(age_str) >= 18 -- Valid adult age
+email NOT LIKE '%@temp%' AND email MATCHES '^[^@]+@[^@]+[.][a-z]{2,}$'  -- Valid non-temporary email
+CAST(age_str AS INT) >= 18      -- Adult age; text that is not a whole number becomes NULL
 ```
+
+These helpers run on the current engine and answer false, not an error, for a value that does not read as the type; `IS_DATETIME` accepts optional fractional seconds and a datetime-typed value. `IS_NUMERIC` additionally requires a finite number, and the text-format helpers answer false for non-text inputs.
+
+A scalar `SELECT` without `FROM` returns one row (`SELECT 1 AS one`). `SELECT *, extra_expr` expands the wildcard and appends the extra projections; ORDER BY ordinals resolve against that expanded list. `QUALIFY <expr>` filters the projected rows after window aliases, but the window expression must be in the SELECT list. `LIMIT n BY expr` keeps at most n projected rows per key combination after ORDER BY; its row count must be a literal. `LATERAL VIEW explode(column) alias AS name` expands a list column; `posexplode` also yields a zero-based position; `FOR UPDATE` / `FOR SHARE` are no-ops in the local engine; `DISTRIBUTE BY` is a no-op in the single-partition local engine; `CLUSTER BY` and `SORT BY` sort globally. `SELECT alias.*` expands an aliased relation; a single unaliased table can use `SELECT table.*`. `SELECT * EXCLUDE (col, ...)` and `SELECT * EXCEPT (col, ...)` remove named columns; `REPLACE (expr AS col)` and `RENAME (col AS new)` transform or rename columns in a bare wildcard projection. `SELECT DISTINCT ON (key) ... ORDER BY ...` keeps the first row per key after sorting, but is refused with GROUP BY/aggregates. `SELECT TOP n ...` and `FETCH FIRST [n] ROWS ONLY` (defaulting to one row) limit the result after ORDER BY, like `LIMIT n`; `TOP n PERCENT` and `FETCH FIRST n PERCENT ROWS ONLY` keep the first `ceil(n% of the rows)` after any `OFFSET`, and `TOP n WITH TIES` / `FETCH FIRST n ROWS WITH TIES` also keep every later row tied with the last kept row on the `ORDER BY` (not with GROUP BY, aggregates, or DISTINCT). 
 
 ### Window Functions
 
@@ -345,6 +410,8 @@ LAG(revenue, 1) / revenue - 1   -- Period-over-period growth
 RANK() <= 10                    -- Top 10 filter
 ```
 
+Window functions take `OVER (PARTITION BY ... ORDER BY ...)` with any number of ordering keys. Ranking (`ROW_NUMBER`, `RANK`, `DENSE_RANK`, `PERCENT_RANK`, `CUME_DIST`, `NTILE`), navigation (`LAG`/`LEAD` with a literal or per-row offset and an optional default), and value functions (`FIRST_VALUE`, `LAST_VALUE`, `NTH_VALUE`, with `IGNORE NULLS`) run over any `ROWS` frame. Aggregates (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `STDDEV`/`VARIANCE` and their `_SAMP`/`_POP` forms, `BOOL_AND`/`BOOL_OR`/`EVERY`) run over the whole partition, as running totals with an `ORDER BY`, and over sliding `ROWS` frames; `SUM`/`COUNT`/`AVG` and the variance family also accept `GROUPS` frames, and `COUNT`/`SUM`/`AVG(DISTINCT ...)` work over partitions and running frames. `RANGE` frames with numeric offsets work for the sum-based aggregates with one numeric ordering key. The [SQL capability inventory](sql-capability-inventory.md) lists the exact rules.
+
 ### Pattern Matching Functions
 
 ```sql
@@ -366,6 +433,8 @@ REGEX_EXTRACT(email, '@(.+)')   -- Extract domain
 REGEX_REPLACE(phone, '[^0-9]', '') -- Keep only digits
 SIMILARITY_SCORE(input_address, canonical_address) > 0.8
 ```
+
+`REGEX_MATCH`/`REGEXP_MATCH`/`REGEXP_LIKE`/`RLIKE`, `REGEXP_INSTR`, `REGEX_EXTRACT`/`REGEXP_EXTRACT`/`REGEXP_SUBSTR`, and `REGEX_REPLACE`/`REGEXP_REPLACE`; reports whether the pattern occurs anywhere in the text; `REGEX_REPLACE(text, pattern, replacement)` replaces every match; `REGEX_EXTRACT(text, pattern)` returns the first whole match; `REGEX_EXTRACT_ALL(text, pattern)` returns a list of all matches (use `LIST_JOIN` before a CSV sink); `REGEX_COUNT(text, pattern)` counts non-overlapping matches; `LIST_LEN(list)` counts a list's values; `ARRAY[...]` builds a list per row; `ARRAY_REPEAT(value, n)` builds a list of repeated values with a non-negative count; `ARRAY_RANGE(start, end[, step])` builds an integer range with a non-zero step; `ARRAY_SUM`, `ARRAY_AVG`, `ARRAY_MEDIAN`, `ARRAY_STD`, `ARRAY_VAR`, `ARRAY_MIN`, and `ARRAY_MAX` aggregate list values; `ARRAY_FIRST`, `ARRAY_LAST`, `ARRAY_SHIFT`, `ARRAY_GATHER`, and `ARRAY_DIFF` alias list helpers; `LIST_TO_ARRAY(list, width)` converts a list to a fixed-width array with a positive width; `ARRAY_TO_LIST(array)` converts it back; `ARRAY_COMPACT`, `ARRAY_REVERSE`, and `ARRAY_SLICE` alias list transforms; `ARRAY_FLATTEN` removes one nesting level; `ARRAY_CONCAT(a, b, ...)` concatenates two or more lists; `ARRAY_APPEND` and `ARRAY_PREPEND` add one value; `ARRAY_INSERT(array, position, value)` inserts at a positive 1-based position; `ARRAY_FILL_NULL`, `ARRAY_REPLACE`, `ARRAY_COUNT`, and `ARRAY_NULL_COUNT` alias list helpers; `ARRAY_REMOVE(array, value)` removes matching values and removes nulls when the value is NULL; `ARRAY_SIZE` and `CARDINALITY` alias list length; `ARRAY_LENGTH`, `ARRAY_GET`, `ARRAY_CONTAINS`, `ARRAY_JOIN`, `ARRAY_SORT`, `ARRAY_DISTINCT`, `ARRAY_POSITION`, `ARRAY_UNION`, `ARRAY_INTERSECT`, and `ARRAY_EXCEPT` alias the list helpers; `LIST_GET(list, n)` returns a positive 1-based value or NULL past the end; `LIST_CONTAINS(list, value)` tests membership; `LIST_SORT(list[, descending])` sorts list values, descending when the literal flag is TRUE; `LIST_HEAD(list, n)`/`LIST_TAIL(list, n)` keep the first/last n values; `LIST_DROP_NULLS(list)` removes null elements; `LIST_SLICE(list, start, length)` takes a positive 1-based start and a non-negative length; `LIST_SUM`/`LIST_MEAN`/`LIST_MIN`/`LIST_MAX` and sample `LIST_MEDIAN`/`LIST_STD`/`LIST_VAR` reduce numeric lists; `LIST_FIRST`/`LIST_LAST` return endpoints, `LIST_ARG_MIN`/`LIST_ARG_MAX` return 1-based positions, and `LIST_UNIQUE` removes duplicates; `LIST_UNION`/`LIST_INTERSECT`/`LIST_DIFFERENCE` combine two lists as sets; `LIST_REVERSE` reverses a list; `LIST_FILL_NULL(list, value)` replaces null elements; `LIST_REPLACE(list, old, new)` replaces matching values; `LIST_COUNT(list, value)` counts matches; `LIST_SYMMETRIC_DIFFERENCE(a, b)` keeps values in only one list; `LIST_SHIFT(list, n)` shifts values and pads with null; `LIST_GATHER_EVERY(list, n[, offset])` takes every nth value; `LIST_NULL_COUNT(list)` counts null elements; `LIST_POSITION(list, value)` returns a one-based position or null; `LIST_GATHER(list, indices)` gathers list values by index; `LIST_DIFF(list, n)` subtracts values n positions apart; `SOUNDEX(text)` returns the standard four-character Soundex code, or NULL when the text has no ASCII letters. `LEVENSHTEIN(left, right)` returns the character-level edit distance, or NULL when either input is NULL or not text. `SIMILARITY_SCORE(left, right)` returns `1 - distance / longest length` (1 for identical or both-empty text, 0 for one empty side), or NULL on the same inputs. `FUZZY_MATCH(left, right)` is true when that score is at least 0.8, false for null or non-text inputs, and true for two empty strings. `REGEX_SPLIT` returns a list of string pieces. The `MATCHES` operator remains the whole-value regular-expression test; `RegexExtract` and `RegexReplace` transformations handle whole columns ([regex.md](regex.md)).
 
 ## CASE Expressions
 
@@ -483,7 +552,7 @@ code LIKE '%_2023'              -- Codes ending with _2023
 code LIKE 'ABC_123'             -- ABCD123, ABCE123, etc.
 phone LIKE '555-___-____'       -- Specific phone format
 
--- Case sensitivity (implementation dependent)
+-- LIKE is case-sensitive; lowercase the value for a case-insensitive search
 LOWER(name) LIKE '%smith%'      -- Case-insensitive search
 
 -- NOT LIKE
@@ -492,7 +561,11 @@ email NOT LIKE '%@temporary%'   -- Exclude temporary emails
 
 ### MATCHES Operator
 
-Regular expression pattern matching:
+Regular expression pattern matching. The pattern must match the **whole value** (the engine
+anchors it), so `name MATCHES 'A'` accepts only a value that is exactly `A`; write
+`name MATCHES '.*A.*'` to find `A` inside a longer value. The `^` and `$` in the examples
+below are therefore optional, and a prefix pattern needs `.*` after it (`'^A.*$'`, or just
+`'A.*'`):
 
 ```sql
 -- Email validation
@@ -555,8 +628,8 @@ price BETWEEN 10.00 AND 99.99   -- Mid-range pricing
 score BETWEEN 0 AND 100         -- Valid percentage
 
 -- Date ranges
-order_date BETWEEN '2024-01-01' AND '2024-12-31'  -- This year
-created_at BETWEEN TODAY() - INTERVAL 7 DAY AND TODAY()
+order_date BETWEEN '2024-01-01' AND '2024-12-31'  -- Text column of ISO dates: compared as text
+CAST(order_date AS DATE) BETWEEN CAST('2024-01-01' AS DATE) AND CURRENT_DATE  -- Compared as dates, up to today
 
 -- NOT BETWEEN
 temperature NOT BETWEEN -40 AND 140  -- Abnormal reading
@@ -592,7 +665,7 @@ CASE
 END
 
 -- Combining with other conditions
-email IS NOT NULL AND IS_EMAIL(email)
+email IS NOT NULL AND email MATCHES '^[^@]+@[^@]+[.][a-z]{2,}$'
 price IS NULL OR price <= 0
 ```
 
@@ -626,41 +699,42 @@ COALESCE(
 )
 ```
 
+Like `CASE`, `COALESCE` unifies argument types before choosing a value: a string argument makes the result a string, numeric/boolean and Date/Datetime families promote, and a temporal value mixed with a number uses the numeric representation (a `DATE` becomes its day count). Unsupported combinations fail closed with a type error.
+
 ### NULLIF Function
 
-Returns NULL if two values are equal:
+`NULLIF(a, b)` returns NULL if two values are equal, otherwise the first value; a NULL input or comparison returns the first value. The `CASE` form below is equivalent:
 
 ```sql
 -- Basic usage
-NULLIF(status, 'unknown')       -- NULL if status is 'unknown'
-NULLIF(age, 0)                  -- NULL if age is 0
+CASE WHEN status = 'unknown' THEN NULL ELSE status END  -- NULL if status is 'unknown'
+CASE WHEN age = 0 THEN NULL ELSE age END                 -- NULL if age is 0
 
 -- Avoiding division by zero
-total / NULLIF(count, 0)        -- NULL instead of error
+total / CASE WHEN count = 0 THEN NULL ELSE count END     -- NULL instead of an error
 
 -- Cleaning data
-NULLIF(TRIM(comment), '')       -- NULL if empty string
-NULLIF(LOWER(response), 'n/a')  -- NULL if N/A
+CASE WHEN TRIM(comment) = '' THEN NULL ELSE TRIM(comment) END  -- NULL if empty string
+CASE WHEN LOWER(response) = 'n/a' THEN NULL ELSE response END  -- NULL if N/A
 
 -- In calculations
-AVG(NULLIF(rating, 0))          -- Exclude zero ratings
+AVG(CASE WHEN rating = 0 THEN NULL ELSE rating END)      -- Exclude zero ratings
 ```
 
 ### IF / IIF Functions
 
-Conditional NULL handling:
+`IF(condition, true_value, false_value)` and its alias `IIF` select a branch; `IFNULL(value, fallback)` and `NVL` choose the first non-null argument. They run on the current engine and are equivalent to the `CASE`/`COALESCE` forms shown below:
 
 ```sql
--- IF function (if available)
-IF(condition, true_value, false_value)
-IF(age >= 18, 'Adult', 'Minor')
+-- IF / IIF
+CASE WHEN age >= 18 THEN 'Adult' ELSE 'Minor' END
 
--- IFNULL / NVL (NULL handling)
-IFNULL(email, 'No email')
-NVL(phone, 'No phone')
+-- IFNULL / NVL
+COALESCE(email, 'No email')
+COALESCE(phone, 'No phone')
 
 -- Combining with other logic
-IFNULL(
+COALESCE(
   CASE
     WHEN score >= 90 THEN 'A'
     WHEN score >= 80 THEN 'B'
@@ -672,70 +746,50 @@ IFNULL(
 
 ## Type Conversion
 
-### Explicit Conversion Functions
+### Explicit Conversion with CAST
+
+`CAST(value AS type)` is the conversion the current engine runs. The target types are `INT`/`INTEGER`, `FLOAT`/`DOUBLE`, `STRING`/`VARCHAR`, `BOOLEAN`, `DATE`, and `TIMESTAMP`. Numeric, boolean, and text values cast to `BOOLEAN`; text uses the `ToBoolean` default spellings and an unknown spelling becomes NULL, while date/datetime values are refused.
 
 ```sql
--- To Integer
-TO_INT('42')                    -- String to integer
-TO_INT(3.14)                   -- Float to integer (truncates)
-TO_INT(true)                   -- Boolean to integer (1)
-
--- To Float
-TO_FLOAT('3.14')               -- String to float
-TO_FLOAT(42)                   -- Integer to float
-
--- To String
-TO_STRING(42)                  -- Number to string
-TO_STRING(true)                -- Boolean to string
-TO_STRING(TODAY())             -- Date to string
-
--- To Date/DateTime
-TO_DATE('2024-07-18')          -- String to date
-TO_DATE('07/18/2024', 'MM/DD/YYYY')  -- With format
-TO_DATETIME('2024-07-18 10:30:00')
-
--- To Boolean
-TO_BOOLEAN('true')             -- String to boolean
-TO_BOOLEAN(1)                  -- Number to boolean
-TO_BOOLEAN('yes')              -- Various true values
+CAST(age_string AS INT)         -- '42' → 42; text that is not a whole number becomes NULL
+CAST(price AS INT)              -- 10.5 → 10 (truncates)
+CAST(quantity AS FLOAT)         -- 3 → 3.0
+CAST(order_id AS STRING)        -- 3 → '3'
+CAST(active AS INT)             -- true → 1
+CAST(order_date AS DATE)        -- '2024-07-18' → date; text that is not a date fails the run
+CAST(created_at AS TIMESTAMP)   -- '2024-07-18' → 2024-07-18 00:00:00
 ```
 
-### Safe Conversion with TRY_CAST
+A `CAST` to `DATE` takes no format: `CAST(order_date AS DATE FORMAT 'MM/DD/YYYY')` is refused instead of being read with a different layout. The cast works out the layout from the text itself: `YYYY-MM-DD`, slashed `YYYY/MM/DD`, dotted `YYYY.MM.DD`, and day-first `DD/MM/YYYY`, `DD-MM-YYYY`, or `DD.MM.YYYY`. When the first component is not a four-digit year, the value reads day-first: `01/02/2024` is 1 February, while `2024/01/02` is 2 January. A month-first `03/25/2024` therefore fails with "Invalid date format". A `CAST` to `DATETIME`/`TIMESTAMP` follows the same date layouts, accepts a space or `T` between the date and time, allows the seconds to be omitted (they become zero), and truncates fractional seconds beyond microseconds. Typed literals such as `TIMESTAMP '2024-01-15 10:30:00.123'` use the same datetime parser and accept fractional seconds. A date-only value becomes midnight. Typed `DATE '...'` and `TIMESTAMP '...'` literals remain strict ISO text, not the inferred layouts. When the text is month-first, convert it first with the `ParseDate` transformation and an explicit `format`, for example `%m/%d/%Y`.
+
+`TO_INT`, `TO_FLOAT`/`TO_NUMBER`, and `TO_STRING` cast to the corresponding type; `TO_DATE` and `TO_DATETIME` use the same inferred layouts as `CAST`, or an optional explicit format; `TO_BOOLEAN` parses the same default spellings as `CAST(... AS BOOLEAN)`. The `ToInt`, `ToFloat`, `ToString`, `ToDate`, `ToDateTime`, and `ToBoolean` transformations convert whole columns.
+
+### Safe Conversion
+
+`TRY_CAST` returns NULL instead of failing when a value cannot be converted, including date/datetime parsing (the temporal forms use the ISO `%Y-%m-%d` and `%Y-%m-%d %H:%M:%S` layouts). A `CAST` to `INT` or `FLOAT` already yields NULL for text that does not parse, so `CAST(postal_code AS INT) IS NOT NULL` selects the numeric values. A `CAST` to `DATE` fails the run on text that is not a date, even inside a `CASE` that tests `IS_DATE` first, because every branch is evaluated for every row. Use `IS_DATE(value)` to find such values and convert the column with the `ToDate` transformation once it is clean, or use `TRY_CAST`.
 
 ```sql
--- Returns NULL on conversion failure
-TRY_CAST(age_string AS INTEGER)
-TRY_CAST(date_string AS DATE)
-TRY_CAST(price_string AS FLOAT)
-
--- Usage in conditions
-CASE
-  WHEN TRY_CAST(value AS INTEGER) IS NOT NULL THEN 'numeric'
-  WHEN TRY_CAST(value AS DATE) IS NOT NULL THEN 'date'
-  ELSE 'text'
-END
-
--- Filtering valid conversions
-TRY_CAST(postal_code AS INTEGER) IS NOT NULL  -- Numeric postal codes only
+CAST(postal_code AS INT) IS NOT NULL   -- Numeric postal codes only
+IS_DATE(date_string)                   -- false, not an error, for text that is not a date
 ```
 
 ### Implicit Conversion
 
+There is no implicit conversion between text, numbers, and dates.
+
 ```sql
--- Automatic string to number
-'10' + 5                        -- 15 (if supported)
+'10' + 5                        -- error: Operator + requires numeric operands
+age > '18'                      -- error: Cannot compare Integer with String
+CAST(age_string AS INT) > 18    -- Explicit conversion
 
--- Comparison with conversion
-age > '18'                      -- String converted to number
-
--- Date string comparison
-created_date > '2024-01-01'     -- String converted to date
-
--- Be explicit when possible
-TO_INT(age_string) > 18         -- Clearer intent
+-- Two strings compare as text, which orders ISO dates correctly
+created_date > '2024-01-01'                                 -- Text column of ISO dates
+CAST(created_date AS DATE) > CAST('2024-01-01' AS DATE)     -- Compared as dates
 ```
 
 ## Advanced Examples
+
+Several examples in this section and in [Common Patterns](#common-patterns) use helper names or syntax the current engine does not implement (for example `DATEDIFF`, `DAYOFWEEK`, or window ORDER BY/frames). They show the intended language, not what runs today; check a helper against the executable list in [sql-capability-inventory.md](sql-capability-inventory.md) before relying on it.
 
 ### Customer Segmentation
 
@@ -986,14 +1040,14 @@ END
 ### 4. Use Type-Safe Comparisons
 
 ```sql
--- Bad: Implicit conversion
+-- Bad: Implicit conversion (an error)
 age > '18'
 
 -- Good: Explicit types
 age > 18
 
--- Better: With validation
-IS_NUMERIC(age_string) AND TO_INT(age_string) > 18
+-- Better: Convert text explicitly (text that is not a whole number becomes NULL)
+CAST(age_string AS INT) > 18
 ```
 
 ### 5. Break Down Complex Expressions
@@ -1012,6 +1066,8 @@ END
 ```
 
 ## Common Patterns
+
+These patterns use some of the same helpers and syntax; see the note at the start of [Advanced Examples](#advanced-examples).
 
 ### Email Validation and Categorization
 

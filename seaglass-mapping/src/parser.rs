@@ -1,6 +1,4 @@
-use seaglass_mapping_core::{
-    MappingCoreParser, MappingDocumentEvaluator, MappingParseError, NickelMappingDocumentEvaluator,
-};
+use seaglass_mapping_core::{MappingCoreParser, MappingParseError};
 use seaglass_transformations::registry::GlobalTransformationRegistryProvider;
 use seaglass_transformations::registry::TransformationRegistryProvider;
 use seaglass_types::mapping_schema::MappingDocument;
@@ -23,8 +21,7 @@ impl MappingParser {
     /// Parse Nickel mapping content into a validated MappingDocument.
     /// Works on all targets (native + WASM).
     pub fn parse(content: &str) -> Result<MappingDocument, MappingParseError> {
-        let evaluator = NickelMappingDocumentEvaluator;
-        let doc = MappingCoreParser::parse_unvalidated_with_evaluator(content, &evaluator)?;
+        let doc = MappingCoreParser::parse_unvalidated(content)?;
         Self::validate_document(&doc)?;
         Ok(doc)
     }
@@ -34,20 +31,7 @@ impl MappingParser {
         content: &str,
         catalog: &C,
     ) -> Result<MappingDocument, MappingParseError> {
-        let evaluator = NickelMappingDocumentEvaluator;
-        Self::parse_with_evaluator_and_catalog(content, &evaluator, catalog)
-    }
-
-    /// Parse mapping content using explicit evaluator and transformation catalog adapters.
-    pub fn parse_with_evaluator_and_catalog<
-        E: MappingDocumentEvaluator + ?Sized,
-        C: TransformationRegistryProvider + ?Sized,
-    >(
-        content: &str,
-        evaluator: &E,
-        catalog: &C,
-    ) -> Result<MappingDocument, MappingParseError> {
-        let doc = MappingCoreParser::parse_unvalidated_with_evaluator(content, evaluator)?;
+        let doc = MappingCoreParser::parse_unvalidated(content)?;
         Self::validate_document_with_catalog(&doc, catalog)?;
         Ok(doc)
     }
@@ -98,7 +82,7 @@ pub fn extract_fields_from_schema(schema_path: &Path) -> Result<Vec<String>, Map
 #[cfg(test)]
 mod tests {
     use super::MappingParser;
-    use seaglass_mapping_core::{MappingDocumentEvaluator, MappingParseError};
+    use seaglass_mapping_core::MappingParseError;
     use seaglass_transformations::registry::{
         ArcTransformation, RegistryError, RegistryOutputMode, TransformationCategory,
         TransformationMetadata, TransformationRegistryProvider,
@@ -118,44 +102,6 @@ mod tests {
         Failing,
     }
 
-    #[derive(Debug, Clone, Copy)]
-    enum EvaluatorMode {
-        Document(&'static str),
-        Failing(&'static str),
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    struct StaticEvaluator {
-        mode: EvaluatorMode,
-    }
-
-    impl StaticEvaluator {
-        fn with_document(transform: &'static str) -> Self {
-            Self {
-                mode: EvaluatorMode::Document(transform),
-            }
-        }
-
-        fn failing(message: &'static str) -> Self {
-            Self {
-                mode: EvaluatorMode::Failing(message),
-            }
-        }
-    }
-
-    impl MappingDocumentEvaluator for StaticEvaluator {
-        fn evaluate_mapping_source(
-            &self,
-            _content: &str,
-        ) -> Result<MappingDocument, MappingParseError> {
-            match self.mode {
-                EvaluatorMode::Document(transform) => Ok(document(transform)),
-                EvaluatorMode::Failing(message) => {
-                    Err(MappingParseError::NickelError(message.to_string()))
-                }
-            }
-        }
-    }
 
     #[derive(Debug, Clone, Copy)]
     struct StaticCatalog {
@@ -249,25 +195,22 @@ mod tests {
     }
 
     #[test]
-    fn parse_with_evaluator_and_catalog_accepts_known_transform_without_global_bootstrap() {
-        let evaluator = StaticEvaluator::with_document(KNOWN_TRANSFORM);
+    fn parse_with_catalog_validates_authored_mapping_source() {
         let catalog = StaticCatalog::with_known_transform();
+        let source = r#"{
+          metadata = { name = "Customers", version = "1.0.0" },
+          source = { format = "csv" },
+          target = { format = "csv" },
+          mappings = [{ source_field = "name", target_field = "name_upper", transformation_type = "UpperCase" }],
+        }"#;
+        let document = MappingParser::parse_with_catalog(source, &catalog)
+            .expect("strict Nickel mapping should parse against catalog");
+        assert_eq!(document.mappings[0].target_field, TARGET_FIELD);
 
-        let result =
-            MappingParser::parse_with_evaluator_and_catalog("ignored", &evaluator, &catalog);
-
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn parse_with_evaluator_and_catalog_propagates_evaluator_failure() {
-        let evaluator = StaticEvaluator::failing("nickel denied");
-        let catalog = StaticCatalog::with_known_transform();
-
-        let result =
-            MappingParser::parse_with_evaluator_and_catalog("ignored", &evaluator, &catalog);
-
-        assert!(matches!(result, Err(MappingParseError::NickelError(_))));
+        let unknown = source.replace("target_field = \"name_upper\",", "target_field = \"name_upper\", legacy_field = true,");
+        let error = MappingParser::parse_with_catalog(&unknown, &catalog)
+            .expect_err("strict mapping import must reject unknown authored fields");
+        assert!(error.to_string().contains("legacy_field"), "{error}");
     }
 
     #[test]

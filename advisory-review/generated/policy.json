@@ -1,69 +1,5 @@
 {
-  "candidate_sources": [
-    {
-      "context_markers": [
-        "interaction_command_palette_open_and_dismiss",
-        "Historical slowest tests",
-        "interaction_failures"
-      ],
-      "focus": "Review whether the next E2E runtime experiment preserves coverage and has a clean rerun plan.",
-      "id": "interaction-e2e-runtime",
-      "path": "autoresearch.md",
-      "rule_id": "interaction-e2e-runtime",
-      "title": "Interaction E2E runtime rail",
-      "trigger_markers": [
-        "interaction_e2e_ms",
-        "Current best official persisted split runner"
-      ]
-    },
-    {
-      "context_markers": [
-        "Avoid already-tried shortcuts",
-        "source edit",
-        "full rail stays green"
-      ],
-      "focus": "Separate promising experiments from ideas already disproven by saved evidence.",
-      "id": "interaction-e2e-ideas",
-      "path": "autoresearch.ideas.md",
-      "rule_id": "interaction-e2e-runtime",
-      "title": "Interaction E2E next optimization ideas",
-      "trigger_markers": [
-        "Next promising direction"
-      ]
-    },
-    {
-      "context_markers": [
-        "seaglass-pipeline",
-        "seaglass-web",
-        "functional core"
-      ],
-      "focus": "Identify a narrow cleanup target and the smallest focused replay that avoids known broad-workspace blockers.",
-      "id": "tigerstyle-rollout",
-      "path": "AGENTS.md",
-      "rule_id": "tigerstyle-backlog",
-      "title": "Tiger Style rollout backlog",
-      "trigger_markers": [
-        "Tiger Style",
-        "backlog"
-      ]
-    },
-    {
-      "context_markers": [
-        "cairn validate",
-        "evidence",
-        "final status"
-      ],
-      "focus": "Check for stale evidence paths, unresolved failure transcripts, or missing sync/archive validation.",
-      "id": "cairn-evidence-hygiene",
-      "path": "AGENTS.md",
-      "rule_id": "cairn-hygiene",
-      "title": "Cairn evidence and archive hygiene",
-      "trigger_markers": [
-        "Cairn",
-        "archive"
-      ]
-    }
-  ],
+  "candidate_sources": [],
   "default_packet_dir": "target/advisory-review/packets",
   "default_report": "target/advisory-review/candidates.md",
   "generated_artifact": "advisory-review/generated/policy.json",
@@ -101,13 +37,6 @@
   "max_candidates": 6,
   "max_packet_findings": 6,
   "rules": [
-    {
-      "id": "interaction-e2e-runtime",
-      "packet_focus": "Ask for a smaller benchmark-preserving test or harness change, plus the smallest confirmation rerun.",
-      "rationale": "Interaction E2E runtime and flake-prone readiness checks benefit from focused advisory triage.",
-      "score": 90,
-      "severity": "review"
-    },
     {
       "id": "tigerstyle-backlog",
       "packet_focus": "Ask for one file-level cleanup plan with positive and negative tests and no broad all-targets claim.",

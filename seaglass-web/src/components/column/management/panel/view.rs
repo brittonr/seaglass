@@ -97,7 +97,7 @@ fn make_execute_handler(
 
 #[derive(Props, Clone, PartialEq)]
 pub struct Props {
-    pub data_frame: Option<seaglass_viewmodel::display::domain_types::SharedDataFrame>,
+    pub data_frame: Option<seaglass_viewmodel::display::domain_types::FrameHandle>,
     pub node_id: String,
     pub radio: PipelineRadio,
     pub command_history_radio: HistoryRadio,

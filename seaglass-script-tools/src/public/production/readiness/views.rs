@@ -4,7 +4,6 @@ const JSON_VIEW_PATH: &str = "docs/dogfood-public-production-readiness.json";
 const UNSUPPORTED_FAIL_CLOSED: &str = "unsupported-fail-closed";
 const PUBLIC_PRODUCTION_PROFILE: &str = "public-production";
 const NULL_GATE_MARKER: &str = "gate=null";
-#[cfg(test)]
 const SUPPORT_POLICY_FAMILY_ID: &str = "sla-support-policy";
 const READY_STATUS: &str = "ready";
 const NOT_READY_STATUS: &str = "not-ready";

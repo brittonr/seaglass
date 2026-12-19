@@ -11,3 +11,7 @@ workspace = true
 [dependencies]
 seaglass-transform-registry = { path = "../seaglass-transform-registry" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
+blake3 = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

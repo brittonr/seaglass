@@ -120,14 +120,14 @@ pub(super) fn handle_info_action(action: &super::Action) -> bool {
 fn toggle_css_theme() {
     let current_theme = crate::services::theme_service::get_current_theme();
     let new_theme = match current_theme {
-        seaglass_ui::components::theme_switcher::Theme::Light => {
-            seaglass_ui::components::theme_switcher::Theme::Dark
+        seaglass_ui::components::themes::Theme::Light => {
+            seaglass_ui::components::themes::Theme::Dark
         }
-        seaglass_ui::components::theme_switcher::Theme::Dark => {
-            seaglass_ui::components::theme_switcher::Theme::Warm
+        seaglass_ui::components::themes::Theme::Dark => {
+            seaglass_ui::components::themes::Theme::Warm
         }
-        seaglass_ui::components::theme_switcher::Theme::Warm => {
-            seaglass_ui::components::theme_switcher::Theme::Light
+        seaglass_ui::components::themes::Theme::Warm => {
+            seaglass_ui::components::themes::Theme::Light
         }
     };
     crate::services::theme_service::apply_theme(new_theme);

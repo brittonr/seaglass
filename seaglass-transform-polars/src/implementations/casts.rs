@@ -1,6 +1,6 @@
 //! Functional core: strongly-typed data types for casting operations
 //!
-//! Tiger Style: Replace stringly-typed APIs with enums for compile-time safety.
+//! Replace stringly-typed APIs with enums for compile-time safety.
 //! This module provides the `CastDataType` enum to replace string-based type
 //! matching in conditional casting operations.
 
@@ -16,7 +16,6 @@ pub struct ParseCastDataTypeError(pub String);
 
 /// Data types supported for casting operations.
 ///
-/// Tiger Style: Use enums instead of stringly-typed APIs.
 /// This enum provides compile-time safety for type casting operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CastDataType {

@@ -8,9 +8,14 @@
 //! Tests the full executor path: build Pipeline with source nodes, wire up
 //! join_source, execute, verify output row counts and column presence.
 
+use chrono::{TimeZone, Utc};
 use polars::prelude::*;
 use seaglass_dataframe_model::shared_df::IntoSharedDataFrame;
-use seaglass_pipeline::executor::{execute_pipeline_with_options, ExecutionOptions};
+use seaglass_pipeline::cache::port::CacheCapability;
+use seaglass_pipeline::executor::{
+    execute_nodes_in_order_at, execute_pipeline_with_options, preflight_pipeline_with_options,
+    ExecutionOptions,
+};
 use seaglass_types::pipeline::input_source::InputSource;
 use seaglass_types::pipeline::node::Node;
 use seaglass_types::pipeline::pipeline::Pipeline;
@@ -142,6 +147,7 @@ fn test_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -180,7 +186,7 @@ fn pipeline_with_original(dataframe: DataFrame) -> Pipeline {
 }
 
 fn source_node(spec: SourceNodeSpec<'_>) -> Node {
-    let mut node = Node::new(spec.id, spec.name);
+    let mut node = Node::new((spec.id).try_into().expect("valid fixture ID"), spec.name);
     node.input_source = InputSource::Original;
     node
 }
@@ -239,9 +245,9 @@ fn make_two_source_pipeline(join_type: &str) -> Option<Pipeline> {
         name: NODE_ORDERS_NAME,
     });
 
-    let mut node_join = Node::new(NODE_JOIN_ID, NODE_JOIN_NAME);
-    node_join.input_source = InputSource::Node(NODE_LEFT_ID.to_string());
-    node_join.join_source = Some(InputSource::Node(NODE_RIGHT_ID.to_string()));
+    let mut node_join = Node::new((NODE_JOIN_ID).try_into().expect("valid fixture ID"), NODE_JOIN_NAME);
+    node_join.input_source = InputSource::Node((NODE_LEFT_ID.to_string()).try_into().expect("valid fixture ID"));
+    node_join.join_source = Some(InputSource::Node((NODE_RIGHT_ID.to_string()).try_into().expect("valid fixture ID")));
     node_join.transformations = vec![make_join_transform(JoinTransformSpec {
         join_type,
         left_on: JSON_ID_ARRAY,
@@ -396,9 +402,9 @@ fn join_cross_cartesian_product() {
         name: NODE_RIGHT_NAME,
     });
 
-    let mut node_join = Node::new(NODE_JOIN_ID, NODE_CROSS_NAME);
-    node_join.input_source = InputSource::Node(NODE_LEFT_ID.to_string());
-    node_join.join_source = Some(InputSource::Node(NODE_RIGHT_ID.to_string()));
+    let mut node_join = Node::new((NODE_JOIN_ID).try_into().expect("valid fixture ID"), NODE_CROSS_NAME);
+    node_join.input_source = InputSource::Node((NODE_LEFT_ID.to_string()).try_into().expect("valid fixture ID"));
+    node_join.join_source = Some(InputSource::Node((NODE_RIGHT_ID.to_string()).try_into().expect("valid fixture ID")));
     node_join.transformations = vec![cross_join_transform()];
 
     pipeline.pipeline = vec![node_left, node_right, node_join];
@@ -437,9 +443,9 @@ fn join_multi_key() {
         name: NODE_RIGHT_NAME,
     });
 
-    let mut node_join = Node::new(NODE_JOIN_ID, NODE_JOIN_NAME);
-    node_join.input_source = InputSource::Node(NODE_LEFT_ID.to_string());
-    node_join.join_source = Some(InputSource::Node(NODE_RIGHT_ID.to_string()));
+    let mut node_join = Node::new((NODE_JOIN_ID).try_into().expect("valid fixture ID"), NODE_JOIN_NAME);
+    node_join.input_source = InputSource::Node((NODE_LEFT_ID.to_string()).try_into().expect("valid fixture ID"));
+    node_join.join_source = Some(InputSource::Node((NODE_RIGHT_ID.to_string()).try_into().expect("valid fixture ID")));
     node_join.transformations = vec![make_join_transform(JoinTransformSpec {
         join_type: JOIN_TYPE_INNER,
         left_on: JSON_REGION_DEPARTMENT_ARRAY,
@@ -468,8 +474,8 @@ fn join_then_downstream_transform() {
         return;
     };
 
-    let mut node_downstream = Node::new(NODE_DOWNSTREAM_ID, NODE_DOWNSTREAM_NAME);
-    node_downstream.input_source = InputSource::Node(NODE_JOIN_ID.to_string());
+    let mut node_downstream = Node::new((NODE_DOWNSTREAM_ID).try_into().expect("valid fixture ID"), NODE_DOWNSTREAM_NAME);
+    node_downstream.input_source = InputSource::Node((NODE_JOIN_ID.to_string()).try_into().expect("valid fixture ID"));
     node_downstream.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
@@ -502,6 +508,52 @@ fn join_then_downstream_transform() {
 }
 
 #[test]
+fn disabled_join_does_not_resolve_or_validate_unused_right_source() {
+    let mut pipeline = make_two_source_pipeline(JOIN_TYPE_INNER).expect("valid source data");
+    let joined = pipeline.get_node_by_id_mut(NODE_JOIN_ID).unwrap();
+    joined.join_source = Some(InputSource::Node(NODE_MISSING_ID.try_into().unwrap()));
+    joined.transformations[0].enabled = false;
+    joined.transformations.push(make_transform(TransformSpec {
+        type_name: TRANSFORMATION_UPPERCASE,
+        column: COLUMN_NAME,
+    }));
+
+    let mut legacy = pipeline.clone();
+    execute_pipeline_with_options(&mut pipeline, None, test_options())
+        .expect("production executor must ignore disabled right input");
+    let output = pipeline.get_node_by_id(NODE_JOIN_ID).unwrap().output_df.as_ref().unwrap();
+    assert_eq!(output.column(COLUMN_NAME).unwrap().str().unwrap().get(0), Some("ALICE"));
+    assert!(output.column(COLUMN_NAME_RIGHT).is_err());
+
+    execute_nodes_in_order_at(
+        &mut legacy,
+        &mut HashMap::new(),
+        &CacheCapability::disabled(),
+        &mut None,
+        &test_options(),
+        Utc.with_ymd_and_hms(2024, 1, 2, 3, 4, 5).single().unwrap(),
+    )
+    .expect("native DAG executor must ignore disabled right input");
+    let output = legacy.get_node_by_id(NODE_JOIN_ID).unwrap().output_df.as_ref().unwrap();
+    assert_eq!(output.column(COLUMN_NAME).unwrap().str().unwrap().get(0), Some("ALICE"));
+
+    let joined = pipeline.get_node_by_id_mut(NODE_JOIN_ID).unwrap();
+    joined.transformations[0].enabled = true;
+    joined.transformations[1].enabled = false;
+    let error = execute_pipeline_with_options(&mut pipeline, None, test_options())
+        .expect_err("enabled Join must reject the missing right source");
+    assert!(error.to_string().contains(NODE_MISSING_ID), "{error}");
+
+    pipeline.get_node_by_id_mut(NODE_JOIN_ID).unwrap().join_source =
+        Some(InputSource::Node(NODE_RIGHT_ID.try_into().unwrap()));
+    execute_pipeline_with_options(&mut pipeline, None, test_options())
+        .expect("restored right source must execute Join");
+    let output = pipeline.get_node_by_id(NODE_JOIN_ID).unwrap().output_df.as_ref().unwrap();
+    assert_eq!(output.height(), ROW_COUNT_THREE);
+    assert_eq!(output.column(COLUMN_NAME_RIGHT).unwrap().str().unwrap().get(0), Some("Alice"));
+}
+
+#[test]
 fn join_missing_join_source_errors() {
     debug_assert!(
         !NODE_SOURCE_ID.is_empty(),
@@ -517,8 +569,8 @@ fn join_missing_join_source_errors() {
         name: NODE_SOURCE_NAME,
     });
 
-    let mut node_join = Node::new(NODE_JOIN_ID, NODE_BAD_JOIN_NAME);
-    node_join.input_source = InputSource::Node(NODE_SOURCE_ID.to_string());
+    let mut node_join = Node::new((NODE_JOIN_ID).try_into().expect("valid fixture ID"), NODE_BAD_JOIN_NAME);
+    node_join.input_source = InputSource::Node((NODE_SOURCE_ID.to_string()).try_into().expect("valid fixture ID"));
     node_join.join_source = None;
     node_join.transformations = vec![make_join_transform(JoinTransformSpec {
         join_type: JOIN_TYPE_INNER,
@@ -563,9 +615,9 @@ fn join_must_be_sole_transform() {
         name: NODE_RIGHT_NAME,
     });
 
-    let mut node_join = Node::new(NODE_JOIN_ID, NODE_BAD_MIX_NAME);
-    node_join.input_source = InputSource::Node(NODE_SOURCE_ID.to_string());
-    node_join.join_source = Some(InputSource::Node(NODE_RIGHT_ID.to_string()));
+    let mut node_join = Node::new((NODE_JOIN_ID).try_into().expect("valid fixture ID"), NODE_BAD_MIX_NAME);
+    node_join.input_source = InputSource::Node((NODE_SOURCE_ID.to_string()).try_into().expect("valid fixture ID"));
+    node_join.join_source = Some(InputSource::Node((NODE_RIGHT_ID.to_string()).try_into().expect("valid fixture ID")));
     node_join.transformations = vec![
         make_join_transform(JoinTransformSpec {
             join_type: JOIN_TYPE_INNER,
@@ -605,6 +657,45 @@ fn join_sole_transform_passes() {
 }
 
 #[test]
+fn join_export_fails_public_preflight_and_execution_without_publishing() {
+    let directory = tempfile::Builder::new()
+        .prefix(".public-join-export-")
+        .tempdir_in(".")
+        .unwrap();
+    let artifact = directory.path().join("joined.csv");
+    let relative_dir = directory.path().file_name().unwrap().to_string_lossy();
+    let mut export = Transformation::new("Export", "*", "join export");
+    export.params = Some(HashMap::from([
+        ("output_path".to_string(), format!("{relative_dir}/joined.csv")),
+        ("format".to_string(), "csv".to_string()),
+        ("csv_delimiter".to_string(), "comma".to_string()),
+    ]));
+    for export_first in [false, true] {
+        let mut pipeline = make_two_source_pipeline(JOIN_TYPE_INNER).unwrap();
+        if export_first {
+            pipeline.pipeline.last_mut().unwrap().transformations.insert(0, export.clone());
+        } else {
+            pipeline.pipeline.last_mut().unwrap().transformations.push(export.clone());
+        }
+        let preflight = preflight_pipeline_with_options(&mut pipeline, false, test_options())
+            .expect_err("preflight must reject an Export skipped by Join");
+        assert!(
+            preflight.to_string().contains("Join must be the only transformation"),
+            "{preflight}"
+        );
+        assert!(!artifact.exists(), "preflight must not publish the Export");
+
+        let execution = execute_pipeline_with_options(&mut pipeline, None, test_options())
+            .expect_err("execution must reject an Export skipped by Join");
+        assert!(
+            execution.to_string().contains("Join must be the only transformation"),
+            "{execution}"
+        );
+        assert!(!artifact.exists(), "failed execution must not publish the Export");
+    }
+}
+
+#[test]
 fn join_source_nonexistent_node_errors() {
     debug_assert!(
         NODE_SOURCE_ID != NODE_MISSING_ID,
@@ -620,9 +711,9 @@ fn join_source_nonexistent_node_errors() {
         name: NODE_SOURCE_NAME,
     });
 
-    let mut node_join = Node::new(NODE_JOIN_ID, NODE_BAD_REF_NAME);
-    node_join.input_source = InputSource::Node(NODE_SOURCE_ID.to_string());
-    node_join.join_source = Some(InputSource::Node(NODE_MISSING_ID.to_string()));
+    let mut node_join = Node::new((NODE_JOIN_ID).try_into().expect("valid fixture ID"), NODE_BAD_REF_NAME);
+    node_join.input_source = InputSource::Node((NODE_SOURCE_ID.to_string()).try_into().expect("valid fixture ID"));
+    node_join.join_source = Some(InputSource::Node((NODE_MISSING_ID.to_string()).try_into().expect("valid fixture ID")));
     node_join.transformations = vec![make_join_transform(JoinTransformSpec {
         join_type: JOIN_TYPE_INNER,
         left_on: JSON_ID_ARRAY,
@@ -635,5 +726,142 @@ fn join_source_nonexistent_node_errors() {
     assert!(
         failed_result.is_err(),
         "join_source referencing a missing node should fail"
+    );
+}
+
+fn unmatched_join_pipeline() -> Pipeline {
+    let mut pipeline = pipeline_with_original(
+        df!(
+            "id" => [1i32, 2, 3, 4],
+            "name" => ["Alice", "Bob", "Carol", "Dave"],
+            "age" => [30i64, 17, 25, 15]
+        )
+        .expect("join input should build"),
+    );
+    let primary = source_node(SourceNodeSpec {
+        id: NODE_LEFT_ID,
+        name: NODE_LEFT_NAME,
+    });
+    let mut split = source_node(SourceNodeSpec {
+        id: NODE_RIGHT_ID,
+        name: NODE_RIGHT_NAME,
+    });
+    let mut transformation = Transformation::new("ConditionalSplit", "*", "split adults");
+    transformation.params = Some(HashMap::from([(
+        "where_clause".to_string(),
+        "age >= 18".to_string(),
+    )]));
+    split.transformations.push(transformation);
+    let mut join = Node::new(NODE_JOIN_ID.try_into().expect("valid fixture ID"), NODE_JOIN_NAME);
+    join.input_source = InputSource::Node(NODE_LEFT_ID.try_into().expect("valid fixture ID"));
+    join.join_source = Some(InputSource::NodeUnmatched(
+        NODE_RIGHT_ID.try_into().expect("valid fixture ID"),
+    ));
+    join.transformations = vec![make_join_transform(JoinTransformSpec {
+        join_type: JOIN_TYPE_INNER,
+        left_on: JSON_ID_ARRAY,
+        right_on: JSON_ID_ARRAY,
+    })];
+    pipeline.pipeline = vec![primary, split, join];
+    pipeline
+}
+
+fn assert_join_uses_unmatched_rows(pipeline: &Pipeline) {
+    let split = pipeline.get_node_by_id(NODE_RIGHT_ID).expect("split node exists");
+    let matched = split.output_df.as_ref().expect("matched split output exists");
+    let unmatched = split
+        .split_unmatched_df
+        .as_ref()
+        .expect("unmatched split output exists");
+    assert_eq!(
+        matched.column("id").unwrap().i32().unwrap().to_vec(),
+        vec![Some(1), Some(3)]
+    );
+    assert_eq!(
+        unmatched.column("id").unwrap().i32().unwrap().to_vec(),
+        vec![Some(2), Some(4)]
+    );
+
+    let joined = pipeline
+        .get_node_by_id(NODE_JOIN_ID)
+        .and_then(|node| node.output_df.as_ref())
+        .expect("join output exists");
+    let mut ids = joined.column("id").unwrap().i32().unwrap().to_vec();
+    ids.sort();
+    assert_eq!(ids, vec![Some(2), Some(4)]);
+    let names_column = joined.column(COLUMN_NAME_RIGHT).unwrap();
+    let names_column = names_column.str().unwrap();
+    let mut names = (0..joined.height())
+        .map(|row| names_column.get(row))
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, vec![Some("Bob"), Some("Dave")]);
+}
+
+#[test]
+fn unmatched_split_output_is_joined_by_production_executor() {
+    let mut pipeline = unmatched_join_pipeline();
+    execute_pipeline_with_options(&mut pipeline, None, test_options())
+        .expect("production join should consume unmatched split output");
+    assert_join_uses_unmatched_rows(&pipeline);
+}
+
+#[test]
+fn unmatched_split_output_is_joined_by_public_dag_executor() {
+    let mut pipeline = unmatched_join_pipeline();
+    let mut outputs = HashMap::new();
+    execute_nodes_in_order_at(
+        &mut pipeline,
+        &mut outputs,
+        &CacheCapability::disabled(),
+        &mut None,
+        &test_options(),
+        Utc.with_ymd_and_hms(2024, 1, 2, 3, 4, 5).single().unwrap(),
+    )
+    .expect("DAG join should consume unmatched split output");
+    assert_join_uses_unmatched_rows(&pipeline);
+}
+
+#[test]
+fn disabling_split_does_not_reuse_prior_unmatched_join_rows() {
+    let mut pipeline = unmatched_join_pipeline();
+    let mut outputs = HashMap::new();
+    let cache = CacheCapability::disabled();
+    let timestamp = Utc.with_ymd_and_hms(2024, 1, 2, 3, 4, 5).single().unwrap();
+    execute_nodes_in_order_at(
+        &mut pipeline,
+        &mut outputs,
+        &cache,
+        &mut None,
+        &test_options(),
+        timestamp,
+    )
+    .expect("initial split should execute");
+    assert!(pipeline.pipeline[1].split_unmatched_df.is_some());
+
+    pipeline.pipeline[1].transformations[0].enabled = false;
+    pipeline.pipeline[1].mark_dirty();
+    pipeline.pipeline[2].mark_dirty();
+    let error = execute_nodes_in_order_at(
+        &mut pipeline,
+        &mut outputs,
+        &cache,
+        &mut None,
+        &test_options(),
+        timestamp,
+    )
+    .expect_err("disabled split must not provide stale unmatched rows for join");
+    assert!(
+        error.to_string().contains("no split unmatched output"),
+        "{error}"
+    );
+    assert_eq!(
+        pipeline.pipeline[1].output_df.as_ref().unwrap().height(),
+        4,
+        "disabled split must be re-executed against all rows"
+    );
+    assert!(
+        pipeline.pipeline[1].split_unmatched_df.is_none(),
+        "the no-split execution must clear its previous branch"
     );
 }

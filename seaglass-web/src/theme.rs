@@ -103,7 +103,7 @@ fn create_default_theme_colors() -> ThemeColors {
 /// The caller in the imperative shell is responsible for logging warnings.
 pub fn init_theme() -> (ThemeState, Vec<String>) {
     let mut warnings = Vec::new();
-    let config: ThemeConfig = seaglass_nickel::evaluate_theme_str(include_str!("theme.ncl"))
+    let config: ThemeConfig = seaglass_config_nickel::evaluate_theme_str(include_str!("theme.ncl"))
         .unwrap_or_else(|e| {
             warnings.push(format!(
                 "Failed to load theme configuration: {e}. Using default theme."

@@ -13,12 +13,12 @@ pub fn materialize_from(doc: &automerge::AutoCommit, parent: &automerge::ObjId) 
 
     let metadata = match get_map(doc, parent, super::schema::METADATA)? {
         Some(obj) => materialize_metadata(doc, &obj)?,
-        None => default_metadata(),
+        None => seaglass_types::pipeline::config::Metadata::default(),
     };
 
     let io = match get_map(doc, parent, super::schema::IO)? {
         Some(obj) => materialize_io_config(doc, &obj)?,
-        None => default_io_config(),
+        None => seaglass_types::pipeline::config::IoConfig::default(),
     };
 
     let execution = match get_map(doc, parent, super::schema::EXECUTION)? {
@@ -36,7 +36,7 @@ pub fn materialize_from(doc: &automerge::AutoCommit, parent: &automerge::ObjId) 
         None => Vec::new(),
     };
 
-    let mut pipeline = seaglass_types::pipeline::pipeline::Pipeline::create_pipeline(metadata.created_at.clone());
+    let mut pipeline = seaglass_types::pipeline::pipeline::Pipeline::new();
     pipeline.version = version;
     pipeline.metadata = metadata;
     pipeline.io = io;
@@ -46,27 +46,6 @@ pub fn materialize_from(doc: &automerge::AutoCommit, parent: &automerge::ObjId) 
     pipeline.force_rebuild_index();
 
     Ok(pipeline)
-}
-
-fn default_metadata() -> seaglass_types::pipeline::config::Metadata {
-    seaglass_types::pipeline::config::Metadata {
-        created_at: String::new(),
-        description: String::new(),
-        author: String::new(),
-        tags: Vec::new(),
-    }
-}
-
-fn default_io_config() -> seaglass_types::pipeline::config::IoConfig {
-    seaglass_types::pipeline::config::IoConfig {
-        input_files: Vec::new(),
-        output_file: None,
-        input_format: seaglass_types::parsed::ParsedFileFormat::Csv,
-        output_format: seaglass_types::parsed::ParsedFileFormat::Csv,
-        delimiter: ",".to_string(),
-        excel_sheet_name: None,
-        has_header: true,
-    }
 }
 
 fn default_execution_config() -> seaglass_types::pipeline::config::ExecutionConfig {
@@ -94,11 +73,15 @@ fn default_validation_config() -> seaglass_types::pipeline::config::ValidationCo
         validate_formats: true,
         validate_business_rules: true,
         validate_references: true,
+        rejected_output: None,
+        on_failure: seaglass_types::pipeline::config::ValidationFailureMode::Keep,
     }
 }
 
 fn materialize_metadata(doc: &automerge::AutoCommit, obj: &automerge::ObjId) -> Result<seaglass_types::pipeline::config::Metadata, crate::common::error::DocumentError> {
     Ok(seaglass_types::pipeline::config::Metadata {
+        name: get_string(doc, obj, super::schema::METADATA_NAME)?.unwrap_or_default(),
+        version: get_string(doc, obj, super::schema::METADATA_VERSION)?.unwrap_or_default(),
         created_at: get_string(doc, obj, super::schema::CREATED_AT)?.unwrap_or_default(),
         description: get_string(doc, obj, super::schema::DESCRIPTION)?.unwrap_or_default(),
         author: get_string(doc, obj, super::schema::AUTHOR)?.unwrap_or_default(),

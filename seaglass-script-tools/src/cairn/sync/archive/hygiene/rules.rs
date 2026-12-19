@@ -163,5 +163,52 @@ fn validate_durable_spec_markers(spec: &super::AcceptedSpecInput) -> super::Resu
             });
         }
     }
+    validate_durable_spec_line_markers(spec)
+}
+
+fn validate_durable_spec_line_markers(spec: &super::AcceptedSpecInput) -> super::Result<()> {
+    for (index, line) in spec.content.lines().enumerate() {
+        let text = without_list_bullet(line);
+        let Some(marker) = super::FORBIDDEN_DURABLE_SPEC_LINE_PREFIXES
+            .iter()
+            .find(|marker| text.starts_with(**marker))
+        else {
+            continue;
+        };
+        return Err(super::Error::DurableSpecForbiddenLineMarker {
+            relative_spec_path: spec.relative_spec_path.clone(),
+            line: index.saturating_add(super::FIRST_LINE_NUMBER),
+            marker,
+        });
+    }
+    Ok(())
+}
+
+fn without_list_bullet(line: &str) -> &str {
+    let trimmed = line.trim_start();
+    super::LIST_BULLETS
+        .iter()
+        .find_map(|bullet| trimmed.strip_prefix(bullet))
+        .map_or(trimmed, str::trim_start)
+}
+
+/// Archived task lists must not point at `.cairn/changes/`: that directory is emptied when the
+/// change is archived, so such a reference names evidence that no longer exists there.
+pub(super) fn validate_archived_task_references(
+    input: &super::ArchivedTasksPolicy<'_>,
+) -> super::Result<()> {
+    for tasks in input.archived_tasks {
+        debug_assert!(!tasks.archive_name.is_empty());
+        let reference = tasks
+            .content
+            .lines()
+            .position(|line| line.contains(super::ACTIVE_CHANGE_REFERENCE));
+        if let Some(index) = reference {
+            return Err(super::Error::ArchivedTasksActiveChangeReference {
+                archive: tasks.archive_name.clone(),
+                line: index.saturating_add(super::FIRST_LINE_NUMBER),
+            });
+        }
+    }
     Ok(())
 }

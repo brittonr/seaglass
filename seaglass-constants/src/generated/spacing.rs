@@ -46,6 +46,7 @@ pub mod spacing {
     /// 4x Extra large spacing (48px)
     pub const XL4: &str = "48px";
     pub const XL4_VALUE: i32 = 48;
+
 }
 
 pub mod padding {
@@ -120,6 +121,7 @@ pub mod z_index {
     /// Highest level for tooltips
     pub const TOOLTIP: &str = "10000";
     pub const TOOLTIP_VALUE: i32 = 10000;
+
 }
 
 #[cfg_attr(
@@ -169,6 +171,7 @@ pub mod font_size {
     /// 3x Extra large font (24px)
     pub const XL3: &str = "24px";
     pub const XL3_VALUE: i32 = 24;
+
 }
 
 #[cfg_attr(

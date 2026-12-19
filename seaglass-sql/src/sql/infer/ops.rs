@@ -16,15 +16,7 @@ fn check_arithmetic_operands(
     debug_assert!(!expr_display_name(left).is_empty());
     debug_assert!(!expr_display_name(right).is_empty());
 
-    // Unknown/Null are permissive
-    if *lt == ExprType::Unknown || *rt == ExprType::Unknown {
-        return Ok(ExprType::Unknown);
-    }
-    if *lt == ExprType::Null || *rt == ExprType::Null {
-        return Ok(ExprType::Null);
-    }
-
-    if !lt.is_numeric() {
+    if !lt.is_numeric() && !matches!(lt, ExprType::Null | ExprType::Unknown) {
         return Err(TypeError {
             message: format!(
                 "Operator {op} requires numeric operands, but left side '{}' is {lt}",
@@ -33,7 +25,7 @@ fn check_arithmetic_operands(
             suggestion: suggest_cast(lt, "numeric"),
         });
     }
-    if !rt.is_numeric() {
+    if !rt.is_numeric() && !matches!(rt, ExprType::Null | ExprType::Unknown) {
         return Err(TypeError {
             message: format!(
                 "Operator {op} requires numeric operands, but right side '{}' is {rt}",
@@ -41,6 +33,14 @@ fn check_arithmetic_operands(
             ),
             suggestion: suggest_cast(rt, "numeric"),
         });
+    }
+
+    // Unknown/Null are permissive
+    if *lt == ExprType::Unknown || *rt == ExprType::Unknown {
+        return Ok(ExprType::Unknown);
+    }
+    if *lt == ExprType::Null || *rt == ExprType::Null {
+        return Ok(ExprType::Null);
     }
 
     // Numeric promotion
@@ -61,18 +61,7 @@ fn check_logical_operands(
     debug_assert!(!expr_display_name(left).is_empty());
     debug_assert!(!expr_display_name(right).is_empty());
 
-    let is_left_unknown = *lt == ExprType::Unknown;
-    let is_right_unknown = *rt == ExprType::Unknown;
-    let is_left_null = *lt == ExprType::Null;
-    let is_right_null = *rt == ExprType::Null;
-    let is_left_permissive = is_left_unknown || is_left_null;
-    let is_right_permissive = is_right_unknown || is_right_null;
-    let has_permissive_operand = is_left_permissive || is_right_permissive;
-    if has_permissive_operand {
-        return Ok(ExprType::Boolean);
-    }
-
-    if *lt != ExprType::Boolean {
+    if !matches!(lt, ExprType::Boolean | ExprType::Null | ExprType::Unknown) {
         return Err(TypeError {
             message: format!(
                 "Operator {op} requires Boolean operands, but left side '{}' is {lt}",
@@ -81,7 +70,7 @@ fn check_logical_operands(
             suggestion: None,
         });
     }
-    if *rt != ExprType::Boolean {
+    if !matches!(rt, ExprType::Boolean | ExprType::Null | ExprType::Unknown) {
         return Err(TypeError {
             message: format!(
                 "Operator {op} requires Boolean operands, but right side '{}' is {rt}",
@@ -91,47 +80,6 @@ fn check_logical_operands(
         });
     }
     Ok(ExprType::Boolean)
-}
-
-fn check_concat_operands(
-    lt: &ExprType,
-    rt: &ExprType,
-    left: &sqlparser::ast::Expr,
-    right: &sqlparser::ast::Expr,
-) -> Result<ExprType, TypeError> {
-    debug_assert!(!expr_display_name(left).is_empty());
-    debug_assert!(!expr_display_name(right).is_empty());
-
-    let is_left_unknown = *lt == ExprType::Unknown;
-    let is_right_unknown = *rt == ExprType::Unknown;
-    let is_left_null = *lt == ExprType::Null;
-    let is_right_null = *rt == ExprType::Null;
-    let is_left_permissive = is_left_unknown || is_left_null;
-    let is_right_permissive = is_right_unknown || is_right_null;
-    let has_permissive_operand = is_left_permissive || is_right_permissive;
-    if has_permissive_operand {
-        return Ok(ExprType::String);
-    }
-
-    if *lt != ExprType::String {
-        return Err(TypeError {
-            message: format!(
-                "String concatenation (||) requires String operands, but left side '{}' is {lt}",
-                expr_display_name(left)
-            ),
-            suggestion: suggest_cast(lt, "String"),
-        });
-    }
-    if *rt != ExprType::String {
-        return Err(TypeError {
-            message: format!(
-                "String concatenation (||) requires String operands, but right side '{}' is {rt}",
-                expr_display_name(right)
-            ),
-            suggestion: suggest_cast(rt, "String"),
-        });
-    }
-    Ok(ExprType::String)
 }
 
 fn check_unary_op(
@@ -180,6 +128,23 @@ fn check_unary_op(
     }
 }
 
+fn check_null_safe_comparison(
+    left: &sqlparser::ast::Expr,
+    right: &sqlparser::ast::Expr,
+    schema: &Schema,
+    depth: u32,
+) -> Result<ExprType, TypeError> {
+    let lt = check_with_depth(left, schema, depth)?;
+    let rt = check_with_depth(right, schema, depth)?;
+    if !lt.is_compatible_with(&rt) {
+        return Err(TypeError {
+            message: format!("Null-safe comparison requires compatible operand types, but got {lt} and {rt}"),
+            suggestion: None,
+        });
+    }
+    Ok(ExprType::Boolean)
+}
+
 fn check_between(
     expr: &sqlparser::ast::Expr,
     low: &sqlparser::ast::Expr,
@@ -221,6 +186,48 @@ fn check_in_list(
     Ok(ExprType::Boolean)
 }
 
+fn check_trim(
+    expr: &sqlparser::ast::Expr,
+    trim_what: &Option<Box<sqlparser::ast::Expr>>,
+    trim_characters: &Option<Vec<sqlparser::ast::Expr>>,
+    schema: &Schema,
+    depth: u32,
+) -> Result<ExprType, TypeError> {
+    let input_type = check_with_depth(expr, schema, depth)?;
+    check_string_arg("TRIM", std::slice::from_ref(&input_type), 0)?;
+    if trim_characters.as_ref().is_some_and(|characters| characters.len() != 1) {
+        return Err(TypeError {
+            message: "TRIM accepts one custom character set".to_string(),
+            suggestion: None,
+        });
+    }
+    for characters in trim_what.iter().map(|expr| expr.as_ref()).chain(trim_characters.iter().flatten()) {
+        let character_type = check_with_depth(characters, schema, depth)?;
+        check_string_arg("TRIM", std::slice::from_ref(&character_type), 0)?;
+    }
+    Ok(ExprType::String)
+}
+
+fn check_substring(
+    expr: &sqlparser::ast::Expr,
+    start: &Option<Box<sqlparser::ast::Expr>>,
+    length: &Option<Box<sqlparser::ast::Expr>>,
+    schema: &Schema,
+    depth: u32,
+) -> Result<ExprType, TypeError> {
+    let input_type = check_with_depth(expr, schema, depth)?;
+    check_string_arg("SUBSTRING", std::slice::from_ref(&input_type), 0)?;
+    if let Some(start) = start {
+        let start_type = check_with_depth(start, schema, depth)?;
+        check_substring_bound("SUBSTRING", &start_type, false)?;
+    }
+    if let Some(length) = length {
+        let length_type = check_with_depth(length, schema, depth)?;
+        check_substring_bound("SUBSTRING", &length_type, true)?;
+    }
+    Ok(ExprType::String)
+}
+
 fn check_like(
     expr: &sqlparser::ast::Expr,
     pattern: &sqlparser::ast::Expr,
@@ -228,7 +235,7 @@ fn check_like(
     depth: u32,
 ) -> Result<ExprType, TypeError> {
     let et = check_with_depth(expr, schema, depth)?;
-    let _pt = check_with_depth(pattern, schema, depth)?;
+    let pt = check_with_depth(pattern, schema, depth)?;
 
     if et != ExprType::Unknown && et != ExprType::Null && et != ExprType::String {
         return Err(TypeError {
@@ -237,6 +244,15 @@ fn check_like(
                 expr_display_name(expr)
             ),
             suggestion: suggest_cast(&et, "String"),
+        });
+    }
+    if !matches!(pt, ExprType::String | ExprType::Null | ExprType::Unknown) {
+        return Err(TypeError {
+            message: format!(
+                "Pattern matching requires a String pattern, but '{}' is {pt}",
+                expr_display_name(pattern)
+            ),
+            suggestion: None,
         });
     }
     Ok(ExprType::Boolean)
@@ -252,23 +268,27 @@ fn check_case(
     debug_assert!(cf.depth <= MAX_DEPTH.saturating_add(1));
     debug_assert_eq!(conditions.len(), results.len());
 
-    // Check operand if present (simple CASE)
-    if let Some(op) = operand {
-        check_with_depth(op, cf.schema, cf.depth)?;
-    }
+    let operand_type = operand.as_ref()
+        .map(|op| check_with_depth(op, cf.schema, cf.depth))
+        .transpose()?;
 
     // Check conditions
     for cond in conditions {
         let ct = check_with_depth(cond, cf.schema, cf.depth)?;
-        let is_searched_case = operand.is_none();
-        let has_known_condition_type = ct != ExprType::Unknown && ct != ExprType::Null;
-        let is_non_boolean_condition = ct != ExprType::Boolean;
-        let is_boolean_condition_required = is_searched_case && has_known_condition_type;
-        if is_boolean_condition_required && is_non_boolean_condition {
-            return Err(TypeError {
-                message: format!("CASE WHEN condition must be Boolean, but got {ct}"),
-                suggestion: None,
-            });
+        match &operand_type {
+            Some(ot) if !ot.is_compatible_with(&ct) => {
+                return Err(TypeError {
+                    message: format!("CASE operand type {ot} is not compatible with WHEN type {ct}"),
+                    suggestion: None,
+                });
+            }
+            None if !matches!(ct, ExprType::Boolean | ExprType::Unknown | ExprType::Null) => {
+                return Err(TypeError {
+                    message: format!("CASE WHEN condition must be Boolean, but got {ct}"),
+                    suggestion: None,
+                });
+            }
+            _ => {}
         }
     }
 

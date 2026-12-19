@@ -1,5 +1,16 @@
 //! Deterministic command plans and the selected runtime execution port.
 
+mod clock;
+mod mapping_source;
+
+pub use clock::node_reads_clock;
+pub use mapping_source::{mapping_file_reference, MappingSourceError};
+
+use seaglass_types::parsed::TransformationType;
+use seaglass_types::pipeline::transformation::additional_table_node_ids;
+use seaglass_types::pipeline::{InputSource, Node, NodeRunInputs, NodeRunStamp, Pipeline};
+use seaglass_types::shared_df::SharedDataFrame;
+
 /// Request for one prepared node execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeRequest {
@@ -41,6 +52,20 @@ pub struct PlannedNode {
     pub node_id: String,
     pub node_index: u32,
     pub input_node_id: Option<String>,
+    pub join_node_id: Option<String>,
+    pub additional_table_node_ids: Vec<String>,
+}
+
+impl PlannedNode {
+    /// First failed source, including SQL tables that are not the primary input.
+    pub fn failed_dependency<'a>(&'a self, failed_node_ids: &[String]) -> Option<&'a str> {
+        self.input_node_id
+            .as_deref()
+            .into_iter()
+            .chain(self.join_node_id.as_deref())
+            .chain(self.additional_table_node_ids.iter().map(String::as_str))
+            .find(|id| failed_node_ids.iter().any(|failed| failed == id))
+    }
 }
 
 /// Deterministic topological run plan.
@@ -106,6 +131,24 @@ pub fn prepare_run(pipeline: &seaglass_types::pipeline::Pipeline) -> Result<RunP
             node_id,
             node_index,
             input_node_id: node.input_source.get_node_id().map(str::to_string),
+            join_node_id: node
+                .join_source
+                .as_ref()
+                .filter(|_| node.has_enabled_join())
+                .and_then(InputSource::get_node_id)
+                .map(str::to_string),
+            additional_table_node_ids: node
+                .transformations
+                .iter()
+                .filter(|transformation| {
+                    transformation.enabled
+                        && transformation.type_name == TransformationType::SqlQuery
+                })
+                .filter_map(|transformation| {
+                    additional_table_node_ids(transformation, "additional_tables")
+                })
+                .flatten()
+                .collect(),
         });
     }
     debug_assert_eq!(nodes.len(), pipeline.pipeline.len());
@@ -149,9 +192,152 @@ pub fn prepare_node(
     })
 }
 
-/// Return true when the planned dependency is already failed.
-pub fn dependency_failed(failed_node_ids: &[String], dependency: Option<&str>) -> bool {
-    dependency.is_some_and(|dependency| failed_node_ids.iter().any(|failed| failed == dependency))
+/// Input frames a planned node consumes, resolved right before it executes.
+///
+/// Holding the shared pointers (a reference-count increment, no data copy)
+/// pins the exact allocations the execution saw until its stamp is recorded.
+#[derive(Debug, Clone, Default)]
+pub struct NodeInputFrames {
+    primary: Option<SharedDataFrame>,
+    join: Option<SharedDataFrame>,
+    additional_tables: Vec<Option<SharedDataFrame>>,
+}
+
+impl NodeInputFrames {
+    /// Resolve the frames the planned node would consume from current state.
+    pub fn resolve(pipeline: &Pipeline, planned: &PlannedNode) -> Self {
+        debug_assert!(!planned.node_id.is_empty());
+        let Some(node) = planned_node(pipeline, planned) else {
+            return Self::default();
+        };
+        Self {
+            primary: source_frame(pipeline, Some(&node.input_source)).cloned(),
+            join: source_frame(
+                pipeline,
+                node.join_source.as_ref().filter(|_| node.has_enabled_join()),
+            )
+            .cloned(),
+            additional_tables: planned
+                .additional_table_node_ids
+                .iter()
+                .map(|id| {
+                    pipeline
+                        .get_node_by_id(id)
+                        .and_then(|source| source.output_df.clone())
+                })
+                .collect(),
+        }
+    }
+
+    fn run_inputs(&self) -> NodeRunInputs<'_> {
+        NodeRunInputs {
+            primary: self.primary.as_ref(),
+            join: self.join.as_ref(),
+            additional_tables: &self.additional_tables,
+        }
+    }
+}
+
+/// Return true when the planned node can reuse its last successful execution.
+///
+/// Reuse requires a recorded successful run whose configuration still matches
+/// the node, whose primary, join, and SQL additional-table frames are the same
+/// allocations as `inputs`, and whose output frame the node still holds.
+/// Timestamp-dependent nodes, enabled Export nodes, and file-backed Mapping
+/// nodes must run each time.
+pub fn can_reuse_last_run(
+    pipeline: &Pipeline,
+    planned: &PlannedNode,
+    inputs: &NodeInputFrames,
+) -> bool {
+    debug_assert!(!planned.node_id.is_empty());
+    let Some(node) = planned_node(pipeline, planned) else {
+        return false;
+    };
+    if node_reads_clock(node) || node_has_export_or_file_mapping_dependency(node) {
+        return false;
+    }
+    node.last_run
+        .as_ref()
+        .is_some_and(|stamp| stamp.is_current(node, inputs.run_inputs()))
+}
+
+/// Whether enabled Export publishes an artifact outside the output frame or
+/// file-backed Mapping reads bytes not represented by its configured path.
+/// This is a pure configuration check, without file I/O or frame hashing;
+/// other execution-time dependencies are classified separately.
+pub fn node_has_export_or_file_mapping_dependency(node: &Node) -> bool {
+    node.transformations.iter().any(|transformation| {
+        if !transformation.enabled {
+            return false;
+        }
+        match transformation.type_name {
+            seaglass_types::parsed::TransformationType::Export => true,
+            seaglass_types::parsed::TransformationType::Mapping => {
+                transformation.params.as_ref().is_some_and(|params| {
+                    !matches!(
+                        mapping_file_reference(transformation.type_name.as_str(), params),
+                        Ok(None)
+                    )
+                })
+            }
+            _ => false,
+        }
+    })
+}
+
+/// Record a successful execution of the planned node on `inputs`.
+pub fn record_successful_run(
+    pipeline: &mut Pipeline,
+    planned: &PlannedNode,
+    inputs: &NodeInputFrames,
+) {
+    debug_assert!(!planned.node_id.is_empty());
+    if let Some(node) = planned_node_mut(pipeline, planned) {
+        node.last_run = NodeRunStamp::capture(node, inputs.run_inputs());
+    }
+}
+
+/// Forget reuse facts of nodes whose last execution did not succeed.
+///
+/// Call at the start of a run, before execution states reset, so failed,
+/// dependency-skipped, interrupted, and never-run nodes always execute.
+pub fn forget_unsuccessful_runs(pipeline: &mut Pipeline) {
+    for node in &mut pipeline.pipeline {
+        if !node.execution_state.is_success() {
+            node.last_run = None;
+        }
+    }
+}
+
+fn planned_node<'a>(pipeline: &'a Pipeline, planned: &PlannedNode) -> Option<&'a Node> {
+    let storage_index = usize::try_from(planned.node_index).ok()?;
+    pipeline
+        .pipeline
+        .get(storage_index)
+        .filter(|node| node.id == planned.node_id)
+}
+
+fn planned_node_mut<'a>(pipeline: &'a mut Pipeline, planned: &PlannedNode) -> Option<&'a mut Node> {
+    let storage_index = usize::try_from(planned.node_index).ok()?;
+    pipeline
+        .pipeline
+        .get_mut(storage_index)
+        .filter(|node| node.id == planned.node_id)
+}
+
+fn source_frame<'a>(
+    pipeline: &'a Pipeline,
+    source: Option<&InputSource>,
+) -> Option<&'a SharedDataFrame> {
+    match source? {
+        InputSource::Original | InputSource::File => Some(&pipeline.original_df),
+        InputSource::Node(node_id) => pipeline.get_node_by_id(node_id)?.output_df.as_ref(),
+        InputSource::NodeUnmatched(node_id) => {
+            let source_node = pipeline.get_node_by_id(node_id)?;
+            source_node.split_unmatched_df.as_ref()
+        }
+    }
 }
 
 #[cfg(test)]

@@ -22,14 +22,14 @@ impl TransformationDefinition for SqrtTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        Ok(col(&args.column).cast(DataType::Float64).sqrt())
+        Ok(col(&args.column).strict_cast(DataType::Float64).sqrt())
     }
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 

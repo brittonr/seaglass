@@ -20,22 +20,23 @@ use seaglass_connector_s3::{
     S3ObjectStoreIoProvider, S3ObjectTarget, S3ObjectWrite, S3PrefixInventoryMaterial,
     S3PrefixInventoryQuery,
 };
+use seaglass_connector_sqlite::LocalSqliteIoProvider;
 use seaglass_pipeline::executor::transformations::schema_ops::TransformPlanBackend;
 use seaglass_pipeline::provider_boundary::{
     cache_decision_for_capabilities, cache_eligibility_for_capabilities, dispatch_pipeline_sink,
     dispatch_pipeline_source, execute_provider_transform, redacted_reference_hash,
     requires_pure_transform_plan, resolve_pipeline_sink, resolve_pipeline_source,
     resolve_pipeline_transform, select_provider_transform_route, PipelineSinkDispatch,
-    PipelineSourceDispatch, ProviderDispatchError, ProviderEndpointDispatcher,
-    ProviderEndpointInvocation, ProviderEndpointPolicy, ProviderEndpointRegistry,
-    ProviderExecutionIdentity, ProviderOperationRegistry, ProviderTransformPlanner,
-    ProviderTransformPolicy, ProviderTransformRoute,
+    PipelineSourceDispatch, ProviderEndpointInvocation, ProviderExecutionIdentity,
+    ProviderOperationRegistry, ProviderTransformPlanner, ProviderTransformPolicy,
+    ProviderTransformRoute,
 };
 use seaglass_registry_model::{
     AbiDataType, AbiLimits, AbiValue, CacheDecision, CacheDenialReason, DataPlaneFormat,
     DataPlanePayload, EndpointMetadata, EndpointMode, ExecutionMode, FieldSchema, HostPluginPolicy,
     OperationMetadata, ParameterSchema, PlanRequest, PlanResponse, PluginManifest, ProductKind,
-    ProviderAdapterKind, ProviderCapability, ProviderMetadata, SinkRequest, SourceRequest,
+    ProviderAdapterKind, ProviderCapability, ProviderDispatchError, ProviderEndpointDispatcher,
+    ProviderEndpointPolicy, ProviderEndpointRegistry, ProviderMetadata, SinkRequest, SourceRequest,
     TableSchema, TableSchemaRef, TransformPlan, TransformPlanOp, TransformPlanStep,
     ValidateRequest, ValidateResponse, PLUGIN_ABI_VERSION,
 };
@@ -90,6 +91,14 @@ impl ProviderEndpointRegistry for RegistryView<'_> {
     ) -> Option<(PluginManifest, EndpointMetadata)> {
         self.0.resolve_sink_endpoint(provider, endpoint)
     }
+
+    fn resolve_transform_endpoint(
+        &self,
+        _provider: &str,
+        _endpoint: &str,
+    ) -> Option<(PluginManifest, EndpointMetadata)> {
+        None
+    }
 }
 
 struct LocalProviderDispatcher<'a>(&'a LocalFileIoProvider);
@@ -111,6 +120,13 @@ impl ProviderEndpointDispatcher for LocalProviderDispatcher<'_> {
         self.0
             .sink(&request)
             .map_err(ProviderDispatchError::provider)
+    }
+
+    fn transform(
+        &self,
+        _request: seaglass_registry_model::TransformRequest,
+    ) -> Result<seaglass_registry_model::TransformResponse, ProviderDispatchError> {
+        Err(ProviderDispatchError::provider("transform unsupported"))
     }
 }
 
@@ -211,6 +227,42 @@ impl ProviderEndpointDispatcher for LocalDuckDbDispatcher<'_> {
         self.0
             .sink(&request)
             .map_err(ProviderDispatchError::provider)
+    }
+
+    fn transform(
+        &self,
+        _request: seaglass_registry_model::TransformRequest,
+    ) -> Result<seaglass_registry_model::TransformResponse, ProviderDispatchError> {
+        Err(ProviderDispatchError::provider("transform unsupported"))
+    }
+}
+
+struct LocalSqliteDispatcher<'a>(&'a LocalSqliteIoProvider);
+
+impl ProviderEndpointDispatcher for LocalSqliteDispatcher<'_> {
+    fn source(
+        &self,
+        request: SourceRequest,
+    ) -> Result<seaglass_registry_model::SourceResponse, ProviderDispatchError> {
+        self.0
+            .source(&request)
+            .map_err(ProviderDispatchError::provider)
+    }
+
+    fn sink(
+        &self,
+        request: SinkRequest,
+    ) -> Result<seaglass_registry_model::SinkResponse, ProviderDispatchError> {
+        self.0
+            .sink(&request)
+            .map_err(ProviderDispatchError::provider)
+    }
+
+    fn transform(
+        &self,
+        _request: seaglass_registry_model::TransformRequest,
+    ) -> Result<seaglass_registry_model::TransformResponse, ProviderDispatchError> {
+        Err(ProviderDispatchError::provider("transform unsupported"))
     }
 }
 
@@ -439,6 +491,13 @@ impl ProviderEndpointDispatcher for PipelinePostgresDispatcher<'_> {
             .sink(&request)
             .map_err(ProviderDispatchError::provider)
     }
+
+    fn transform(
+        &self,
+        _request: seaglass_registry_model::TransformRequest,
+    ) -> Result<seaglass_registry_model::TransformResponse, ProviderDispatchError> {
+        Err(ProviderDispatchError::provider("transform unsupported"))
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -496,6 +555,13 @@ impl ProviderEndpointDispatcher for PipelineHttpWebhookDispatcher<'_> {
             .sink(&request)
             .map_err(ProviderDispatchError::provider)
     }
+
+    fn transform(
+        &self,
+        _request: seaglass_registry_model::TransformRequest,
+    ) -> Result<seaglass_registry_model::TransformResponse, ProviderDispatchError> {
+        Err(ProviderDispatchError::provider("transform unsupported"))
+    }
 }
 
 struct PipelineS3Dispatcher<'a>(&'a S3ObjectStoreIoProvider<PipelineS3Client>);
@@ -517,6 +583,13 @@ impl ProviderEndpointDispatcher for PipelineS3Dispatcher<'_> {
         self.0
             .sink(&request)
             .map_err(ProviderDispatchError::provider)
+    }
+
+    fn transform(
+        &self,
+        _request: seaglass_registry_model::TransformRequest,
+    ) -> Result<seaglass_registry_model::TransformResponse, ProviderDispatchError> {
+        Err(ProviderDispatchError::provider("transform unsupported"))
     }
 }
 
@@ -818,8 +891,8 @@ fn pipeline_s3_incremental_params(prefix: &str, max_objects: i64) -> BTreeMap<St
         "format".to_string(),
         AbiValue::String("parquet".to_string()),
     );
-    params.insert("max_object_bytes".to_string(), AbiValue::I64(64));
-    params.insert("max_aggregate_bytes".to_string(), AbiValue::I64(256));
+    params.insert("max_object_bytes".to_string(), AbiValue::I64(2048));
+    params.insert("max_aggregate_bytes".to_string(), AbiValue::I64(4096));
     params.insert(
         "continuation_after".to_string(),
         AbiValue::String("datasets/input.parquet".to_string()),
@@ -833,6 +906,17 @@ fn pipeline_s3_incremental_params(prefix: &str, max_objects: i64) -> BTreeMap<St
         AbiValue::String("pipeline-s3-policy-v1".to_string()),
     );
     params
+}
+
+fn pipeline_s3_parquet_object(ids: &[i64]) -> Vec<u8> {
+    let mut frame = DataFrame::new_infer_height(vec![Column::new("id".into(), ids)])
+        .expect("pipeline S3 object table builds");
+    let mut bytes = Vec::new();
+    polars::prelude::ParquetWriter::new(&mut bytes)
+        .with_compression(polars::prelude::ParquetCompression::Snappy)
+        .finish(&mut frame)
+        .expect("pipeline S3 object encodes as Parquet");
+    bytes
 }
 
 fn pipeline_s3_params(key: &str, write_mode: Option<&str>) -> BTreeMap<String, AbiValue> {
@@ -903,6 +987,7 @@ fn manifest(provider: &str, operations: Vec<OperationMetadata>) -> PluginManifes
         operations,
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     }
 }
 
@@ -910,6 +995,7 @@ fn endpoint(name: &str, mode: EndpointMode) -> EndpointMetadata {
     let capability = match mode {
         EndpointMode::Source => ProviderCapability::SourceRead,
         EndpointMode::Sink => ProviderCapability::SinkWrite,
+        EndpointMode::Transform => ProviderCapability::TransformExecute,
     };
     EndpointMetadata {
         name: name.to_string(),
@@ -923,7 +1009,7 @@ fn endpoint(name: &str, mode: EndpointMode) -> EndpointMetadata {
         table_schema: TableSchemaRef::Any,
         capabilities: vec![capability],
         sink_declaration: match mode {
-            EndpointMode::Source => None,
+            EndpointMode::Source | EndpointMode::Transform => None,
             EndpointMode::Sink => Some(dry_run_plugin_sink_declaration()),
         },
     }
@@ -950,6 +1036,7 @@ fn endpoint_manifest(
         operations: Vec::new(),
         source_endpoints,
         sink_endpoints,
+        transform_endpoints: Vec::new(),
     }
 }
 
@@ -1699,6 +1786,88 @@ fn pipeline_boundary_dispatches_local_duckdb_source_and_sink_provider() -> Resul
 }
 
 #[test]
+fn pipeline_boundary_dispatches_local_sqlite_source_and_sink_provider() -> Result<(), String> {
+    let root = local_provider_test_root("sqlite-dispatch");
+    let _cleanup_before = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("db")).map_err(|error| error.to_string())?;
+    let source_connection = rusqlite::Connection::open(root.join("db/source.sqlite"))
+        .map_err(|error| format!("open source sqlite: {error}"))?;
+    source_connection
+        .execute_batch(
+            "CREATE TABLE input (id INTEGER, name TEXT); INSERT INTO input VALUES (1, 'alpha');",
+        )
+        .map_err(|error| format!("seed source sqlite: {error}"))?;
+    drop(source_connection);
+
+    let provider =
+        LocalSqliteIoProvider::new(root.clone(), duckdb_abi_limits(), local_capabilities());
+    let manifest = provider.manifest();
+    let provider_name = manifest.provider.name.clone();
+    let source_endpoint = manifest
+        .source_endpoints
+        .first()
+        .ok_or_else(|| "sqlite provider should expose source endpoint".to_string())?
+        .name
+        .clone();
+    let sink_endpoint = manifest
+        .sink_endpoints
+        .first()
+        .ok_or_else(|| "sqlite provider should expose sink endpoint".to_string())?
+        .name
+        .clone();
+    let mut registry = AbiProviderRegistry::new();
+    registry
+        .register_manifest(manifest)
+        .map_err(|error| error.to_string())?;
+
+    let source = resolve_pipeline_source(
+        &RegistryView(&registry),
+        ProviderEndpointInvocation::new(&provider_name, &source_endpoint, NODE_ID)
+            .with_params(local_duckdb_params("db/source.sqlite", "input")),
+    )
+    .ok_or_else(|| "sqlite source endpoint should resolve".to_string())?;
+    let policy = ProviderEndpointPolicy::new(duckdb_abi_limits(), local_capabilities());
+    let source_response = dispatch_pipeline_source(
+        &LocalSqliteDispatcher(&provider),
+        PipelineSourceDispatch {
+            source,
+            policy: policy.clone(),
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    assert_eq!(source_response.output.format, DataPlaneFormat::Parquet);
+    assert_eq!(source_response.output.row_count, Some(1));
+    assert_eq!(source_response.receipt.mode, ExecutionMode::SourceRead);
+
+    let sink = resolve_pipeline_sink(
+        &RegistryView(&registry),
+        ProviderEndpointInvocation::new(&provider_name, &sink_endpoint, NODE_ID).with_params(
+            local_duckdb_sink_params("db/sink.sqlite", "copied", "create_new"),
+        ),
+    )
+    .ok_or_else(|| "sqlite sink endpoint should resolve".to_string())?;
+    let sink_response = dispatch_pipeline_sink(
+        &LocalSqliteDispatcher(&provider),
+        PipelineSinkDispatch {
+            sink,
+            policy,
+            input: source_response.output,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    assert_eq!(sink_response.receipt.mode, ExecutionMode::SinkWrite);
+
+    let sink_connection = rusqlite::Connection::open(root.join("db/sink.sqlite"))
+        .map_err(|error| format!("open sink sqlite: {error}"))?;
+    let copied: String = sink_connection
+        .query_row("SELECT name FROM copied WHERE id = 1", [], |row| row.get(0))
+        .map_err(|error| format!("query sink sqlite: {error}"))?;
+    assert_eq!(copied, "alpha");
+    let _cleanup_after = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+#[test]
 fn pipeline_dispatch_fails_closed_when_capability_policy_denies_source_or_sink(
 ) -> Result<(), String> {
     let root = local_provider_test_root("dispatch-denied");
@@ -1848,6 +2017,9 @@ fn local_file_params(path: &str) -> BTreeMap<String, AbiValue> {
 }
 
 fn local_payload(bytes: Vec<u8>) -> DataPlanePayload {
+    // The local-file provider verifies the declared hash against the inline
+    // bytes, so the fixture must carry the real digest.
+    let data_hash = blake3::hash(&bytes).to_hex().to_string();
     DataPlanePayload {
         format: DataPlaneFormat::ArrowIpc,
         byte_count: bytes.len() as u64,
@@ -1855,7 +2027,7 @@ fn local_payload(bytes: Vec<u8>) -> DataPlanePayload {
         artifact_ref: None,
         row_count: Some(1),
         schema_hash: "schema-hash".to_string(),
-        data_hash: "data-hash".to_string(),
+        data_hash,
     }
 }
 
@@ -1918,7 +2090,7 @@ fn pipeline_boundary_dispatches_s3_object_store_source_and_sink_provider() -> Re
         "https://minio.local",
         "approved-bucket",
         "datasets/next.parquet",
-        b"next-parquet".to_vec(),
+        pipeline_s3_parquet_object(&[7, 8]),
     );
     let provider = S3ObjectStoreIoProvider::new(
         client,
@@ -2030,10 +2202,19 @@ fn pipeline_boundary_dispatches_s3_object_store_source_and_sink_provider() -> Re
         },
     )
     .map_err(|error| error.to_string())?;
-    assert_eq!(
-        incremental_response.output.bytes,
-        Some(b"next-parquet".to_vec())
-    );
+    let incremental_bytes = incremental_response
+        .output
+        .bytes
+        .as_deref()
+        .ok_or_else(|| "S3 incremental read should return inline bytes".to_string())?;
+    let incremental_table = {
+        use polars::prelude::SerReader;
+        polars::prelude::ParquetReader::new(std::io::Cursor::new(incremental_bytes))
+            .finish()
+            .map_err(|error| error.to_string())?
+    };
+    assert_eq!(incremental_response.output.row_count, Some(2));
+    assert_eq!(incremental_table.height(), 2);
     let incremental_receipt =
         serde_json::to_string(&incremental_response.receipt).map_err(|error| error.to_string())?;
     assert!(incremental_receipt.contains("s3-object-store-incremental"));
@@ -2324,5 +2505,200 @@ fn pipeline_boundary_dispatches_http_webhook_source_and_sink_provider() -> Resul
     assert!(!receipt.contains("http-pipeline-idem"));
     assert!(!receipt.contains("internal-api"));
     assert!(!receipt.contains("ops-webhook"));
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+struct MysqlBoundaryClient;
+
+impl seaglass_connector_mysql::MysqlClient for MysqlBoundaryClient {
+    fn describe_table(
+        &self,
+        _target: &seaglass_connector_mysql::MysqlRequestTarget<'_>,
+        table: &str,
+    ) -> seaglass_transform_registry::RegistryResult<
+        Option<seaglass_connector_mysql::MysqlTableFacts>,
+    > {
+        Ok(Some(seaglass_connector_mysql::MysqlTableFacts {
+            name: table.to_string(),
+            engine: "InnoDB".to_string(),
+            columns: vec!["id".to_string(), "name".to_string()],
+            primary_key: vec!["id".to_string()],
+        }))
+    }
+
+    fn read(
+        &self,
+        _target: &seaglass_connector_mysql::MysqlRequestTarget<'_>,
+        _statement: &seaglass_connector_mysql::MysqlReadStatement,
+    ) -> seaglass_transform_registry::RegistryResult<seaglass_connector_mysql::MysqlResultSet> {
+        use seaglass_connector_mysql::{
+            MysqlCell, MysqlColumnMeta, MysqlColumnType, MysqlResultSet,
+        };
+        Ok(MysqlResultSet {
+            columns: vec![
+                MysqlColumnMeta {
+                    name: "id".to_string(),
+                    column_type: MysqlColumnType::Int,
+                    is_unsigned: false,
+                    is_binary: false,
+                },
+                MysqlColumnMeta {
+                    name: "name".to_string(),
+                    column_type: MysqlColumnType::String,
+                    is_unsigned: false,
+                    is_binary: false,
+                },
+            ],
+            rows: vec![vec![MysqlCell::Int(1), MysqlCell::Bytes(b"alpha".to_vec())]],
+        })
+    }
+
+    fn write(
+        &self,
+        _target: &seaglass_connector_mysql::MysqlRequestTarget<'_>,
+        plan: seaglass_connector_mysql::MysqlWritePlan,
+    ) -> seaglass_transform_registry::RegistryResult<u64> {
+        u64::try_from(plan.rows.len()).map_err(|error| {
+            seaglass_transform_registry::TransformRegistryError::LocalEndpointFailed {
+                function: "mysql boundary test".to_string(),
+                reason: error.to_string(),
+            }
+        })
+    }
+}
+
+struct MysqlBoundaryDispatcher<'a>(
+    &'a seaglass_connector_mysql::MysqlIoProvider<MysqlBoundaryClient>,
+);
+
+impl ProviderEndpointDispatcher for MysqlBoundaryDispatcher<'_> {
+    fn source(
+        &self,
+        request: SourceRequest,
+    ) -> Result<seaglass_registry_model::SourceResponse, ProviderDispatchError> {
+        self.0
+            .source(&request)
+            .map_err(ProviderDispatchError::provider)
+    }
+
+    fn sink(
+        &self,
+        request: SinkRequest,
+    ) -> Result<seaglass_registry_model::SinkResponse, ProviderDispatchError> {
+        self.0
+            .sink(&request)
+            .map_err(ProviderDispatchError::provider)
+    }
+
+    fn transform(
+        &self,
+        _request: seaglass_registry_model::TransformRequest,
+    ) -> Result<seaglass_registry_model::TransformResponse, ProviderDispatchError> {
+        Err(ProviderDispatchError::provider("transform unsupported"))
+    }
+}
+
+fn mysql_boundary_capabilities() -> Vec<ProviderCapability> {
+    vec![
+        ProviderCapability::SourceRead,
+        ProviderCapability::SinkWrite,
+        ProviderCapability::Network,
+        ProviderCapability::CredentialRef,
+        ProviderCapability::TransactionalWrite,
+    ]
+}
+
+fn mysql_boundary_params(table: &str) -> BTreeMap<String, AbiValue> {
+    [
+        ("endpoint_url", "mysql://warehouse.internal:3306"),
+        ("database", "analytics"),
+        ("table", table),
+        ("credential_ref", "cred://mysql/analytics"),
+        ("tls_mode", "require"),
+        ("format", "parquet"),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_string(), AbiValue::String(value.to_string())))
+    .collect()
+}
+
+#[test]
+fn pipeline_boundary_dispatches_mysql_source_and_sink_provider() -> Result<(), String> {
+    let policy = seaglass_connector_mysql::MysqlConnectorPolicy {
+        allowed_endpoints: vec!["mysql://warehouse.internal:3306".to_string()],
+        allowed_databases: vec!["analytics".to_string()],
+        allowed_tables: vec!["people".to_string()],
+        allowed_query_hashes: Vec::new(),
+        allowed_credential_refs: vec!["cred://mysql/analytics".to_string()],
+        allowed_tls_modes: vec!["require".to_string()],
+        allowed_write_modes: vec!["append".to_string()],
+    };
+    let provider = seaglass_connector_mysql::MysqlIoProvider::new(
+        MysqlBoundaryClient,
+        policy,
+        duckdb_abi_limits(),
+        mysql_boundary_capabilities(),
+    );
+    let manifest = provider.manifest();
+    let provider_name = manifest.provider.name.clone();
+    let source_endpoint = manifest
+        .source_endpoints
+        .first()
+        .ok_or_else(|| "mysql provider should expose source endpoint".to_string())?
+        .name
+        .clone();
+    let sink_endpoint = manifest
+        .sink_endpoints
+        .first()
+        .ok_or_else(|| "mysql provider should expose sink endpoint".to_string())?
+        .name
+        .clone();
+    let mut registry = AbiProviderRegistry::new();
+    registry
+        .register_manifest(manifest)
+        .map_err(|error| error.to_string())?;
+
+    let source = resolve_pipeline_source(
+        &RegistryView(&registry),
+        ProviderEndpointInvocation::new(&provider_name, &source_endpoint, NODE_ID)
+            .with_params(mysql_boundary_params("people")),
+    )
+    .ok_or_else(|| "mysql source endpoint should resolve".to_string())?;
+    let policy = ProviderEndpointPolicy::new(duckdb_abi_limits(), mysql_boundary_capabilities());
+    let source_response = dispatch_pipeline_source(
+        &MysqlBoundaryDispatcher(&provider),
+        PipelineSourceDispatch {
+            source,
+            policy: policy.clone(),
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    assert_eq!(source_response.output.format, DataPlaneFormat::Parquet);
+    assert_eq!(source_response.output.row_count, Some(1));
+    assert_eq!(source_response.receipt.mode, ExecutionMode::SourceRead);
+
+    let mut sink_params = mysql_boundary_params("people");
+    let previous = sink_params.insert(
+        "write_mode".to_string(),
+        AbiValue::String("append".to_string()),
+    );
+    assert!(previous.is_none());
+    let sink = resolve_pipeline_sink(
+        &RegistryView(&registry),
+        ProviderEndpointInvocation::new(&provider_name, &sink_endpoint, NODE_ID)
+            .with_params(sink_params),
+    )
+    .ok_or_else(|| "mysql sink endpoint should resolve".to_string())?;
+    let sink_response = dispatch_pipeline_sink(
+        &MysqlBoundaryDispatcher(&provider),
+        PipelineSinkDispatch {
+            sink,
+            policy,
+            input: source_response.output,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    assert_eq!(sink_response.receipt.mode, ExecutionMode::SinkWrite);
     Ok(())
 }

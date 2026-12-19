@@ -31,7 +31,7 @@ impl TransformationDefinition for CapitalizeTransformation {
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
         // For now, implementing as uppercase (as in the original)
-        Ok(col(&args.column).str().to_uppercase())
+        Ok(crate::implementations::text::common::text_source(&args.column).str().to_uppercase())
     }
 
     fn validate_params(
@@ -68,7 +68,7 @@ impl TransformationDefinition for UpperCaseTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        Ok(col(&args.column).str().to_uppercase())
+        Ok(crate::implementations::text::common::text_source(&args.column).str().to_uppercase())
     }
 
     fn validate_params(
@@ -105,7 +105,7 @@ impl TransformationDefinition for LowerCaseTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        Ok(col(&args.column).str().to_lowercase())
+        Ok(crate::implementations::text::common::text_source(&args.column).str().to_lowercase())
     }
 
     fn validate_params(
@@ -142,7 +142,8 @@ impl TransformationDefinition for TrimTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        Ok(col(&args.column).str().strip_chars(lit(" ")))
+        // A null match set trims Unicode whitespace (`str::trim`), not just spaces.
+        Ok(crate::implementations::text::common::text_source(&args.column).str().strip_chars(lit(NULL)))
     }
 
     fn validate_params(

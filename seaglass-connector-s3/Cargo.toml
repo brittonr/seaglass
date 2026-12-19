@@ -17,7 +17,12 @@ seaglass-transform-registry = { path = "../seaglass-transform-registry" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# Incremental reads decode each Parquet/Arrow IPC object and re-encode the
+# window once. Both formats stay uncompressed-or-pure-Rust: polars-io `ipc`
+# is patched to omit the zstd-sys/lz4-sys codecs.
+polars-core = { workspace = true }
+polars-io = { workspace = true, features = ["parquet", "ipc"] }
 futures = { version = "0.3", optional = true }
-object_store = { version = "0.13.2", features = ["aws"], optional = true }
+object_store = { version = "0.13.2", features = ["aws", "gcp", "azure"], optional = true }
 tokio = { version = "1.40", features = ["rt-multi-thread"], optional = true }
 chrono = { workspace = true, optional = true }

@@ -6,9 +6,19 @@ pub enum GraphError {
         target_tag: alloc::string::String,
     },
     WouldCycle,
+    DuplicateEdge {
+        source: crate::editor::ports::PortId,
+        target: crate::editor::ports::PortId,
+    },
+    OccupiedTarget {
+        target: crate::editor::ports::PortId,
+        existing_source: crate::editor::ports::PortId,
+    },
+    InvalidGraph(&'static str),
     PortNotFound(crate::editor::ports::PortId),
     WrongDirection,
     NodeNotFound(alloc::string::String),
+    DuplicateNodeId(alloc::string::String),
     EdgeNotFound {
         source: crate::editor::ports::PortId,
         target: crate::editor::ports::PortId,
@@ -36,9 +46,17 @@ impl core::fmt::Display for GraphError {
                 "incompatible port types: {source_tag:?} -> {target_tag:?}"
             ),
             Self::WouldCycle => f.write_str("edge would create a cycle"),
+            Self::DuplicateEdge { source, target } => {
+                write!(f, "duplicate editor graph edge: {source} -> {target}")
+            }
+            Self::OccupiedTarget { target, existing_source } => {
+                write!(f, "target {target} already connected from {existing_source}")
+            }
+            Self::InvalidGraph(reason) => write!(f, "invalid editor graph: {reason}"),
             Self::PortNotFound(port_id) => write!(f, "port {port_id} not found"),
             Self::WrongDirection => f.write_str("source must be Output, target must be Input"),
             Self::NodeNotFound(node_id) => write!(f, "node {node_id:?} not found"),
+            Self::DuplicateNodeId(node_id) => write!(f, "duplicate node ID {node_id:?}"),
             Self::EdgeNotFound { source, target } => {
                 write!(f, "edge {source} -> {target} not found")
             }
@@ -55,3 +73,5 @@ impl core::fmt::Display for GraphError {
         }
     }
 }
+
+impl core::error::Error for GraphError {}

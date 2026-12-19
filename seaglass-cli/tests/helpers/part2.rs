@@ -14,6 +14,11 @@ fn append_transformations(buffer: &mut NickelBuffer, transformations: &[Transfor
     buffer.push_line("      transformations = [");
     let transform_count = transformations.len();
     for (index, transform) in transformations.iter().enumerate() {
+        if let Some(expression) = &transform.nickel_expression {
+            let suffix = if index + 1 < transform_count { "," } else { "" };
+            buffer.push_line(&format!("        {expression}{suffix}"));
+            continue;
+        }
         buffer.push_line("        {");
         buffer.push_line(&format!("          column = \"{}\",", transform.column));
         buffer.push_line("          description = \"test transform\",");
@@ -76,7 +81,7 @@ fn append_validations(buffer: &mut NickelBuffer, validations: &[ValidationBlock]
         if let Some(column) = validation.column.as_ref() {
             buffer.push_line(&format!("          column = \"{column}\","));
         }
-        buffer.push_line(&format!("          index = {DEFAULT_VALIDATION_INDEX}"));
+        buffer.push_line(&format!("          index = {index}"));
         let validation_suffix = if index.saturating_add(1) < validation_count {
             ","
         } else {
@@ -216,12 +221,32 @@ pub fn assert_success_report_json_schema(json: &serde_json::Value) {
     );
 
     assert!(
+        json["cache_hits"].is_number(),
+        "cache_hits should be a number"
+    );
+    assert!(
+        json["cache_misses"].is_number(),
+        "cache_misses should be a number"
+    );
+    assert!(
         json["validation_errors"].is_number(),
         "validation_errors should be a number"
     );
     assert!(
         json["validation_warnings"].is_number(),
         "validation_warnings should be a number"
+    );
+    assert!(
+        json["validation_details_truncated"].is_boolean(),
+        "validation_details_truncated should be a boolean"
+    );
+    assert!(
+        json["validation_errors_omitted"].is_number(),
+        "validation_errors_omitted should be a number"
+    );
+    assert!(
+        json["validation_warnings_omitted"].is_number(),
+        "validation_warnings_omitted should be a number"
     );
 
     assert!(
@@ -272,12 +297,24 @@ pub fn assert_error_report_json_schema(json: &serde_json::Value) {
         "elapsed_ms should be null on error"
     );
     assert!(
+        json["cache_hits"].is_null(),
+        "cache_hits should be null on error"
+    );
+    assert!(
+        json["cache_misses"].is_null(),
+        "cache_misses should be null on error"
+    );
+    assert!(
         json["validation_errors"].is_null(),
         "validation_errors should be null"
     );
     assert!(
         json["validation_warnings"].is_null(),
         "validation_warnings should be null"
+    );
+    assert!(
+        json["validation_details_truncated"].is_null(),
+        "validation_details_truncated should be null without a receipt"
     );
     assert!(
         json["plan_outcome"].is_null(),
@@ -356,7 +393,7 @@ where
 // Project root
 // ---------------------------------------------------------------------------
 
-/// Resolve the workspace root from the CLI crate manifest.
+/// Resolve the workspace root (the directory that contains `data/` and `examples/`).
 pub fn project_root() -> std::path::PathBuf {
     let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     must_some(
@@ -379,4 +416,6 @@ pub struct TransformConfig {
     pub where_clause: Option<String>,
     /// If set, specifies an output_mode block (e.g., `{ customcolumn = "col_name" }`).
     pub output_mode: Option<String>,
+    /// Authored Nickel helper call instead of a raw transformation record.
+    pub nickel_expression: Option<String>,
 }

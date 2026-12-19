@@ -139,6 +139,27 @@ fn available_name_errors_are_reported() {
 }
 
 #[test]
+fn an_unknown_type_suggests_the_closest_registered_name() {
+    let names = || -> Result<Vec<String>, String> {
+        Ok(vec!["UpperCase".to_string(), "LowerCase".to_string()])
+    };
+    let error = execute_transformation_with_args_and_resolver(
+        "Uppercase",
+        &seaglass_registry_model::TransformationArgs {
+            column: "name".to_string(),
+            params: std::collections::HashMap::new(),
+            where_clause: None,
+        },
+        |_| -> TransformationLookupResult<String> { Ok(None) },
+        names,
+    )
+    .expect_err("unknown type");
+    let message = error.to_string();
+    assert!(message.contains("'Uppercase'; did you mean 'UpperCase'?"), "{message}");
+    assert!(message.contains("Available transformations: UpperCase, LowerCase"), "{message}");
+}
+
+#[test]
 fn available_name_empty_list_is_reported() {
     let details =
         format_missing_transformation_details(|| -> Result<Vec<String>, String> { Ok(Vec::new()) });

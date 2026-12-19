@@ -3,20 +3,16 @@ use seaglass_transform_registry::*;
 
 pub(crate) fn sink_ref(request: &SinkRequest) -> String {
     let path_identity = string_param(&request.params, LOCAL_FILE_PATH_PARAM)
-        .map(|value| value.to_string())
+        .map(hash_redacted)
         .unwrap_or_else(|| "missing".to_string());
+    // The path is an authority-bearing host detail. Schema and row metadata
+    // originate with the caller, not from inspection of the artifact.
     format!(
-        "local-file;path={};format={:?};schema_hash={};data_hash={};bytes={};rows={}",
+        "local-file;path_hash={};format={:?};data_hash={};bytes={}",
         path_identity,
         request.input.format,
-        request.input.schema_hash,
         request.input.data_hash,
         request.input.byte_count,
-        request
-            .input
-            .row_count
-            .map(|rows| rows.to_string())
-            .unwrap_or_else(|| "unknown".to_string())
     )
 }
 
@@ -68,7 +64,7 @@ pub(crate) fn metadata(
 )]
 fn sink_declaration(mode: EndpointMode) -> Option<PluginSinkDeclaration> {
     match mode {
-        EndpointMode::Source => None,
+        EndpointMode::Source | EndpointMode::Transform => None,
         EndpointMode::Sink => Some(create_overwrite_plugin_sink_declaration()),
     }
 }

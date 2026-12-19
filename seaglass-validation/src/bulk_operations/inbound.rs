@@ -29,8 +29,6 @@ impl ImportHandler {
     }
 
     /// Import validation rules from content string.
-    ///
-    /// Tiger Style: Use apply_imported_rules which properly returns merged rules.
     pub fn import_rules(
         &self,
         content: &str,
@@ -47,7 +45,6 @@ impl ImportHandler {
             create_backup: true,
         };
 
-        // Tiger Style: Use apply_imported_rules to get the properly merged rules
         let merged_rules = self
             .export_service
             .apply_imported_rules(content, format, &options, existing_rules)

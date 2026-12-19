@@ -1,7 +1,7 @@
 //! Confirmation dialog shell for operations with validation issues.
 
 use dioxus::prelude::*;
-use seaglass_ui::components::button::{Button, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonVariant};
 use seaglass_ui::primitives::{DialogSize, TerminalDialog};
 
 const CANCEL_LABEL: &str = "Cancel";

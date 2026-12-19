@@ -71,7 +71,7 @@ fn validation_param_error(error: crate::contracts::DataParamContractError) -> Pa
 
 /// Aggregate transformation - group and aggregate data.
 ///
-/// # Tiger Style: Why Require Aliases?
+/// # Why Require Aliases?
 ///
 /// Every aggregation must specify an alias for its output column. This is mandatory
 /// (not auto-generated) because:
@@ -80,7 +80,7 @@ fn validation_param_error(error: crate::contracts::DataParamContractError) -> Pa
 /// 2. **Stability**: Auto-generated names (e.g., "amount_sum") could change between versions
 /// 3. **Clarity**: Users choose names meaningful to their domain ("total_revenue" vs "amount_sum")
 ///
-/// # Tiger Style: Why Validate Functions Upfront?
+/// # Why Validate Functions Upfront?
 ///
 /// We validate that aggregation functions are in our supported list before execution.
 /// This catches typos like "suM" or "average" at configuration time, not when the
@@ -154,7 +154,7 @@ impl TransformationDefinition for AggregateTransformation {
         &self,
         _args: &TransformationArgs,
     ) -> Result<Expr, seaglass_types::errors::SchemaError> {
-        // Tiger Style: Aggregation fundamentally changes the DataFrame shape.
+        // Aggregation fundamentally changes the DataFrame shape.
         // It requires DataFrame::group_by().agg() which cannot be expressed
         // as a column expression. The executor handles the actual grouping.
         Ok(lit(true))
@@ -164,6 +164,15 @@ impl TransformationDefinition for AggregateTransformation {
         &self,
         params: &std::collections::HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        if let Some(key) = params
+            .keys()
+            .find(|key| !["group_by", "aggregations"].contains(&key.as_str()))
+        {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: key.clone(),
+                message: "unknown parameter".to_string(),
+            });
+        }
         crate::contracts::parse_aggregate_params(params)
             .map(|_| ())
             .map_err(validation_param_error)

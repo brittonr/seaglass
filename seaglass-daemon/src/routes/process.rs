@@ -32,11 +32,14 @@ pub async fn process_handler(
     let input_format = formats.input;
     let output_format = formats.output;
 
-    let parsed = super::process_data_plane::parse_input(ParseInputRequest {
-        data: body.as_ref(),
-        format: input_format,
+    let parsed = run_blocking_stage(DaemonError::DataParsing, move || {
+        super::process_data_plane::parse_input(ParseInputRequest {
+            data: body.as_ref(),
+            format: input_format,
+        })
+        .map_err(data_plane_error_to_daemon)
     })
-    .map_err(data_plane_error_to_daemon)?;
+    .await?;
 
     // Acquire read lock on pipeline
     let guard = state.pipeline.read().await;
@@ -45,21 +48,53 @@ pub async fn process_handler(
     let pipeline = loaded.pipeline.clone();
     drop(guard);
 
-    let result = super::process_runtime::execute_process_pipeline(ProcessRuntimeRequest {
-        pipeline: &pipeline,
-        input: parsed.dataframe,
-        execution_timestamp: process_execution_timestamp(),
+    let provider_host = state
+        .process_ports
+        .read()
+        .await
+        .as_ref()
+        .map(|attached| attached.capability());
+
+    let execution_timestamp = process_execution_timestamp();
+    let result = run_blocking_stage(DaemonError::Execution, move || {
+        super::process_runtime::execute_process_pipeline(ProcessRuntimeRequest {
+            pipeline: &pipeline,
+            input: parsed.dataframe,
+            execution_timestamp,
+            provider_host,
+        })
+        .map_err(runtime_error_to_daemon)
     })
-    .map_err(runtime_error_to_daemon)?;
+    .await?;
 
     state.increment_requests();
 
-    let payload = super::process_data_plane::serialize_output(SerializeOutputRequest {
-        dataframe: &result.dataframe,
-        format: output_format,
+    let payload = run_blocking_stage(DaemonError::Serialization, move || {
+        super::process_data_plane::serialize_output(SerializeOutputRequest {
+            dataframe: &result.dataframe,
+            format: output_format,
+        })
+        .map_err(data_plane_error_to_daemon)
     })
-    .map_err(data_plane_error_to_daemon)?;
+    .await?;
     Ok(output_payload_to_response(payload))
+}
+
+/// Shell: run one CPU-bound request stage on Tokio's blocking pool so parsing,
+/// execution, and serialization never stall async worker threads.
+///
+/// A panicking stage is reported through the stage's own error category.
+async fn run_blocking_stage<T, F>(
+    join_failure: fn(String) -> DaemonError,
+    stage: F,
+) -> Result<T, DaemonError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, DaemonError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(stage)
+        .await
+        .map_err(|error| join_failure(format!("blocking request stage failed: {error}")))?
 }
 
 fn validate_body_size(body_len: usize) -> Result<(), DaemonError> {
@@ -72,8 +107,19 @@ fn validate_body_size(body_len: usize) -> Result<(), DaemonError> {
 
 fn output_payload_to_response(payload: OutputPayload) -> Response {
     match payload {
-        OutputPayload::Text { content_type, body } => {
-            ([("content-type", content_type)], body).into_response()
+        OutputPayload::Text {
+            content_type,
+            body,
+            csv_formula_policy,
+        } => {
+            let mut response = ([("content-type", content_type)], body).into_response();
+            if let Some(policy) = csv_formula_policy {
+                response.headers_mut().insert(
+                    "x-seaglass-csv-formula-policy",
+                    axum::http::HeaderValue::from_static(policy.as_str()),
+                );
+            }
+            response
         }
         OutputPayload::Bytes { content_type, body } => {
             ([("content-type", content_type)], body).into_response()
@@ -133,6 +179,7 @@ fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
     use crate::routes::process_core;
+    use crate::routes::process_data_plane::serialize_output;
     use crate::state::AppState;
     use axum::http::StatusCode;
     use web_time::Instant;
@@ -195,5 +242,60 @@ mod tests {
         let response = error.into_response();
 
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn csv_http_response_preserves_declared_formula_policy() {
+        let dataframe = polars::df!("name" => ["=SUM(1,2)", "alice"]).expect("CSV frame");
+        let csv_payload = serialize_output(SerializeOutputRequest {
+            dataframe: &dataframe,
+            format: seaglass_data_io::file_formats::FileFormat::Csv,
+        })
+        .expect("CSV export");
+        let csv_response = output_payload_to_response(csv_payload);
+        assert_eq!(
+            csv_response
+                .headers()
+                .get("x-seaglass-csv-formula-policy")
+                .and_then(|value| value.to_str().ok()),
+            Some("escape")
+        );
+        let body = axum::body::to_bytes(csv_response.into_body(), 1024)
+            .await
+            .expect("CSV response bytes");
+        assert!(std::str::from_utf8(&body)
+            .expect("CSV UTF-8")
+            .contains("'=SUM(1,2)"));
+    }
+
+    #[tokio::test]
+    async fn json_http_response_is_one_array_document() {
+        let dataframe = polars::df!("name" => ["=SUM(1,2)", "alice"]).expect("JSON frame");
+        let payload = serialize_output(SerializeOutputRequest {
+            dataframe: &dataframe,
+            format: seaglass_data_io::file_formats::FileFormat::Json,
+        })
+        .expect("JSON export");
+        let response = output_payload_to_response(payload);
+        assert_eq!(
+            response
+                .headers()
+                .get("content-type")
+                .and_then(|value| value.to_str().ok()),
+            Some("application/json")
+        );
+        assert!(response
+            .headers()
+            .get("x-seaglass-csv-formula-policy")
+            .is_none());
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .expect("JSON response bytes");
+        let rows: serde_json::Value =
+            serde_json::from_slice(&body).expect("HTTP JSON response must be one document");
+        assert_eq!(
+            rows,
+            serde_json::json!([{"name": "=SUM(1,2)"}, {"name": "alice"}])
+        );
     }
 }

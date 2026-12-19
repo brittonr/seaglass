@@ -5,7 +5,7 @@ use crate::services::state::port::PipelineSelectionHandle;
 use dioxus::prelude::*;
 use dioxus_radio::prelude::*;
 use seaglass_types::pipeline::Pipeline;
-use seaglass_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonSize, ButtonVariant};
 use seaglass_viewmodel::display::error_panel_logic::{
     collect_pipeline_errors, error_suggestions, format_error_report_csv, group_errors_by_type,
     PipelineError,

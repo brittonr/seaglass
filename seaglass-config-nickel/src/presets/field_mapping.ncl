@@ -16,8 +16,8 @@ let T = import "transforms.ncl" in
   # User must supply these via merge
   mappings | not_exported,
 
-  # Optional IO config
-  io | not_exported | default = {
+  # Optional IO config that stays exported in the generated pipeline.
+  io | default = {
     input_files = ["input.csv"],
     output_file = "output.csv",
     input_format = "csv",

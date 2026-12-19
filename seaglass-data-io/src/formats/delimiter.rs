@@ -35,14 +35,18 @@ impl CsvDelimiter {
     }
 
     /// Parse delimiter from string parameter.
+    ///
+    /// The names `comma`, `semicolon`, `tab` and `pipe` are case-insensitive.
+    /// Any other single-byte character is a custom delimiter used exactly as
+    /// written, so `X` stays `X` rather than becoming `x`.
     pub fn from_string(s: &str) -> Result<Self, String> {
         match s.to_lowercase().as_str() {
             "comma" | "," => Ok(Self::Comma),
             "semicolon" | ";" => Ok(Self::Semicolon),
             "tab" | "\\t" | "\t" => Ok(Self::Tab),
             "pipe" | "|" => Ok(Self::Pipe),
-            value if value.len() == 1 => {
-                let ch = value
+            _ if s.len() == 1 => {
+                let ch = s
                     .chars()
                     .next()
                     .ok_or_else(|| "Unexpected empty character".to_string())?;
@@ -57,22 +61,6 @@ impl CsvDelimiter {
 
     /// Parse delimiter with validation error types.
     pub fn from_string_common(s: &str) -> Result<Self, String> {
-        match s.to_lowercase().as_str() {
-            "comma" | "," => Ok(Self::Comma),
-            "semicolon" | ";" => Ok(Self::Semicolon),
-            "tab" | "\\t" | "\t" => Ok(Self::Tab),
-            "pipe" | "|" => Ok(Self::Pipe),
-            value if value.len() == 1 => {
-                let ch = value
-                    .chars()
-                    .next()
-                    .ok_or_else(|| "Expected single character, got empty string".to_string())?;
-                match ch {
-                    '"' | '\'' | '\n' | '\r' => Err(format!("Invalid delimiter character: '{ch}'")),
-                    _ => Ok(Self::Custom(ch)),
-                }
-            }
-            _ => Err(format!("Invalid delimiter: '{s}'")),
-        }
+        Self::from_string(s)
     }
 }

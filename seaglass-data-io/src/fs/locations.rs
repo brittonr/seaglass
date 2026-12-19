@@ -19,6 +19,8 @@
 /// before returning so symlinks inside the base cannot redirect the resolved path
 /// outside the sandbox. Missing leaf components are still accepted for write paths
 /// after their existing ancestors have been checked.
+/// Unresolvable symlinks and metadata errors are rejected rather than treated as
+/// missing entries. This is a point-in-time check, not race-free confinement.
 pub fn safe_join<P: AsRef<std::path::Path>, Q: AsRef<std::path::Path>>(
     base: P,
     relative: Q,
@@ -88,8 +90,15 @@ fn verify_joined_path_containment(
         }
 
         probe.push(component.as_os_str());
-        if !probe.exists() {
-            continue;
+        match probe.symlink_metadata() {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(crate::errors::FileError::IoError {
+                    path: probe.to_string_lossy().to_string(),
+                    source: Box::new(error),
+                });
+            }
         }
 
         let canonical_probe =

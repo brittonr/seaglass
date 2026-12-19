@@ -1,9 +1,3 @@
-struct InputSourceHydrationRequest<'a> {
-    node_id: &'a str,
-    input_source: &'a seaglass_types::pipeline::input_source::InputSource,
-    field: &'a str,
-}
-
 struct TransformationHydrationErrorRequest<'a> {
     node_id: Option<&'a str>,
     detail: &'a str,
@@ -29,6 +23,20 @@ pub fn hydrate(pipeline: &seaglass_types::pipeline::pipeline::Pipeline) -> Resul
 
 pub fn try_hydrate(pipeline: &seaglass_types::pipeline::pipeline::Pipeline) -> Result<automerge::AutoCommit, crate::common::error::DocumentError> {
     let mut doc = automerge::AutoCommit::new();
+    hydrate_into(&mut doc, &automerge::ROOT, pipeline)?;
+    Ok(doc)
+}
+
+/// Hydrate a pipeline into a fresh document with an explicit actor identity.
+///
+/// File conversion derives the actor from the pipeline content so identical
+/// pipelines serialize to identical bytes. Live editing keeps random actors,
+/// which concurrent writers require.
+pub fn try_hydrate_with_actor(
+    pipeline: &seaglass_types::pipeline::pipeline::Pipeline,
+    actor: &[u8],
+) -> Result<automerge::AutoCommit, crate::common::error::DocumentError> {
+    let mut doc = automerge::AutoCommit::new().with_actor(automerge::ActorId::from(actor));
     hydrate_into(&mut doc, &automerge::ROOT, pipeline)?;
     Ok(doc)
 }
@@ -83,28 +91,11 @@ fn validate_pipeline_for_hydration(pipeline: &seaglass_types::pipeline::pipeline
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional document core returns typed errors while caller-owned tests assert outcomes"))]
 fn validate_node_for_hydration(node: &seaglass_types::pipeline::node::Node) -> Result<(), crate::common::error::DocumentError> {
-    if node.id.is_empty() {
-        return Err(crate::common::error::DocumentError::ValidationError(
-            "pipeline node id must not be empty".to_string(),
-        ));
-    }
     if node.name.is_empty() {
         return Err(crate::common::error::DocumentError::ValidationError(format!(
             "pipeline node '{}' name must not be empty",
             node.id
         )));
-    }
-    validate_input_source_for_hydration(InputSourceHydrationRequest {
-        node_id: &node.id,
-        input_source: &node.input_source,
-        field: "input source",
-    })?;
-    if let Some(join_source) = &node.join_source {
-        validate_input_source_for_hydration(InputSourceHydrationRequest {
-            node_id: &node.id,
-            input_source: join_source,
-            field: "join source",
-        })?;
     }
     if let Some(pos) = &node.position {
         if !pos.x.is_finite() || !pos.y.is_finite() {
@@ -124,22 +115,6 @@ fn validate_node_for_hydration(node: &seaglass_types::pipeline::node::Node) -> R
     Ok(())
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn validate_input_source_for_hydration(
-    request: InputSourceHydrationRequest<'_>,
-) -> Result<(), crate::common::error::DocumentError> {
-    match request.input_source {
-        seaglass_types::pipeline::input_source::InputSource::Node(source_id) | seaglass_types::pipeline::input_source::InputSource::NodeUnmatched(source_id)
-            if source_id.is_empty() =>
-        {
-            Err(crate::common::error::DocumentError::ValidationError(format!(
-                "pipeline node '{}' {} node id must not be empty",
-                request.node_id, request.field
-            )))
-        }
-        _ => Ok(()),
-    }
-}
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional document core returns typed errors while caller-owned tests assert outcomes"))]
 pub(crate) fn validate_transformation_for_hydration(

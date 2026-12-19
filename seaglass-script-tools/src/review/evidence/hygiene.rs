@@ -4,22 +4,16 @@ mod markers;
 const ACTIVE_CHANGES_DIR: &str = ".cairn/changes";
 const ACTIVE_CHANGE_CAPACITY: usize = 32;
 const REVIEW_INDEX_RELATIVE_PATH: &str = "evidence/review-index.md";
-const REVIEW_HYGIENE_DOC: &str = "docs/review-evidence-hygiene.md";
 const SUCCESS_MESSAGE: &str = "review evidence hygiene ok";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     pub active_changes_checked: usize,
     pub review_indexes_checked: usize,
-    pub hygiene_doc: &'static str,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
-    #[error("missing review evidence hygiene doc: {0}")]
-    MissingHygieneDoc(String),
-    #[error("review evidence hygiene doc missing marker: {0}")]
-    MissingDocMarker(&'static str),
     #[error("missing active Cairn changes directory")]
     MissingActiveChangesDir,
     #[error("failed to read {path}: {message}")]
@@ -47,7 +41,6 @@ pub fn success_message() -> &'static str {
 }
 
 pub fn check(repo_root: &std::path::Path) -> Result<Report, Error> {
-    check_doc(repo_root)?;
     let changes = active_changes(repo_root)?;
     let mut review_indexes_checked = 0usize;
 
@@ -64,15 +57,7 @@ pub fn check(repo_root: &std::path::Path) -> Result<Report, Error> {
     Ok(Report {
         active_changes_checked: changes.len(),
         review_indexes_checked,
-        hygiene_doc: REVIEW_HYGIENE_DOC,
     })
-}
-
-fn check_doc(repo_root: &std::path::Path) -> Result<(), Error> {
-    let path = repo_root.join(REVIEW_HYGIENE_DOC);
-    let content = std::fs::read_to_string(&path)
-        .map_err(|_| Error::MissingHygieneDoc(REVIEW_HYGIENE_DOC.to_string()))?;
-    check_doc_content(&content)
 }
 
 fn active_changes(repo_root: &std::path::Path) -> Result<Vec<std::path::PathBuf>, Error> {
@@ -105,15 +90,6 @@ fn active_changes(repo_root: &std::path::Path) -> Result<Vec<std::path::PathBuf>
 fn check_index(path: &std::path::Path) -> Result<(), Error> {
     let content = read_to_string(path)?;
     check_index_content(path, &content)
-}
-
-fn check_doc_content(content: &str) -> Result<(), Error> {
-    for marker in markers::REQUIRED_DOC {
-        if !content.contains(marker) {
-            return Err(Error::MissingDocMarker(marker));
-        }
-    }
-    Ok(())
 }
 
 fn check_index_content(path: &std::path::Path, content: &str) -> Result<(), Error> {

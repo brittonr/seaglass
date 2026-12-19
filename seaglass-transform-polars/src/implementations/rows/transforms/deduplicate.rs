@@ -71,6 +71,8 @@ impl TransformationDefinition for DeduplicateTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        // `subset` is the legacy name `parse_deduplicate_params` reads for `columns`.
+        reject_unknown_row_params(params, &["columns", "keep", "subset"])?;
         crate::contracts::parse_deduplicate_params(params)
             .map(|_| ())
             .map_err(validation_param_error)

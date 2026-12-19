@@ -23,23 +23,27 @@ const FORBIDDEN_CORE_TOKENS: &[&str] = &[
     "object_store",
     "postgres",
     "postgres-native-tls",
+    "rusqlite",
     "tokio",
     "local_duckdb_adapter",
     "s3_object_store_adapter",
     "postgres_adapter",
     "http_webhook_adapter",
     "extism_wasm_adapter",
+    "mysql",
+    "mysql_common",
+    "mysql_adapter",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Owner {
-    directory: &'static str,
+pub(crate) struct Owner {
+    pub(crate) directory: &'static str,
     package: &'static str,
     import: &'static str,
     composition: &'static str,
 }
 
-const OWNERS: &[Owner] = &[
+pub(crate) const OWNERS: &[Owner] = &[
     Owner {
         directory: "seaglass-connector-local-file",
         package: "seaglass-connector-local-file",
@@ -50,6 +54,18 @@ const OWNERS: &[Owner] = &[
         directory: "seaglass-connector-duckdb",
         package: "seaglass-connector-duckdb",
         import: "seaglass_connector_duckdb",
+        composition: PROVIDER_COMPOSITION,
+    },
+    Owner {
+        directory: "seaglass-connector-mysql",
+        package: "seaglass-connector-mysql",
+        import: "seaglass_connector_mysql",
+        composition: PROVIDER_COMPOSITION,
+    },
+    Owner {
+        directory: "seaglass-connector-sqlite",
+        package: "seaglass-connector-sqlite",
+        import: "seaglass_connector_sqlite",
         composition: PROVIDER_COMPOSITION,
     },
     Owner {

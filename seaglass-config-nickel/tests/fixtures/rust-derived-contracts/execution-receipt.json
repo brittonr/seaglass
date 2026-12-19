@@ -1,17 +1,135 @@
 {
-  "schema_version": 1,
-  "run_id": "run-1",
-  "execution_timestamp": "2026-05-06T00:00:00Z",
-  "pipeline_digest": { "algorithm": "blake3-256", "hex": "0000000000000000000000000000000000000000000000000000000000000000" },
-  "output_digest": { "algorithm": "blake3-256", "hex": "1111111111111111111111111111111111111111111111111111111111111111" },
-  "options": {},
-  "facts": {
-    "first_input_file_size_source": "explicit",
-    "streaming_chunk_estimate": { "kind": "unknown", "reason": "not supplied" }
+  "schema_version": 3,
+  "run_id": "25ae546e3d3b091de4d6a50c6659a5a716505c626ed40c83a2c60741664efdca",
+  "execution_timestamp": "2026-01-01T00:00:00+00:00",
+  "pipeline_digest": {
+    "algorithm": "blake3-256",
+    "hex": "10c8f9b7257e31ee5ab895cccec5e17c80ce41643a7c0778a3913c632f36b289"
   },
-  "plan": {},
-  "nodes": [],
+  "pipeline_behavior_digest": {
+    "canonicalization": "seaglass.pipeline-behavior.v1",
+    "algorithm": "blake3-256",
+    "hex": "40cdf063d4b6c302a966ec256bc7546a7c5971d3f6c4327796c1715c357f5a78"
+  },
+  "execution_options_digest": {
+    "canonicalization": "seaglass.pipeline-behavior.v1",
+    "algorithm": "blake3-256",
+    "hex": "624354fb69fdd6aaedd1f98f201f0359b477fef9e6238dee5a23e1bd9096439d"
+  },
+  "output_digest": {
+    "algorithm": "blake3-256",
+    "hex": "25cc7d55ecb837ffe3e0d4803ea193d179496ab1333bbc055b97545658e967c3"
+  },
+  "options": {
+    "skip_unchanged": false,
+    "enable_cache": false,
+    "enable_streaming": false,
+    "track_memory": false,
+    "enable_type_inference": false,
+    "dry_run": false,
+    "enable_memory_budget": false,
+    "memory_budget_mb": null,
+    "enable_parallel": false,
+    "fully_lazy_execution": true,
+    "allow_output_overwrite": false,
+    "has_cache_config": false,
+    "has_streaming_config": false,
+    "has_parallel_config": false,
+    "has_input_load_policy": true,
+    "has_execution_facts": true,
+    "require_explicit_execution_timestamp": true,
+    "proof_mode": true,
+    "proof_mode_identity": "deterministic_execution_request_v1",
+    "extension_policy_fingerprint": "566d4b0a74329e71d706c869d6095d042087198a15507eeec5cb2ee4352f5935"
+  },
+  "facts": {
+    "first_input_file_size_bytes": null,
+    "first_input_file_size_source": "not_supplied",
+    "first_input_file_size_unavailable_reason": "not supplied",
+    "streaming_chunk_estimate": {
+      "kind": "unknown",
+      "reason": "not supplied"
+    },
+    "streaming_progress": {
+      "source_byte_count": null,
+      "row_count": null,
+      "chunk_row_count": null,
+      "estimate_method": "not_supplied",
+      "approximate": false,
+      "unknown_reason": "not supplied"
+    },
+    "file_artifacts": [
+      {
+        "direction": "sink",
+        "format": "csv",
+        "platform": "native",
+        "artifact_identity": "out.csv",
+        "support_decision": "supported",
+        "digest": {
+          "algorithm": "blake3-256",
+          "hex": "a517f78b267f379647e227276d9703014dd99dc33f2bf7ae68fdc21332a95c12"
+        },
+        "unavailable_reason": null
+      },
+      {
+        "direction": "source",
+        "format": "csv",
+        "platform": "native",
+        "artifact_identity": "in.csv",
+        "support_decision": "supported",
+        "digest": {
+          "algorithm": "blake3-256",
+          "hex": "42a630726265dbeef2037eb6b1158f5a966c9a3036643bcd5dc504830bbd47bb"
+        },
+        "unavailable_reason": null
+      }
+    ]
+  },
+  "plan": {
+    "scheduler": "sequential",
+    "sink": "native_file",
+    "allow_output_overwrite": false,
+    "csv_formula_policy": "escape",
+    "materialization": "checkpoint",
+    "streaming_mode": "memory",
+    "streaming_mode_reason": "streaming was not requested or selected",
+    "outcome": {
+      "kind": "supported"
+    },
+    "groups": [
+      {
+        "level": 0,
+        "node_ids": [
+          "n1"
+        ],
+        "can_parallelize": false
+      }
+    ],
+    "retained_output_keys": [],
+    "barrier_node_ids": []
+  },
+  "nodes": [
+    {
+      "node_id": "n1",
+      "node_name": "N",
+      "node_behavior_digest": {
+        "canonicalization": "seaglass.pipeline-behavior.v1",
+        "algorithm": "blake3-256",
+        "hex": "23dd6e128a4d6f789144ac3478b035717deea39cdc57f51c120411d1a92d8cb8"
+      },
+      "execution_state": "completed",
+      "input_digest": null,
+      "input_cache_key_u64": null,
+      "output_digest": null,
+      "output_cache_key_u64": null,
+      "dirty": false,
+      "validation_error_count": 0,
+      "validation_warning_count": 0
+    }
+  ],
   "cache_hits": 0,
   "cache_misses": 0,
-  "diagnostics": []
+  "diagnostics": [
+    "polars_engine_policy=in_memory;polars_streaming_overrides=reject_enabled"
+  ]
 }

@@ -1,75 +1,90 @@
 /// Analysis of a single pipeline node.
-struct NodeAnalysis {
-    node_match: NodeMatch,
-    transform_calls: Vec<Option<TransformCall>>,
+struct NodeAnalysis<'a> {
+    node_match: NodeMatch<'a>,
+    transform_calls: Vec<Option<TransformCall<'a>>>,
 }
 
 /// Analysis of what stdlib helpers a pipeline can use.
-struct PipelineAnalysis {
+struct PipelineAnalysis<'a> {
     needs_transforms_import: bool,
     needs_patterns_import: bool,
     can_use_pipeline_wrapper: bool,
     can_use_csv_io: bool,
-    nodes: Vec<NodeAnalysis>,
+    nodes: Vec<NodeAnalysis<'a>>,
 }
 
 #[derive(Debug)]
-enum NodeMatch {
+enum NodeMatch<'a> {
     Simple {
-        id: String,
-        name: String,
+        id: &'a str,
+        name: &'a str,
     },
     FromNode {
-        id: String,
-        name: String,
-        source: String,
+        id: &'a str,
+        name: &'a str,
+        source: &'a str,
     },
     None,
 }
 
+impl NodeMatch<'_> {
+    const fn is_matched(&self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
 /// Analyze what stdlib patterns a pipeline can use.
-fn analyze_pipeline(val: &serde_json::Value) -> PipelineAnalysis {
+fn analyze_pipeline(val: &serde_json::Value) -> PipelineAnalysis<'_> {
     debug_assert!(val.is_object(), "pipeline value should be a JSON object");
+    let can_use_csv_io = can_use_csv_io(val);
+    let can_use_pipeline_wrapper = can_use_pipeline_wrapper(val, can_use_csv_io);
     let mut analysis = PipelineAnalysis {
         needs_transforms_import: false,
-        needs_patterns_import: false,
-        can_use_pipeline_wrapper: can_use_pipeline_wrapper(val),
-        can_use_csv_io: can_use_csv_io(val),
+        needs_patterns_import: can_use_pipeline_wrapper,
+        can_use_pipeline_wrapper,
+        can_use_csv_io,
         nodes: Vec::new(),
     };
-
-    if let Some(pipeline_nodes) = val.get("pipeline").and_then(|p| p.as_array()) {
-        for node in pipeline_nodes {
-            let node_match = analyze_node(node);
-            if matches!(
-                node_match,
-                NodeMatch::Simple { .. } | NodeMatch::FromNode { .. }
-            ) {
-                analysis.needs_patterns_import = true;
-            }
-
-            let transform_calls =
-                analyze_transform_calls(node, &mut analysis.needs_transforms_import);
-
-            analysis.nodes.push(NodeAnalysis {
-                node_match,
-                transform_calls,
-            });
-        }
+    if !can_use_pipeline_wrapper {
+        return analysis;
     }
 
-    if analysis.can_use_pipeline_wrapper || analysis.can_use_csv_io || !analysis.nodes.is_empty() {
-        analysis.needs_patterns_import = true;
+    if let Some(pipeline_nodes) = val.get("pipeline").and_then(serde_json::Value::as_array) {
+        for node in pipeline_nodes {
+            analysis.nodes.push(analyze_pipeline_node(
+                node,
+                &mut analysis.needs_transforms_import,
+            ));
+        }
     }
 
     analysis
 }
 
-fn analyze_transform_calls(
-    node: &serde_json::Value,
+fn analyze_pipeline_node<'a>(
+    node: &'a serde_json::Value,
     needs_transforms_import: &mut bool,
-) -> Vec<Option<TransformCall>> {
-    let Some(transforms) = node.get("transformations").and_then(|value| value.as_array()) else {
+) -> NodeAnalysis<'a> {
+    let node_match = analyze_node(node);
+    let transform_calls = if node_match.is_matched() {
+        analyze_transform_calls(node, needs_transforms_import)
+    } else {
+        Vec::new()
+    };
+    NodeAnalysis {
+        node_match,
+        transform_calls,
+    }
+}
+
+fn analyze_transform_calls<'a>(
+    node: &'a serde_json::Value,
+    needs_transforms_import: &mut bool,
+) -> Vec<Option<TransformCall<'a>>> {
+    let Some(transforms) = node
+        .get("transformations")
+        .and_then(|value| value.as_array())
+    else {
         return Vec::new();
     };
     let mut transform_calls = Vec::with_capacity(transforms.len());
@@ -83,108 +98,129 @@ fn analyze_transform_calls(
     transform_calls
 }
 
-/// Check if pipeline metadata is simple enough for P.pipeline wrapper.
-fn can_use_pipeline_wrapper(val: &serde_json::Value) -> bool {
-    debug_assert!(val.is_object(), "pipeline value should be a JSON object");
-    let Some(metadata) = val.get("metadata") else {
+/// The wrapper creates exactly `version`, `metadata.description`, `pipeline`,
+/// and optionally `io`. Any other authored field must remain in a raw record.
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
+fn can_use_pipeline_wrapper(val: &serde_json::Value, can_use_csv_io: bool) -> bool {
+    let Some(fields) = val.as_object() else {
         return false;
     };
-
-    let has_description = metadata
-        .get("description")
-        .and_then(|d| d.as_str())
-        .is_some();
-    if !has_description {
+    let Some(metadata) = val.get("metadata").and_then(serde_json::Value::as_object) else {
         return false;
-    }
-
-    let has_author = metadata.get("author").and_then(|a| a.as_str()).is_some();
-    let has_tags = metadata
-        .get("tags")
-        .and_then(|t| t.as_array())
-        .is_some_and(|arr| !arr.is_empty());
-    let has_created_at = metadata
-        .get("created_at")
-        .and_then(|c| c.as_str())
-        .is_some_and(|s| !s.is_empty());
-
-    if has_author {
-        return false;
-    }
-    if has_tags {
-        return false;
-    }
-    !has_created_at
+    };
+    !contains_null(val)
+        && fields
+            .keys()
+            .all(|key| matches!(key.as_str(), "version" | "metadata" | "pipeline" | "io"))
+        && val.get("version").is_some_and(serde_json::Value::is_string)
+        && val.get("pipeline").is_some_and(serde_json::Value::is_array)
+        && metadata.len() == 1
+        && metadata
+            .get("description")
+            .is_some_and(serde_json::Value::is_string)
+        && (val.get("io").is_none() || can_use_csv_io)
 }
 
-/// Check if io config matches P.csv_io pattern.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
+const CSV_IO_FIELD_COUNT: usize = 6;
+
+/// P.csv_io always emits all six fields, including comma delimiter and header.
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
 fn can_use_csv_io(val: &serde_json::Value) -> bool {
     debug_assert!(val.is_object(), "pipeline value should be a JSON object");
-    let Some(io) = val.get("io") else {
+    let Some(io) = val.get("io").and_then(serde_json::Value::as_object) else {
         return false;
     };
-
-    let is_input_format_csv = io.get("input_format").and_then(|f| f.as_str()) == Some("csv");
-    let is_output_format_csv = io.get("output_format").and_then(|f| f.as_str()) == Some("csv");
-    let has_header = io
-        .get("has_header")
-        .and_then(|h| h.as_bool())
-        .unwrap_or(false);
-    let is_single_input = io
-        .get("input_files")
-        .and_then(|f| f.as_array())
-        .is_some_and(|arr| arr.len() == 1);
-    let has_output = io.get("output_file").and_then(|f| f.as_str()).is_some();
-
-    if !is_input_format_csv {
-        return false;
-    }
-    if !is_output_format_csv {
-        return false;
-    }
-    if !has_header {
-        return false;
-    }
-    if !is_single_input {
-        return false;
-    }
-    has_output
+    debug_assert!(
+        val.get("io").is_some(),
+        "extracted io object must exist on pipeline"
+    );
+    io.len() == CSV_IO_FIELD_COUNT
+        && io.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "input_files"
+                    | "output_file"
+                    | "input_format"
+                    | "output_format"
+                    | "delimiter"
+                    | "has_header"
+            )
+        })
+        && io
+            .get("input_files")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|files| files.len() == 1 && files[0].is_string())
+        && io
+            .get("output_file")
+            .is_some_and(serde_json::Value::is_string)
+        && io.get("input_format").and_then(serde_json::Value::as_str) == Some("csv")
+        && io.get("output_format").and_then(serde_json::Value::as_str) == Some("csv")
+        && io.get("delimiter").and_then(serde_json::Value::as_str) == Some(",")
+        && io.get("has_header").and_then(serde_json::Value::as_bool) == Some(true)
 }
 
-/// Analyze a node to see if it matches stdlib patterns.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn analyze_node(node: &serde_json::Value) -> NodeMatch {
-    debug_assert!(node.is_object(), "node should be a JSON object");
-    let Some(id) = node.get("id").and_then(|i| i.as_str()) else {
+/// P.node and P.node_from reindex every transformation, so even raw
+/// transformations may use them only when their indices already match.
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
+fn analyze_node(node: &serde_json::Value) -> NodeMatch<'_> {
+    let Some(fields) = node.as_object() else {
         return NodeMatch::None;
     };
-    let Some(name) = node.get("name").and_then(|n| n.as_str()) else {
+    if !fields.keys().all(|key| {
+        matches!(
+            key.as_str(),
+            "id" | "name" | "input_source" | "transformations"
+        )
+    }) {
+        return NodeMatch::None;
+    }
+    let Some(id) = node.get("id").and_then(serde_json::Value::as_str) else {
         return NodeMatch::None;
     };
-
-    if node
-        .get("validations")
-        .and_then(|v| v.as_array())
-        .is_some_and(|arr| !arr.is_empty())
-    {
+    let Some(name) = node.get("name").and_then(serde_json::Value::as_str) else {
+        return NodeMatch::None;
+    };
+    let Some(transforms) = node
+        .get("transformations")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return NodeMatch::None;
+    };
+    debug_assert!(
+        fields.contains_key("id"),
+        "extracted node id must exist in node object"
+    );
+    debug_assert!(
+        fields.contains_key("transformations"),
+        "extracted transformations must exist in node object"
+    );
+    if !transforms.iter().enumerate().all(|(position, transform)| {
+        transform.get("index").and_then(serde_json::Value::as_u64) == u64::try_from(position).ok()
+    }) {
         return NodeMatch::None;
     }
-
-    if node.get("position").is_some() {
-        return NodeMatch::None;
-    }
-
-    match node.get("input_source").and_then(|s| s.as_str()) {
-        Some("original") | None => NodeMatch::Simple {
-            id: id.to_string(),
-            name: name.to_string(),
-        },
-        Some(source) => NodeMatch::FromNode {
-            id: id.to_string(),
-            name: name.to_string(),
-            source: source.to_string(),
-        },
+    match node.get("input_source") {
+        None => NodeMatch::Simple { id, name },
+        Some(serde_json::Value::String(source)) => NodeMatch::FromNode { id, name, source },
+        Some(_) => NodeMatch::None,
     }
 }
 

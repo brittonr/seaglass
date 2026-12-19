@@ -46,7 +46,6 @@ const EMPTY_DESCRIPTION: &str = "";
 const ROW_COUNT_ONE: usize = 1;
 const ROW_COUNT_TWO: usize = 2;
 const ROW_WIDTH_TWO: usize = 2;
-const ROW_WIDTH_THREE: usize = 3;
 const TRANSFORMATION_INDEX_ZERO: u32 = 0;
 const SINGLE_A_VALUES: [i32; ROW_COUNT_ONE] = [1];
 const SINGLE_B_VALUES: [i32; ROW_COUNT_ONE] = [2];
@@ -58,22 +57,13 @@ const REMOVE_A_C_JSON: &str = r#"["a", "c"]"#;
 const REMOVE_Z_JSON: &str = r#"["z"]"#;
 const REORDER_C_B_A_JSON: &str = r#"["c", "b", "a"]"#;
 const REORDER_C_ONLY_JSON: &str = r#"["c"]"#;
+const REORDER_C_A_Z_JSON: &str = r#"["c", "a", "z"]"#;
 
 fn ok_or_return<T, E: std::fmt::Debug>(result: Result<T, E>, context: &str) -> Option<T> {
     match result {
         Ok(value) => Some(value),
         Err(error) => {
             assert!(false, "{context}: {error:?}");
-            None
-        }
-    }
-}
-
-fn some_or_return<T>(value: Option<T>, context: &str) -> Option<T> {
-    match value {
-        Some(present) => Some(present),
-        None => {
-            assert!(false, "{context}");
             None
         }
     }
@@ -152,6 +142,7 @@ fn extism_rename_manifest(operation: OperationMetadata) -> PluginManifest {
         operations: vec![operation],
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     }
 }
 
@@ -349,7 +340,9 @@ fn remove_multiple_columns() {
 }
 
 #[test]
-fn remove_nonexistent_column_silently_skips() {
+fn remove_nonexistent_column_fails() {
+    // A misspelled name used to be skipped with a warning, leaving the intended column in
+    // the output.
     debug_assert!(REMOVE_Z_JSON.contains("z"));
 
     let Some(dataframe) = single_row_ab_dataframe() else {
@@ -364,13 +357,31 @@ fn remove_nonexistent_column_silently_skips() {
         })),
     });
 
-    let Some(result) = ok_or_return(
-        apply_remove_column_transformation(dataframe, &transformation),
-        "removing a missing column should still succeed",
-    ) else {
+    let error = apply_remove_column_transformation(dataframe, &transformation)
+        .expect_err("removing a missing column must fail");
+    assert_eq!(
+        error.to_string(),
+        "Transformation failed: RemoveColumn: column 'z' does not exist; columns: a, b"
+    );
+}
+
+#[test]
+fn remove_lists_each_column_once() {
+    let Some(dataframe) = single_row_abc_dataframe() else {
         return;
     };
-    assert_eq!(result.width(), ROW_WIDTH_TWO);
+    let transformation = transformation(TransformRequest {
+        type_name: TRANSFORMATION_REMOVE_COLUMN,
+        column: EMPTY_COLUMN,
+        params: Some(params_with_entry(ParamEntry {
+            key: PARAM_COLUMNS,
+            value: "a, a",
+        })),
+    });
+
+    let result = apply_remove_column_transformation(dataframe, &transformation)
+        .expect("a repeated name removes its column once");
+    assert_eq!(column_names(&result), vec![COLUMN_B, COLUMN_C]);
 }
 
 #[test]
@@ -435,6 +446,46 @@ fn reorder_columns_reverses_order() {
 }
 
 #[test]
+fn remove_and_reorder_accept_comma_separated_lists() {
+    // Both parameters only parsed JSON arrays, so `columns = "a, c"` failed with serde's
+    // `expected value at line 1 column 1` while Sort and Deduplicate accept the same text.
+    let Some(dataframe) = single_row_abc_dataframe() else {
+        return;
+    };
+    let remove = transformation(TransformRequest {
+        type_name: TRANSFORMATION_REMOVE_COLUMN,
+        column: EMPTY_COLUMN,
+        params: Some(params_with_entry(ParamEntry {
+            key: PARAM_COLUMNS,
+            value: "a, c",
+        })),
+    });
+    let reorder = transformation(TransformRequest {
+        type_name: TRANSFORMATION_REORDER_COLUMNS,
+        column: EMPTY_COLUMN,
+        params: Some(params_with_entry(ParamEntry {
+            key: PARAM_COLUMN_ORDER,
+            value: "c,b",
+        })),
+    });
+
+    let removed = apply_remove_column_transformation(dataframe.clone(), &remove)
+        .expect("a comma-separated removal list should parse");
+    let reordered = apply_reorder_columns_transformation(dataframe, &reorder)
+        .expect("a comma-separated column order should parse");
+
+    assert_eq!(column_names(&removed), vec![COLUMN_B.to_string()]);
+    assert_eq!(
+        column_names(&reordered),
+        vec![
+            COLUMN_C.to_string(),
+            COLUMN_B.to_string(),
+            COLUMN_A.to_string(),
+        ]
+    );
+}
+
+#[test]
 fn reorder_partial_list_keeps_remaining() {
     let Some(dataframe) = single_row_abc_dataframe() else {
         return;
@@ -455,6 +506,29 @@ fn reorder_partial_list_keeps_remaining() {
         return;
     };
     assert_eq!(column_names(&result), vec![COLUMN_C, COLUMN_A, COLUMN_B]);
+}
+
+#[test]
+fn reorder_unknown_column_fails() {
+    // An unknown name used to be skipped with a warning, so a typo left the order unchanged.
+    let Some(dataframe) = single_row_abc_dataframe() else {
+        return;
+    };
+    let transformation = transformation(TransformRequest {
+        type_name: TRANSFORMATION_REORDER_COLUMNS,
+        column: EMPTY_COLUMN,
+        params: Some(params_with_entry(ParamEntry {
+            key: PARAM_COLUMN_ORDER,
+            value: REORDER_C_A_Z_JSON,
+        })),
+    });
+
+    let error = apply_reorder_columns_transformation(dataframe, &transformation)
+        .expect_err("reordering an unknown column must fail");
+    assert_eq!(
+        error.to_string(),
+        "Transformation failed: ReorderColumns: column 'z' does not exist; columns: a, b, c"
+    );
 }
 
 #[test]
@@ -482,8 +556,7 @@ fn empty_column_order_fails_without_panicking() {
         })),
     });
     let error = apply_reorder_columns_transformation(dataframe, &transformation)
-        .err()
-        .expect("empty column order must be rejected");
+        .expect_err("empty column order must be rejected");
     assert!(error.to_string().contains("at least one column"));
 }
 
@@ -499,8 +572,7 @@ fn empty_rename_target_fails_without_panicking() {
         )])),
     });
     let error = apply_rename_column_transformation(dataframe, &transformation)
-        .err()
-        .expect("empty rename target must be rejected");
+        .expect_err("empty rename target must be rejected");
     assert!(error.to_string().contains("non-empty"));
 }
 

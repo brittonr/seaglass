@@ -4,7 +4,8 @@
 
 use dioxus::prelude::*;
 use seaglass_types::pipeline::execution_state::NodeExecutionState;
-use seaglass_ui_model::flow::types::{FlowEndpoint, FlowPortRole};
+use seaglass_kernel::editor::PortRole;
+use seaglass_ui_model::flow::types::FlowEndpoint;
 
 const JOIN_PORT_SVG_DIMENSION: &str = "14";
 const JOIN_PORT_SVG_VIEW_BOX: &str = "0 0 14 14";
@@ -37,6 +38,8 @@ pub(crate) fn CanvasNode(
     validation_count: u32,
     is_connected: bool,
     fanout_count: u64,
+    has_primary_input: bool,
+    has_matched_output: bool,
     has_join: bool,
     has_split: bool,
     row_count: Option<u64>,
@@ -162,7 +165,8 @@ pub(crate) fn CanvasNode(
             div {
                 class: "canvas-node-ports",
 
-                // Input port — always visible (styled differently when connected)
+                // Source-only nodes have no primary input.
+                if has_primary_input {
                 div {
                     class: "port-marker port-input {connected_class}",
                     onmousedown: move |evt: Event<MouseData>| {
@@ -172,7 +176,7 @@ pub(crate) fn CanvasNode(
                         evt.stop_propagation();
                         on_connector_click.call(FlowEndpoint::new(
                             input_nid.clone(),
-                            FlowPortRole::PrimaryInput,
+                            PortRole::PrimaryInput,
                         ));
                     },
 
@@ -192,6 +196,7 @@ pub(crate) fn CanvasNode(
                         }
                     }
                 }
+                }
 
                 // Join input port — only for nodes with Join semantics
                 if has_join {
@@ -206,7 +211,7 @@ pub(crate) fn CanvasNode(
                             evt.stop_propagation();
                             on_connector_click.call(FlowEndpoint::new(
                                 join_nid.clone(),
-                                FlowPortRole::JoinInput,
+                                PortRole::JoinInput,
                             ));
                         },
 
@@ -228,8 +233,9 @@ pub(crate) fn CanvasNode(
                     }
                 }
 
-                // Output port (matched / primary)
-                div {
+                // Sink-only nodes cannot provide downstream rows.
+                if has_matched_output {
+                    div {
                     class: "port-marker port-output",
                     "data-testid": "output-port-matched",
                     onmousedown: move |evt: Event<MouseData>| {
@@ -239,7 +245,7 @@ pub(crate) fn CanvasNode(
                         evt.stop_propagation();
                         on_connector_click.call(FlowEndpoint::new(
                             output_nid.clone(),
-                            FlowPortRole::MatchedOutput,
+                            PortRole::MatchedOutput,
                         ));
                     },
 
@@ -268,6 +274,7 @@ pub(crate) fn CanvasNode(
                         }
                     }
                 }
+                }
 
                 // Unmatched output port — only for ConditionalSplit nodes
                 if has_split {
@@ -282,7 +289,7 @@ pub(crate) fn CanvasNode(
                             evt.stop_propagation();
                             on_connector_click.call(FlowEndpoint::new(
                                 unmatched_nid.clone(),
-                                FlowPortRole::UnmatchedOutput,
+                                PortRole::UnmatchedOutput,
                             ));
                         },
 

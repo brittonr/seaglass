@@ -53,6 +53,8 @@ pub struct VisualGraphState {
     /// When true, `connecting_from` originated from an unmatched output port.
     /// The resulting connection uses `InputSource::NodeUnmatched` instead of `Node`.
     pub connecting_from_unmatched: bool,
+    /// Exact role of the pending endpoint; ordinal state alone loses Join/Split.
+    pub connecting_from_role: Option<seaglass_kernel::editor::PortRole>,
     pub mouse_position: UiPoint,
     pub snapped_position: Option<UiPoint>,
     pub zoom: f32,
@@ -85,6 +87,7 @@ impl Default for VisualGraphState {
             currently_dragging: None,
             connecting_from: None,
             connecting_from_unmatched: false,
+            connecting_from_role: None,
             mouse_position: UiPoint::new(DEFAULT_COORDINATE, DEFAULT_COORDINATE),
             snapped_position: None,
             zoom: DEFAULT_ZOOM,

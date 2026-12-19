@@ -12,6 +12,20 @@ Aggregate validations allow you to validate conditions that apply to groups of r
 
 ## Syntax
 
+The syntax is intentionally constrained and is not standard SQL. A rule is one of:
+
+```text
+AGG(col) GROUP BY col1, col2
+AGG(col) GROUP BY col1, col2 OP literal
+AGG(col) GROUP BY col1, col2 OP AGG(col) GROUP BY col1, col2
+```
+
+`OP` is `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, or `>=`. Grouping columns are
+separated by commas without parentheses, there is no `HAVING` clause, and
+aggregates cannot be combined with arithmetic, `ABS`, `CASE`, or row-level
+columns. A rule that uses them fails to execute and is reported as a validation
+execution error.
+
 ### Basic GROUP BY
 
 ```sql
@@ -21,19 +35,13 @@ SUM(amount) GROUP BY company > 10000
 ### Multiple Grouping Columns
 
 ```sql
-COUNT(*) GROUP BY (company, department) >= 5
+COUNT(*) GROUP BY company, department >= 5
 ```
 
 ### Comparing Aggregates
 
 ```sql
 SUM(debit) GROUP BY account = SUM(credit) GROUP BY account
-```
-
-### With HAVING Clause
-
-```sql
-AVG(salary) GROUP BY department HAVING COUNT(*) > 10 > 50000
 ```
 
 ## Supported Aggregate Functions
@@ -43,64 +51,69 @@ AVG(salary) GROUP BY department HAVING COUNT(*) > 10 > 50000
 - `AVG(column)` - Average values
 - `MIN(column)` - Minimum value
 - `MAX(column)` - Maximum value
-- `STDDEV(column)` - Standard deviation
-- `VARIANCE(column)` - Variance
+- `STDDEV(column)` - Sample standard deviation
+- `STDDEV_POP(column)` - Population standard deviation
+- `VARIANCE(column)` - Sample variance
+- `VAR_POP(column)` - Population variance
+- `COUNT_DISTINCT(column)` - Count distinct non-null values
 - `MEDIAN(column)` - Median value
 
 ## Examples
 
+Each example is one entry of a node's `validations` list, beside its
+`transformations`.
+
 ### 1. Financial Balance Validation
 
-Check that debits equal credits for each company:
+Check that debits equal credits for each company. The comparison is exact, so
+keep amounts in whole cents or round them in an earlier node with `Round`:
 
-```toml
-[[nodes.validations]]
-name = "Balance Check"
-expression = "ABS(SUM(debit) GROUP BY company - SUM(credit) GROUP BY company) < 0.01"
-error_message = "Company {company} has unbalanced transactions"
-mode = "fail"
-color = "#FF5733"
-tags = ["financial", "critical"]
+```nickel
+{
+  name = "Balance Check",
+  expression = "SUM(debit) GROUP BY company = SUM(credit) GROUP BY company",
+  error_message = "Company {company} has unbalanced transactions",
+  mode = "fail",
+  color = "#FF5733",
+  tags = ["financial", "critical"],
+},
 ```
 
 ### 2. Data Completeness
 
 Ensure each store has at least 3 product records:
 
-```toml
-[[nodes.validations]]
-name = "Product Variety"
-expression = "COUNT(*) GROUP BY store >= 3"
-error_message = "Store {store} has insufficient product variety"
-mode = "warn"
+```nickel
+{
+  name = "Product Variety",
+  expression = "COUNT(*) GROUP BY store >= 3",
+  error_message = "Store {store} has insufficient product variety",
+  mode = "warn",
+},
 ```
 
-### 3. Statistical Anomaly Detection
+### 3. Spread Check
 
-Flag amounts that exceed 2 standard deviations from the mean:
+Flag categories whose amounts vary by more than 100 (sample standard deviation):
 
-```toml
-[[nodes.validations]]
-name = "Outlier Detection"
-expression = "amount <= AVG(amount) GROUP BY category + 2 * STDDEV(amount) GROUP BY category"
-error_message = "Potential outlier in {category}: amount {amount}"
-mode = "warn"
-color = "#9B59B6"
+```nickel
+{
+  name = "Amount Spread",
+  expression = "STDDEV(amount) GROUP BY category <= 100",
+  error_message = "Amounts in {category} vary too much",
+  mode = "warn",
+  color = "#9B59B6",
+},
 ```
 
-### 4. Ratio Validation
+### 4. Comparing Rows With Their Group
 
-Check expense ratios by department:
-
-```toml
-[[nodes.validations]]
-name = "Expense Ratio"
-expression = """
-SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) GROUP BY dept / 
-SUM(CASE WHEN type = 'revenue' THEN amount ELSE 0 END) GROUP BY dept <= 0.8
-"""
-error_message = "Department {dept} expense ratio exceeds 80%"
-```
+A rule cannot compare a row with its group's average or divide one group
+aggregate by another. Add the statistic as a column in an earlier node with the
+`Average` or `Sum` transformation (`group_by`, `alias`), then validate that
+column with an ordinary row-level rule such as `amount <= cat_avg * 1.5`.
+Row-level messages do not interpolate `{column}` placeholders; aggregate
+messages interpolate the grouping columns.
 
 ## How It Works
 
@@ -131,7 +144,7 @@ Aggregate validation errors are displayed differently from row-level errors:
 ## Best Practices
 
 1. **Use Meaningful Group Keys**: Choose grouping columns that represent logical business entities
-2. **Set Appropriate Thresholds**: Use small tolerances for financial data (e.g., 0.01 for currency)
+2. **Mind Exact Comparisons**: Aggregate comparisons have no tolerance, so keep currency in whole cents or round it in an earlier node
 3. **Provide Context in Messages**: Include group values in error messages using `{column}` placeholders
 4. **Tag Appropriately**: Use tags like "financial", "critical", "statistical" for categorization
 5. **Choose Colors Wisely**: Use red for critical errors, orange for warnings, blue for info
@@ -139,13 +152,13 @@ Aggregate validation errors are displayed differently from row-level errors:
 ## Performance Considerations
 
 - Aggregate validations require scanning all rows in each group
-- Use HAVING clauses to filter groups before validation
+- Filter rows in an earlier node to validate only the groups you need; there is no `HAVING` clause
 - Large datasets may benefit from pre-aggregation in earlier pipeline steps
-- Consider indexing on grouping columns for better performance
 
 ## Limitations
 
-- Window functions (ROW_NUMBER, RANK) have limited support
+- A rule is a single `AGG(col) GROUP BY ...` comparison: no `HAVING`, parenthesized column lists, arithmetic, `ABS`, `CASE`, or row-level columns
+- Window functions (`OVER`, `ROW_NUMBER`, `RANK`) are not supported
 - Cross-DataFrame validations not yet supported
 - Nested aggregations not supported
 - Maximum of 10 grouping columns recommended
@@ -167,59 +180,53 @@ Ensure you're using supported aggregate functions and syntax.
 
 ## Complete Example
 
-```toml
-[pipeline]
-name = "Financial Validation Pipeline"
-version = "1.0.0"
-
-[[nodes]]
-id = "input"
-name = "Transaction Data"
-node_type = "input"
-file_type = "csv"
-
-[[nodes]]
-id = "add_amounts"
-name = "Calculate Debit/Credit"
-node_type = "transformation"
-transformation_type = "add_column"
-config = { 
-    column_name = "debit", 
-    expression = "CASE WHEN amount > 0 THEN amount ELSE 0 END" 
-}
-inputs = ["input"]
-
-[[nodes]]
-id = "balance_validation"
-name = "Validate Balances"
-node_type = "transformation"
-transformation_type = "validation"
-config = {
-    validation_mode = "fail",
-    rules = [
+```nickel
+{
+  version = "1.0.0",
+  metadata = { description = "Financial validation pipeline", author = "" },
+  io = {
+    input_files = ["transactions.csv"],
+    output_file = "validated.csv",
+    input_format = "csv",
+    output_format = "csv",
+  },
+  pipeline = [
+    {
+      id = "balance_validation",
+      name = "Validate Balances",
+      input_source = "original",
+      transformations = [],
+      validations = [
         {
-            name = "Account Balance",
-            expression = "ABS(SUM(debit) GROUP BY account - SUM(credit) GROUP BY account) < 0.01",
-            severity = "error",
-            message = "Account {account} is out of balance",
-            color = "#FF5733",
-            tags = ["financial", "balance", "critical"]
+          name = "Account Balance",
+          expression = "SUM(debit) GROUP BY account = SUM(credit) GROUP BY account",
+          error_message = "Account {account} is out of balance",
+          mode = "fail",
+          severity = "error",
+          color = "#FF5733",
+          tags = ["financial", "balance", "critical"],
+          enabled = true,
+          active = true,
+          index = 0,
         },
         {
-            name = "Daily Totals",
-            expression = "SUM(amount) GROUP BY date != 0",
-            severity = "warning",
-            message = "Date {date} has zero total",
-            color = "#F39C12"
-        }
-    ]
+          name = "Daily Totals",
+          expression = "SUM(amount) GROUP BY date != 0",
+          error_message = "Date {date} has zero total",
+          mode = "warn",
+          severity = "warning",
+          color = "#F39C12",
+          tags = ["financial"],
+          enabled = true,
+          active = true,
+          index = 1,
+        },
+      ],
+    },
+  ],
 }
-inputs = ["add_amounts"]
-
-[[nodes]]
-id = "output"
-name = "Validated Data"
-node_type = "output"
-file_type = "csv"
-inputs = ["balance_validation"]
 ```
+
+With balanced accounts the run succeeds and logs one warning for any date that
+totals zero; an unbalanced account fails the run with exit code 4 and publishes
+no output.

@@ -2,11 +2,18 @@
 
 ## Overview
 
-Seaglass provides powerful regex support across transformations and validations, with a unified system that includes predefined patterns for common use cases.
+Seaglass provides regex support across transformations and validations. The `RegexValidate`, `RegexExtract`, and `RegexReplace` transformations also accept predefined pattern shortcuts for common formats.
 
 ## Predefined Patterns
 
-Use these patterns by prefixing with a colon (`:`) in any regex field:
+Use these shortcuts by writing the name with a leading colon (`:`) as the
+`pattern` of `RegexValidate`, `RegexExtract`, or `RegexReplace`. Names are
+case-insensitive, and a `:name` that is not listed is used as a regular
+expression as written. Each shortcut matches the **whole value** (it is
+anchored with `^` and `$`), so `:phone` recognizes a cell that is a phone
+number, not a number inside longer text; write an unanchored regex to find one
+in text. `MATCHES` conditions in filters and validations do not expand
+shortcuts; write the regular expression there (see below).
 
 ### Contact Information
 - `:email` - Email addresses (e.g., user@example.com)
@@ -31,36 +38,43 @@ Use these patterns by prefixing with a colon (`:`) in any regex field:
 ### In Transformations
 
 #### RegexValidate
-```toml
-[[pipeline.nodes.transformations]]
-type = "RegexValidate"
-column = "email"
-params = { pattern = ":email" }
+```nickel
+{ "type" = "RegexValidate", column = "email", params = { pattern = ":email" } },
 ```
 
 #### RegexExtract
-```toml
-[[pipeline.nodes.transformations]]
-type = "RegexExtract"
-column = "contact_info"
-params = { pattern = ":phone", group = "0" }
+Returns the selected capture group (`group`, default `0` = the whole match) of the
+first match, or null when the pattern does not match. A shortcut such as `:zip`
+is anchored, so group 0 is the whole cell; a custom unanchored pattern such as
+`\d+` returns only the matched part of the cell.
+```nickel
+{ "type" = "RegexExtract", column = "zip", params = { pattern = ":zip" } },
 ```
 
 #### RegexReplace
-```toml
-[[pipeline.nodes.transformations]]
-type = "RegexReplace"
-column = "phone"
-params = { pattern = ":phone", replacement = "XXX-XXX-XXXX" }
+```nickel
+{
+  "type" = "RegexReplace",
+  column = "phone",
+  params = { pattern = ":phone", replacement = "XXX-XXX-XXXX" },
+},
+# A cell that is a phone number becomes XXX-XXX-XXXX; other text is unchanged
 ```
 
 ### In Validations
-```toml
-[[pipeline.nodes.validations]]
-name = "validate_email"
-condition = "email MATCHES ':email'"
-mode = "Warn"
-message = "Invalid email format"
+
+This record is an entry of a node's `validations` list.
+`MATCHES` takes a regular expression, not a shortcut, and matches the whole
+value. A validation reports its findings and never removes rows, whatever its
+`mode`; use a `Filter` transformation to drop rows. `[.]` matches a literal dot without escaping. The column must be text:
+`MATCHES` on a numeric column fails, so convert it with `ToString` first.
+```nickel
+{
+  name = "validate_email",
+  expression = "email MATCHES '^[^@]+@[^@]+[.][a-z]{2,}$'",
+  mode = "warn",
+  error_message = "Invalid email format",
+},
 ```
 
 ## Custom Patterns
@@ -68,7 +82,7 @@ message = "Invalid email format"
 You can also use custom regex patterns:
 
 ### Basic Examples
-```toml
+```text
 # Match product codes like ABC-1234
 pattern = "^[A-Z]{3}-\\d{4}$"
 
@@ -80,21 +94,28 @@ pattern = "^[a-zA-Z0-9_]{3,20}$"
 ```
 
 ### Advanced Examples
-```toml
+```nickel
 # Extract area code from phone number
-[[pipeline.nodes.transformations]]
-type = "RegexExtract"
-column = "phone"
-params = { pattern = "\\((\\d{3})\\)", group = "1" }
+{
+  "type" = "RegexExtract",
+  column = "phone",
+  params = { pattern = "\\((\\d{3})\\)", group = "1" },
+},
 
 # Replace sensitive data with mask
-[[pipeline.nodes.transformations]]
-type = "RegexReplace"
-column = "ssn"
-params = { pattern = "\\d{3}-\\d{2}-(\\d{4})", replacement = "XXX-XX-$1" }
+{
+  "type" = "RegexReplace",
+  column = "ssn",
+  params = { pattern = "\\d{3}-\\d{2}-(\\d{4})", replacement = "XXX-XX-$1" },
+},
 ```
 
 ## Regex Transformations
+
+All three regex transformations refuse an empty `pattern` with `Invalid parameter
+value '' for pattern: must not be empty`: an empty pattern matches between every
+pair of characters, so `RegexReplace` would insert its replacement throughout the
+text (`ab` became `XaXbX`) and `RegexValidate` would pass every value.
 
 ### RegexValidate
 Returns a boolean column indicating whether values match the pattern.
@@ -105,12 +126,15 @@ Returns a boolean column indicating whether values match the pattern.
 - Validation reporting
 
 **Example:**
-```toml
-[[pipeline.nodes.transformations]]
-type = "RegexValidate"
-column = "email"
-params = { pattern = ":email" }
-# Creates new column: email_valid (true/false)
+```nickel
+{
+  "type" = "RegexValidate",
+  column = "email",
+  params = { pattern = ":email" },
+  output_mode = "newcolumn",
+},
+# Creates: email_RegexValidate (true/false); without output_mode the email column
+# itself is replaced by the result
 ```
 
 ### RegexExtract
@@ -122,13 +146,20 @@ Extracts text matching a pattern or a specific capture group.
 - Data normalization
 
 **Example:**
-```toml
-[[pipeline.nodes.transformations]]
-type = "RegexExtract"
-column = "email"
-params = { pattern = "@([^.]+)\\.", group = "1" }
+```nickel
+{
+  "type" = "RegexExtract",
+  column = "email",
+  params = { pattern = "@([^.]+)\\.", group = "1" },
+},
 # Extracts domain name from email
 ```
+
+`group` defaults to `0`, the whole match. A `group` the pattern does not define,
+such as `group = "2"` on the pattern above, fails the run with `Invalid parameter
+value '2' for group: the pattern has 1 capture group, so group must be 0 (the
+whole match) or 1`, as does a `group` that is not a non-negative integer. A row the
+pattern does not match gets an empty cell.
 
 ### RegexReplace
 Replaces text matching a pattern with a replacement string.
@@ -139,11 +170,12 @@ Replaces text matching a pattern with a replacement string.
 - Data cleaning
 
 **Example:**
-```toml
-[[pipeline.nodes.transformations]]
-type = "RegexReplace"
-column = "phone"
-params = { pattern = "[^0-9]", replacement = "" }
+```nickel
+{
+  "type" = "RegexReplace",
+  column = "phone",
+  params = { pattern = "[^0-9]", replacement = "" },
+},
 # Removes all non-numeric characters
 ```
 
@@ -175,7 +207,7 @@ params = { pattern = "[^0-9]", replacement = "" }
 
 ## Best Practices
 
-1. **Use predefined patterns** when possible for better maintainability
+1. **Use predefined patterns** in the regex transformations when a whole-value check is what you need
 2. **Test patterns** thoroughly before deploying to production
 3. **Use non-capturing groups** `(?:...)` when you don't need the match
 4. **Escape special characters** with backslash when matching literally
@@ -185,37 +217,41 @@ params = { pattern = "[^0-9]", replacement = "" }
 ## Examples by Use Case
 
 ### Data Validation
-```toml
-# Validate multiple formats in one node
-[[pipeline.nodes.validations]]
-name = "contact_validation"
-condition = "email MATCHES ':email' AND phone MATCHES ':phone'"
-mode = "Filter"
+```nickel
+{
+  name = "contact_validation",
+  expression = "email MATCHES '^[^@]+@[^@]+[.][a-z]{2,}$' AND phone MATCHES '^[0-9]{3}-[0-9]{3}-[0-9]{4}$'",
+  mode = "warn",
+  error_message = "Invalid contact details",
+},
 ```
 
 ### Data Extraction
-```toml
+```nickel
 # Extract structured data from text
-[[pipeline.nodes.transformations]]
-type = "RegexExtract"
-column = "log_entry"
-params = { pattern = "ERROR: (.*?) at line (\\d+)", group = "1" }
+{
+  "type" = "RegexExtract",
+  column = "log_entry",
+  params = { pattern = "ERROR: (.*?) at line (\\d+)", group = "1" },
+},
 ```
 
 ### Data Cleaning
-```toml
+```nickel
 # Standardize phone number format
-[[pipeline.nodes.transformations]]
-type = "RegexReplace"
-column = "phone"
-params = { pattern = "[-.\\s()]", replacement = "" }
+{
+  "type" = "RegexReplace",
+  column = "phone",
+  params = { pattern = "[-.\\s()]", replacement = "" },
+},
 ```
 
 ### Data Masking
-```toml
+```nickel
 # Mask credit card numbers
-[[pipeline.nodes.transformations]]
-type = "RegexReplace"
-column = "credit_card"
-params = { pattern = "(\\d{4})(\\d{8})(\\d{4})", replacement = "$1********$3" }
+{
+  "type" = "RegexReplace",
+  column = "credit_card",
+  params = { pattern = "(\\d{4})(\\d{8})(\\d{4})", replacement = "$1********$3" },
+},
 ```

@@ -6,12 +6,13 @@
 
 use seaglass_data_io::file_formats::FileFormat;
 use seaglass_data_io::parquet::{
-    read_parquet_bytes, write_parquet_bytes, ParquetByteError, ParquetReadOptions,
-    ParquetWriteOptions,
+    ParquetByteError, ParquetReadOptions, ParquetWriteOptions, read_parquet_bytes,
+    write_parquet_bytes,
 };
+use seaglass_data_io::services::file_operations::FileExportService;
 use seaglass_data_io::services::file_operations::content_parser;
 use seaglass_data_io::services::file_operations::csv_config::CsvProcessingConfig;
-use seaglass_data_io::services::file_operations::FileExportService;
+use seaglass_platform_core::download::payload::CsvFormulaPolicy;
 
 const DEFAULT_CSV_INFER_SCHEMA_ROW_COUNT: usize = 1_000;
 const CSV_DELIMITER: u8 = b',';
@@ -43,6 +44,7 @@ pub enum OutputPayload {
     Text {
         content_type: &'static str,
         body: String,
+        csv_formula_policy: Option<CsvFormulaPolicy>,
     },
     Bytes {
         content_type: &'static str,
@@ -134,7 +136,11 @@ fn serialize_text(
         .map_err(|error| ProcessDataPlaneError::Serialization {
             reason: error.to_string(),
         })?;
-    Ok(OutputPayload::Text { content_type, body })
+    Ok(OutputPayload::Text {
+        content_type,
+        body: body.content,
+        csv_formula_policy: body.csv_formula_policy,
+    })
 }
 
 fn serialize_parquet(
@@ -364,31 +370,17 @@ mod tests {
         .expect("CSV serialization should succeed");
 
         match payload {
-            OutputPayload::Text { content_type, body } => {
+            OutputPayload::Text {
+                content_type,
+                body,
+                csv_formula_policy,
+            } => {
                 assert_eq!(content_type, CONTENT_TYPE_CSV);
+                assert_eq!(csv_formula_policy, Some(CsvFormulaPolicy::Escape));
                 assert!(body.contains(CSV_COLUMN));
                 assert!(body.contains(CSV_VALUE));
             }
             OutputPayload::Bytes { .. } => panic!("CSV output should be text"),
-        }
-    }
-
-    #[test]
-    fn serialize_output_returns_json_payload() {
-        let dataframe = polars::df!(CSV_COLUMN => [CSV_VALUE]).expect("test DataFrame builds");
-        let payload = serialize_output(SerializeOutputRequest {
-            dataframe: &dataframe,
-            format: FileFormat::Json,
-        })
-        .expect("JSON serialization should succeed");
-
-        match payload {
-            OutputPayload::Text { content_type, body } => {
-                assert_eq!(content_type, CONTENT_TYPE_JSON);
-                assert!(body.contains(CSV_COLUMN));
-                assert!(body.contains(CSV_VALUE));
-            }
-            OutputPayload::Bytes { .. } => panic!("JSON output should be text"),
         }
     }
 

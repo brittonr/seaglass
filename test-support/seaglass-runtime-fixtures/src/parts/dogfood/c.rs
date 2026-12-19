@@ -1,6 +1,6 @@
-/// Shared column-type conversion contract with caller-owned invalid-row evidence.
+/// Shared column-type conversion dropdown browser dogfood contract.
 #[must_use]
-pub fn dogfood_ui_column_conversion_contract(invalid_sample: &str) -> DogfoodUiColumnConversionContract {
+pub fn dogfood_ui_column_conversion_contract() -> DogfoodUiColumnConversionContract {
     DogfoodUiColumnConversionContract {
         rows: vec![
             DogfoodUiColumnConversionRow {
@@ -20,7 +20,7 @@ pub fn dogfood_ui_column_conversion_contract(invalid_sample: &str) -> DogfoodUiC
                 current_type: "Text".to_string(),
                 target_type: "Integer".to_string(),
                 preview_text: "full-column value(s) may fail converting to Integer".to_string(),
-                invalid_sample: Some(invalid_sample.to_owned()),
+                invalid_sample: Some("row 1: Alice Johnson".to_string()),
                 can_apply: false,
                 selector_or_test_id: "type-conversion-option-name-integer".to_string(),
                 format_test_id: None,
@@ -31,7 +31,7 @@ pub fn dogfood_ui_column_conversion_contract(invalid_sample: &str) -> DogfoodUiC
                 current_type: "Text".to_string(),
                 target_type: "Date".to_string(),
                 preview_text: "full-column value(s) may fail converting to Date".to_string(),
-                invalid_sample: Some(invalid_sample.to_owned()),
+                invalid_sample: Some("row 1: Alice Johnson".to_string()),
                 can_apply: false,
                 selector_or_test_id: "type-conversion-option-name-date".to_string(),
                 format_test_id: Some("type-conversion-format-name-date".to_string()),

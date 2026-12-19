@@ -39,15 +39,9 @@ fn plans_valid_node_updates() {
         position: NodePositionFacts { x: 1.0, y: 2.0 },
     })
     .expect("valid position update should plan");
-    let input_plan = plan_input_source_update(InputSourceUpdateFacts {
-        node_id: NODE_ID,
-        source_node_id: Some("source"),
-    })
-    .expect("valid input source update should plan");
 
     assert_eq!(name_plan.node_id, NODE_ID);
     assert_eq!(position_plan.node_id, NODE_ID);
-    assert_eq!(input_plan.node_id, NODE_ID);
 }
 
 #[test]
@@ -114,22 +108,6 @@ fn rejects_invalid_position() {
     assert_eq!(
         error,
         PipelineCodecError::NonFinitePosition {
-            node_id: NODE_ID.to_string()
-        }
-    );
-}
-
-#[test]
-fn rejects_empty_input_source_node_id() {
-    let error = plan_input_source_update(InputSourceUpdateFacts {
-        node_id: NODE_ID,
-        source_node_id: Some(""),
-    })
-    .expect_err("empty source node id should fail");
-
-    assert_eq!(
-        error,
-        PipelineCodecError::EmptyInputSourceNodeId {
             node_id: NODE_ID.to_string()
         }
     );

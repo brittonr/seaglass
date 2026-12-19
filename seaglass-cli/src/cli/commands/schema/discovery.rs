@@ -157,7 +157,12 @@ fn catalog_encoding(path: &std::path::Path) -> CatalogEncoding {
 
 fn decode_catalog(bytes: &[u8], encoding: CatalogEncoding) -> Result<Catalog> {
     let catalog = match encoding {
-        CatalogEncoding::Json => serde_json::from_slice::<Catalog>(bytes)?,
+        CatalogEncoding::Json => serde_json::from_slice::<Catalog>(
+            crate::cli::commands::strip_utf8_bom(bytes),
+        )
+        .map_err(|error| Error::InvalidArguments {
+            message: format!("invalid discovery catalog JSON: {error}"),
+        })?,
         CatalogEncoding::PreservesText => {
             decode_preserves_catalog(bytes, seaglass_preserves::PreservesSyntax::Text)?
         }
@@ -177,6 +182,11 @@ fn decode_preserves_catalog(
     bytes: &[u8],
     syntax: seaglass_preserves::PreservesSyntax,
 ) -> Result<Catalog> {
+    let bytes = if syntax == seaglass_preserves::PreservesSyntax::Text {
+        crate::cli::commands::strip_utf8_bom(bytes)
+    } else {
+        bytes
+    };
     seaglass_types::pipeline::decode_schema_type_discovery_catalog_preserves(
         bytes,
         syntax,
@@ -192,7 +202,10 @@ fn decode_preserves_catalog(
 
 fn load_table(path: &std::path::Path) -> Result<Table> {
     let bytes = read_bounded(path, DISCOVERY_INPUT_MAX_BYTES)?;
-    let table = serde_json::from_slice::<Table>(&bytes)?;
+    let table = serde_json::from_slice::<Table>(crate::cli::commands::strip_utf8_bom(&bytes))
+        .map_err(|error| Error::InvalidArguments {
+            message: format!("invalid discovery table schema JSON: {error}"),
+        })?;
     table
         .validate_query_schema()
         .map_err(|error| Error::InvalidArguments {
@@ -214,18 +227,12 @@ fn read_bounded(path: &std::path::Path, max_bytes: usize) -> Result<Vec<u8>> {
     let read_limit = u64::try_from(probe_limit).map_err(|error| Error::InvalidArguments {
         message: format!("schema-discovery input limit is not representable: {error}"),
     })?;
-    let file = std::fs::File::open(path).map_err(|error| Error::PipelineLoad {
-        path: path.to_path_buf(),
-        source: Box::new(error),
-    })?;
+    let file = std::fs::File::open(path).map_err(|error| Error::read_failure(path, error))?;
     let mut reader = file.take(read_limit);
     let mut bytes = Vec::with_capacity(probe_limit);
     reader
         .read_to_end(&mut bytes)
-        .map_err(|error| Error::PipelineLoad {
-            path: path.to_path_buf(),
-            source: Box::new(error),
-        })?;
+        .map_err(|error| Error::read_failure(path, error))?;
     if bytes.len() > max_bytes {
         return Err(Error::InvalidArguments {
             message: format!(

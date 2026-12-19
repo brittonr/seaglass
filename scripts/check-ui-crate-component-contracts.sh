@@ -7,4 +7,6 @@ cd "$REPO_ROOT"
 
 ./scripts/check-ui-rats-backing.rs --self-test
 ./scripts/check-ui-rats-backing.rs
-exec cargo test -p seaglass-ui panel_header::tests
+# `panel_header` was renamed to `layout::headers`; keep this filter
+# pointing at the live module so the rail cannot pass by matching zero tests.
+exec cargo test -p seaglass-ui layout::headers::tests

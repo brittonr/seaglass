@@ -11,8 +11,20 @@ struct IndexOrderValidation<'a> {
     current: &'a OrderingIndexFact,
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "functional core returns diagnostics while caller-owned tests assert outcomes"
+    )
+)]
 fn validate_index_family(
     input: IndexFamilyValidation<'_>,
     violations: &mut Vec<PipelineGraphViolation>,
@@ -22,6 +34,7 @@ fn validate_index_family(
         family,
         indices,
     } = input;
+    let should_enforce_array_order = family != FIELD_TRANSFORMATIONS;
     let mut seen = std::collections::BTreeSet::new();
     let mut previous_integer: Option<&OrderingIndexFact> = None;
     for index in indices {
@@ -33,24 +46,29 @@ fn validate_index_family(
                 format!("{family}[{}].index must be non-negative", index.position),
             )),
             IndexValue::Integer(value) => {
-                if !seen.insert(*value) {
-                    violations.push(violation(
-                        PipelineGraphViolationKind::DuplicateIndex,
-                        node_id,
-                        family,
-                        format!("{family} index {value} is duplicated on node '{node_id}'"),
-                    ));
+                if should_enforce_array_order {
+                    if !seen.insert(*value) {
+                        violations.push(violation(
+                            PipelineGraphViolationKind::DuplicateIndex,
+                            node_id,
+                            family,
+                            format!(
+                                "{family}[{}].index {value} is duplicated on node '{node_id}'; give each rule a distinct index or wrap the list in V.with_indices",
+                                index.position
+                            ),
+                        ));
+                    }
+                    validate_index_order(
+                        IndexOrderValidation {
+                            node_id,
+                            family,
+                            previous: previous_integer,
+                            current: index,
+                        },
+                        violations,
+                    );
+                    previous_integer = Some(index);
                 }
-                validate_index_order(
-                    IndexOrderValidation {
-                        node_id,
-                        family,
-                        previous: previous_integer,
-                        current: index,
-                    },
-                    violations,
-                );
-                previous_integer = Some(index);
             }
             IndexValue::NonInteger(value) => violations.push(violation(
                 PipelineGraphViolationKind::FractionalIndex,
@@ -74,8 +92,20 @@ fn validate_index_family(
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "functional core returns diagnostics while caller-owned tests assert outcomes"
+    )
+)]
 fn validate_index_order(
     input: IndexOrderValidation<'_>,
     violations: &mut Vec<PipelineGraphViolation>,
@@ -108,7 +138,13 @@ fn validate_index_order(
     ));
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_semantic_facts(
     facts: &PipelineGraphFacts,
     name_policy: &TransformNamePolicy,
@@ -121,8 +157,20 @@ fn validate_semantic_facts(
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "functional core returns diagnostics while caller-owned tests assert outcomes"
+    )
+)]
 fn validate_transformation_semantics(
     node: &NodeGraphFact,
     name_policy: &TransformNamePolicy,
@@ -145,91 +193,44 @@ fn validate_transformation_semantics(
         }
     }
     validate_filter_semantics(node, violations);
+    validate_ignored_where_clauses(node, violations);
     validate_conditional_split_semantics(node, violations);
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-fn validate_filter_semantics(node: &NodeGraphFact, violations: &mut Vec<PipelineGraphViolation>) {
+/// Only `Filter` reads a top-level `where_clause`. Anywhere else it is ignored and the
+/// transformation runs on every row, so an authored pipeline must not carry one. If
+/// another transformation starts honoring it, exempt it here and update the "WHERE Clause
+/// Support" section of docs/transformations.md.
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+fn validate_ignored_where_clauses(
+    node: &NodeGraphFact,
+    violations: &mut Vec<PipelineGraphViolation>,
+) {
     for transformation in &node.transformations {
-        if !transformation_is_enabled_type(transformation, TRANSFORM_FILTER) {
+        let Some(type_name) = transformation.type_name.as_deref() else {
+            continue;
+        };
+        let has_clause = matches!(
+            &transformation.top_level_where_clause,
+            Some(TextFact::String(clause)) if !clause.trim().is_empty()
+        );
+        if !transformation.enabled || type_name == TRANSFORM_FILTER || !has_clause {
             continue;
         }
-        let source_count = filter_predicate_source_count(&transformation.filter_predicate_fields);
-        validate_filter_predicate_sources(node, transformation, source_count, violations);
-        if source_count != 1 {
-            continue;
-        }
-        validate_filter_predicate_value(node, transformation, violations);
+        violations.push(violation(
+            PipelineGraphViolationKind::IgnoredTransformationWhereClause,
+            &node.id,
+            FIELD_TRANSFORMATIONS,
+            format!(
+                "node '{}' enabled {type_name} at transformations[{}] has a top-level where_clause, which only Filter reads; {type_name} would run on every row (use ConditionalTransform with params.condition to change only some rows)",
+                node.id, transformation.position
+            ),
+        ));
     }
-}
-
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-fn validate_filter_predicate_sources(
-    node: &NodeGraphFact,
-    transformation: &TransformationSemanticFact,
-    source_count: usize,
-    violations: &mut Vec<PipelineGraphViolation>,
-) {
-    match source_count {
-        0 => violations.push(violation(
-            PipelineGraphViolationKind::MissingFilterPredicate,
-            &node.id,
-            FIELD_TRANSFORMATIONS,
-            format!(
-                "node '{}' enabled Filter at transformations[{}] requires one predicate source: where_clause, params.where_clause, or params.condition",
-                node.id, transformation.position
-            ),
-        )),
-        1 => {},
-        _ => violations.push(violation(
-            PipelineGraphViolationKind::AmbiguousFilterPredicate,
-            &node.id,
-            FIELD_TRANSFORMATIONS,
-            format!(
-                "node '{}' enabled Filter at transformations[{}] must declare only one of where_clause, params.where_clause, or params.condition",
-                node.id, transformation.position
-            ),
-        )),
-    }
-}
-
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-fn validate_filter_predicate_value(
-    node: &NodeGraphFact,
-    transformation: &TransformationSemanticFact,
-    violations: &mut Vec<PipelineGraphViolation>,
-) {
-    match &transformation.filter_predicate {
-        Some(TextFact::String(predicate)) if !predicate.trim().is_empty() => {}
-        Some(TextFact::String(_)) => violations.push(violation(
-            PipelineGraphViolationKind::InvalidFilterPredicate,
-            &node.id,
-            FIELD_TRANSFORMATIONS,
-            format!(
-                "node '{}' enabled Filter at transformations[{}] predicate source must be non-empty",
-                node.id, transformation.position
-            ),
-        )),
-        Some(TextFact::WrongType(kind)) => violations.push(violation(
-            PipelineGraphViolationKind::InvalidFilterPredicate,
-            &node.id,
-            FIELD_TRANSFORMATIONS,
-            format!(
-                "node '{}' enabled Filter at transformations[{}] predicate source must be a string, got {kind}",
-                node.id, transformation.position
-            ),
-        )),
-        None => {},
-    }
-}
-
-fn filter_predicate_source_count(fields: &FilterPredicateFields) -> usize {
-    [
-        fields.has_top_level_where_clause,
-        fields.has_params_where_clause,
-        fields.has_params_condition,
-    ]
-    .into_iter()
-    .filter(|present| *present)
-    .count()
 }

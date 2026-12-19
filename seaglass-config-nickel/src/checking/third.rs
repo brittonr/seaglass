@@ -1,4 +1,3 @@
-
 /// Explicit owner exports for registry-backed contract validation.
 ///
 /// The parent module path remains a compatibility surface. New internal callers
@@ -11,7 +10,13 @@ pub mod validation_owner {
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_transform_params(
     input: TransformParamsValidation<'_>,
     violations: &mut Vec<ContractViolation>,
@@ -39,7 +44,7 @@ fn validate_transform_params(
         };
 
         if param_def.required && value.is_none() {
-            if has_declared_top_level_fallback(input.transform, identity) {
+            if required_param_can_be_absent(input.transform, identity) {
                 continue;
             }
             push_violation(
@@ -54,6 +59,8 @@ fn validate_transform_params(
             validate_param_type(&context, value, &param_def.param_type, violations);
         }
     }
+
+    validate_unknown_transform_params(&input, params, violations);
 }
 
 #[derive(Clone, Copy)]
@@ -70,7 +77,13 @@ struct OperationParamsValidation<'a> {
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_operation_params(
     input: OperationParamsValidation<'_>,
     violations: &mut Vec<ContractViolation>,
@@ -93,7 +106,7 @@ fn validate_operation_params(
         };
 
         if field.required && value.is_none() {
-            if has_declared_top_level_fallback(input.transform, identity) {
+            if required_param_can_be_absent(input.transform, identity) {
                 continue;
             }
             push_violation(
@@ -131,11 +144,47 @@ fn parameter_value<'a>(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn has_declared_top_level_fallback(
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
+fn required_param_can_be_absent(
     transform: &serde_json::Value,
     identity: ParameterIdentity<'_>,
 ) -> bool {
+    debug_assert!(
+        !identity.type_name.is_empty(),
+        "type name should not be empty"
+    );
+    debug_assert!(
+        !identity.parameter.is_empty(),
+        "parameter name should not be empty"
+    );
+    // `Sort` reads the transformation's `column` when `params.columns` is absent
+    // (`parse_sort_params` fallback). The placeholder `*` and an empty value are not
+    // columns: the runtime refuses them, so the contract must too.
+    if identity.type_name == "Sort" && identity.parameter == "columns" {
+        return transform
+            .get("column")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|column| {
+                let column = column.trim();
+                !column.is_empty() && column != "*"
+            });
+    }
+    if identity.type_name == "Join"
+        && matches!(identity.parameter, "left_on" | "right_on")
+        && transform
+            .get("params")
+            .and_then(|params| params.get("join_type"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|join_type| join_type.eq_ignore_ascii_case("cross"))
+    {
+        return true;
+    }
     REQUIRED_PARAM_FALLBACKS.iter().any(|fallback| {
         (fallback.transformation == identity.type_name
             || fallback.transformation == WILDCARD_TRANSFORMATION)
@@ -148,8 +197,20 @@ fn has_declared_top_level_fallback(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
 fn validate_param_type(
     context: &ValidationContext<'_>,
     value: &serde_json::Value,
@@ -166,67 +227,30 @@ fn validate_param_type(
             },
             violations,
         ),
-        seaglass_registry_model::ParameterType::Integer { min, max } => validate_integer_param_type(
-            &IntegerValidation {
-                context: clone_context(context),
-                value,
-                min: *min,
-                max: *max,
-            },
-            violations,
-        ),
-        seaglass_registry_model::ParameterType::Boolean => validate_boolean_param_type(context, value, violations),
-        seaglass_registry_model::ParameterType::Regex => validate_regex_param_type(context, value, violations),
+        seaglass_registry_model::ParameterType::Integer { min, max } => {
+            validate_integer_param_type(
+                &IntegerValidation {
+                    context: clone_context(context),
+                    value,
+                    min: *min,
+                    max: *max,
+                },
+                violations,
+            );
+        }
+        seaglass_registry_model::ParameterType::Boolean => {
+            validate_boolean_param_type(context, value, violations);
+        }
+        seaglass_registry_model::ParameterType::Regex => {
+            validate_regex_param_type(context, value, violations);
+        }
         seaglass_registry_model::ParameterType::Enum { options } => {
             validate_enum_param_type(context, value, options, violations);
         }
-        seaglass_registry_model::ParameterType::String | seaglass_registry_model::ParameterType::Column | seaglass_registry_model::ParameterType::DateFormat => {
+        seaglass_registry_model::ParameterType::String
+        | seaglass_registry_model::ParameterType::Column
+        | seaglass_registry_model::ParameterType::DateFormat => {
             validate_string_param_type(context, value, violations);
-        }
-    }
-}
-
-#[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn validate_abi_param_type(
-    context: &ValidationContext<'_>,
-    value: &serde_json::Value,
-    expected_type: &seaglass_registry_model::ParameterValueType,
-    violations: &mut Vec<ContractViolation>,
-) {
-    match expected_type {
-        seaglass_registry_model::ParameterValueType::String | seaglass_registry_model::ParameterValueType::Column => {
-            validate_string_param_type(context, value, violations);
-        }
-        seaglass_registry_model::ParameterValueType::Integer => validate_integer_param_type(
-            &IntegerValidation {
-                context: clone_context(context),
-                value,
-                min: None,
-                max: None,
-            },
-            violations,
-        ),
-        seaglass_registry_model::ParameterValueType::Float => validate_number_param_type(
-            &NumberValidation {
-                context: clone_context(context),
-                value,
-                min: None,
-                max: None,
-            },
-            violations,
-        ),
-        seaglass_registry_model::ParameterValueType::Boolean => validate_boolean_param_type(context, value, violations),
-        seaglass_registry_model::ParameterValueType::Regex => validate_regex_param_type(context, value, violations),
-        seaglass_registry_model::ParameterValueType::Enum(options) => {
-            validate_enum_param_type(context, value, options, violations);
-        }
-        seaglass_registry_model::ParameterValueType::Array(item_type) => {
-            validate_array_param_type(context, value, item_type, violations);
-        }
-        seaglass_registry_model::ParameterValueType::Object(fields) => {
-            validate_object_param_type(context, value, fields, violations);
         }
     }
 }

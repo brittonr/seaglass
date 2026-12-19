@@ -54,15 +54,16 @@ impl TransformationDefinition for SubstringTransformation {
             "Substring",
         )?;
 
-        let substring_char_count = args
-            .params
-            .get(super::common::PARAM_LENGTH)
-            .and_then(|l| l.parse::<u32>().ok());
+        let substring_char_count =
+            crate::errors::TransformationErrorUtils::parse_optional_nonnegative_integer(
+                &args.params,
+                super::common::PARAM_LENGTH,
+            )?;
 
         if let Some(len) = substring_char_count {
-            Ok(col(&args.column).str().slice(lit(start), lit(len)))
+            Ok(crate::implementations::text::common::text_source(&args.column).str().slice(lit(start), lit(len)))
         } else {
-            Ok(col(&args.column).str().slice(lit(start), lit(Null {})))
+            Ok(crate::implementations::text::common::text_source(&args.column).str().slice(lit(start), lit(Null {})))
         }
     }
 
@@ -70,6 +71,10 @@ impl TransformationDefinition for SubstringTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::common::reject_unknown_text_params(
+            params,
+            &[super::common::PARAM_START, super::common::PARAM_LENGTH],
+        )?;
         // Validate required start parameter as integer
         crate::parameters::validate_required_integer_param(params, super::common::PARAM_START)?;
 

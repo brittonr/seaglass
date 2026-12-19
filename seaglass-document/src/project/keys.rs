@@ -6,6 +6,9 @@ pub const EDITOR_GRAPH: &str = "editor_graph";
 // Graph structure keys
 pub const NODES: &str = "nodes";
 pub const EDGES: &str = "edges";
+pub const COMPATIBILITY_POLICY: &str = "compatibility_policy";
+pub const POLICY_STRICT: &str = "strict";
+pub const POLICY_SEAGLASS: &str = "seaglass";
 
 // EditorNode keys
 pub const NODE_ID: &str = "node_id";

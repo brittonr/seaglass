@@ -63,8 +63,7 @@ async fn switch_to_populated_flow(
         seaglass_test_harness::drivers::omp::OmpDriver,
     >,
 ) -> Result<u32, seaglass_test_harness::harness::HarnessError> {
-    reset_to_empty_flow(harness).await?;
-    add_pipeline_node(harness).await?;
+    seaglass_test_harness::test_setup::switch_to_flow_view(harness).await?;
     seaglass_test_harness::test_setup::wait_for_selector_count_at_least(
         harness,
         FLOW_NODE_SELECTOR,
@@ -250,6 +249,8 @@ fn interaction_pipeline_delete_without_selection_does_not_panic() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
+                        // Empty reset is required: the sample flow may have a selected
+                        // node, and deleting it would not exercise the no-selection path.
                         ctx.step("start from empty pipeline");
                         reset_to_empty_flow(&ctx.harness).await?;
 

@@ -17,7 +17,7 @@
     }
 
     fn make_node(fixture: NodeFixture<'_>) -> seaglass_types::pipeline::node::Node {
-        let mut n = seaglass_types::pipeline::node::Node::new(fixture.id, fixture.name);
+        let mut n = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from(fixture.id).expect("valid fixture ID"), fixture.name);
         n.input_source = seaglass_types::pipeline::input_source::InputSource::Original;
         n.position = Some(seaglass_types::pipeline::position::Position::new(100.0, 200.0));
         n
@@ -119,6 +119,8 @@
 
     fn full_metadata() -> seaglass_types::pipeline::config::Metadata {
         seaglass_types::pipeline::config::Metadata {
+            name: String::new(),
+            version: String::new(),
             created_at: "2026-03-27T12:00:00Z".to_string(),
             description: "Test pipeline".to_string(),
             author: "Test Author".to_string(),
@@ -128,13 +130,20 @@
 
     fn full_io_config() -> seaglass_types::pipeline::config::IoConfig {
         seaglass_types::pipeline::config::IoConfig {
-            input_files: vec!["input.csv".to_string(), "extra.csv".to_string()],
-            output_file: Some("output.parquet".to_string()),
+            input: seaglass_types::pipeline::config::InputEndpoint::Files(vec!["input.csv".to_string(), "extra.csv".to_string()]),
+            output: seaglass_types::pipeline::config::OutputEndpoint::File("output.parquet".to_string()),
+            source_endpoints: std::collections::BTreeMap::new(),
+            sink_endpoints: std::collections::BTreeMap::new(),
             input_format: seaglass_types::parsed::ParsedFileFormat::Csv,
             output_format: seaglass_types::parsed::ParsedFileFormat::Parquet,
             delimiter: ";".to_string(),
             excel_sheet_name: Some("Sheet1".to_string()),
             has_header: false,
+            parquet_options: None,
+            json_row_pointer: None,
+            json_column_paths: None,
+            xml_row_path: None,
+            xml_column_paths: None,
         }
     }
 
@@ -163,6 +172,8 @@
             validate_formats: false,
             validate_business_rules: false,
             validate_references: false,
+            rejected_output: Some("rejects.csv".to_string()),
+            on_failure: seaglass_types::pipeline::config::ValidationFailureMode::Split,
         }
     }
 
@@ -189,7 +200,7 @@
             id: "node_2",
             name: "Clean Data",
         });
-        node.input_source = seaglass_types::pipeline::input_source::InputSource::Node("node_1".to_string());
+        node.input_source = seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("node_1").expect("valid fixture ID"));
         node.position = Some(seaglass_types::pipeline::position::Position::new(300.0, 200.0));
         node
     }

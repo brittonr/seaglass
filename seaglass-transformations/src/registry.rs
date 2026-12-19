@@ -21,7 +21,6 @@ use seaglass_registry_model::limits::{MAX_REGISTRY_ENTRIES, MAX_TRANSFORMATION_N
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-/// Tiger Style: Extract lock error handling to a helper function.
 fn lock_poisoned<T>(_: std::sync::PoisonError<T>) -> RegistryError {
     RegistryError::LockPoisoned
 }
@@ -94,24 +93,32 @@ fn build_provider_transformation_not_found_error<P: TransformationRegistryProvid
     provider: &P,
     name: &str,
 ) -> SchemaError {
-    let available_transformations = match provider.list_transformations() {
-        Ok(metadata) => available_transformations_message(metadata),
-        Err(error) => format!("\nCould not retrieve available transformations: {error}"),
+    let (hint, available_transformations) = match provider.list_transformations() {
+        Ok(metadata) => {
+            let names: Vec<String> = metadata.into_iter().map(|metadata| metadata.name).collect();
+            (
+                seaglass_transform_polars::did_you_mean(name, &names),
+                available_transformations_message(names),
+            )
+        }
+        Err(error) => (
+            String::new(),
+            format!("\nCould not retrieve available transformations: {error}"),
+        ),
     };
 
     SchemaError::InvalidTransformationType(format!(
-        "Unknown transformation type '{name}'{available_transformations}"
+        "Unknown transformation type '{name}'{hint}{available_transformations}"
     ))
 }
 
-fn available_transformations_message(metadata: Vec<TransformationMetadata>) -> String {
-    let names: Vec<String> = metadata.into_iter().map(|metadata| metadata.name).collect();
+fn available_transformations_message(names: Vec<String>) -> String {
     if names.is_empty() {
         return "\nNo transformations available. The registry may not be initialized.".to_string();
     }
 
     format!(
-        "\nAvailable transformations: {}\nUse 'cli list-transformations' to see all available transformations with descriptions.",
+        "\nAvailable transformations: {}\nUse 'seaglass-cli list-transformations' to see all available transformations with descriptions.",
         names.join(", ")
     )
 }

@@ -103,25 +103,23 @@ fn hello_input() -> Result<RuntimeTable, Box<dyn std::error::Error>> {
 
 fn hello_pipeline() -> PipelineSpec {
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: HELLO_NODE_ID.to_string(),
-        name: HELLO_NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![TransformationSpec {
-            type_name: UPPERCASE_TRANSFORM.to_string(),
-            column: INPUT_COLUMN.to_string(),
-            description: TRANSFORM_DESCRIPTION.to_string(),
-            enabled: true,
-            params: None,
-            where_clause: None,
-            validate: None,
-            output_mode: OutputMode::Replace,
-            order: FIRST_TRANSFORMATION_ORDER,
-        }],
-    });
+    spec.pipeline.push(NodeSpec { id: HELLO_NODE_ID.to_string().try_into().expect("valid fixture ID"), name: HELLO_NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![TransformationSpec {
+        type_name: UPPERCASE_TRANSFORM.to_string(),
+        column: INPUT_COLUMN.to_string(),
+        description: TRANSFORM_DESCRIPTION.to_string(),
+        enabled: true,
+        params: None,
+        where_clause: None,
+        validate: None,
+        output_mode: OutputMode::Replace,
+        order: FIRST_TRANSFORMATION_ORDER,
+    }], });
     spec
 }
 

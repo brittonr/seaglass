@@ -9,7 +9,7 @@ use seaglass_types::pipeline::Pipeline;
 /// Get node ID for a node index.
 /// Pure function: takes pipeline and index, returns node ID if the index is valid.
 pub fn get_node_id(pipeline: &Pipeline, node_n: u64) -> Option<String> {
-    pipeline.get_node(node_n).map(|n| n.id.clone())
+    pipeline.get_node(node_n).map(|n| n.id.to_string())
 }
 
 /// Get validation reports for all nodes that have them.
@@ -24,7 +24,7 @@ pub fn get_validation_reports(
         .filter_map(|node| {
             node.validation_report
                 .as_ref()
-                .map(|report| (node.id.clone(), report.clone()))
+                .map(|report| (node.id.to_string(), report.clone()))
         })
         .collect()
 }

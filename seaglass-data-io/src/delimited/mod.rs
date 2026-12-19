@@ -5,4 +5,5 @@ pub mod defaults;
 pub mod detection;
 pub mod inference;
 pub mod parsing;
+pub(crate) mod records;
 pub mod settings;

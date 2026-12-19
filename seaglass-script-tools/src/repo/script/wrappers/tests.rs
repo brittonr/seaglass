@@ -97,6 +97,23 @@ fn octet_rustflags_treats_blank_as_missing() {
 }
 
 #[test]
+fn octet_defaults_cargo_incremental_off_unless_set() {
+    let incremental = |command: &std::process::Command| {
+        command
+            .get_envs()
+            .find(|(key, _)| *key == "CARGO_INCREMENTAL")
+            .map(|(_, value)| value.map(std::ffi::OsStr::to_os_string))
+    };
+    let mut unset = std::process::Command::new("cargo");
+    octet::apply_incremental_default(&mut unset, None);
+    assert_eq!(incremental(&unset), Some(Some("0".into())));
+
+    let mut set = std::process::Command::new("cargo");
+    octet::apply_incremental_default(&mut set, Some(std::ffi::OsStr::new("1")));
+    assert_eq!(incremental(&set), None, "a caller's CARGO_INCREMENTAL is inherited");
+}
+
+#[test]
 fn octet_stderr_detects_product_compile_diagnostics() {
     let stderr =
         "error: source file is too long\n  --> seaglass-document/src/common/schema.rs:1:1\n";

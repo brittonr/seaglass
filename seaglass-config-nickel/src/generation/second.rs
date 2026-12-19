@@ -160,6 +160,7 @@ fn dynamic_pipeline_contract_output_cap(
 ///
 /// Maps each `ParameterDef` to a typed Nickel field with optional/default annotations.
 /// Transformations with no parameters produce `{ .. }` (open record, accepts anything).
+/// The outer record is open so the contract applies to a whole transformation record.
 #[cfg(feature = "registry-contracts")]
 pub fn generate_params_contract(meta: &seaglass_registry_model::TransformationMetadata) -> String {
     debug_assert!(
@@ -173,9 +174,11 @@ pub fn generate_params_contract(meta: &seaglass_registry_model::TransformationMe
     assert!(meta.name.len() <= max_transformation_name_bytes_usize());
     assert_parameter_list_within_bounds(&meta.parameters);
 
-    let output = if meta.parameters.is_empty() {
+    let output = if meta.name == JOIN_TRANSFORMATION_NAME {
+        format!("# Contract for {name}\n{block}", name = meta.name, block = join_params_block())
+    } else if meta.parameters.is_empty() {
         format!(
-            "# Contract for {name}\n{{ params | {{ .. }} | optional }}",
+            "# Contract for {name}\n{{ params | {{ .. }} | optional, .. }}",
             name = meta.name
         )
     } else {
@@ -186,7 +189,7 @@ pub fn generate_params_contract(meta: &seaglass_registry_model::TransformationMe
 
         let fields_str = fields.join(",\n    ");
         format!(
-            "# Contract for {name}\n{{\n  params | {{\n    {fields_str},\n  }},\n}}",
+            "# Contract for {name}\n{{\n  params | {{\n    {fields_str},\n  }},\n  ..\n}}",
             name = meta.name
         )
     };

@@ -131,6 +131,7 @@ fn extism_manifest(capabilities: Vec<ProviderCapability>) -> PluginManifest {
         }],
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     }
 }
 

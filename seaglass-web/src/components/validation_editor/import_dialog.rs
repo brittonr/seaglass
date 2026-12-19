@@ -4,7 +4,7 @@
 
 use dioxus::prelude::*;
 use seaglass_constants::z_index;
-use seaglass_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonSize, ButtonVariant};
 
 #[derive(Clone, PartialEq)]
 pub struct ImportFileActions {
@@ -102,10 +102,10 @@ fn ImportTextarea(mut payload: Signal<String>) -> Element {
                 "[[rules]]\n",
                 "id = \"rule_2\"\n",
                 "column = \"email\"\n",
-                "condition = \"email MATCHES '@email'\"\n",
+                "condition = \"email MATCHES '^[^@]+@[^@]+[.][a-z]{2,}$'\"\n",
                 "error_message = \"Invalid email format\"\n\n",
                 "[rules.rule_type]\n",
-                "Pattern = { regex = \"@email\" }",
+                "Pattern = { regex = \"^[^@]+@[^@]+[.][a-z]{2,}$\" }",
             ),
             oninput: move |e| payload.set(e.value()),
         }

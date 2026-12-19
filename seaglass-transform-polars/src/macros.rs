@@ -22,7 +22,7 @@ include!("macros/support.rs");
 ///         Ok(col(&args.column).cast(DataType::Float64)
 ///             .map(move |s| {
 ///                 let ca = s.f64()?;
-///                 let result = ca.apply(|v| v.map(|x| (x * factor).round() / factor));
+///                 let result = ca.apply_values(move |x| (x * factor).round() / factor);
 ///                 Ok(result.into_column())
 ///             }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
 ///     },
@@ -33,6 +33,74 @@ include!("macros/support.rs");
 /// ```
 #[macro_export]
 macro_rules! transformation {
+    // No parameters version - simpler syntax
+    (
+        $name:literal,
+        $category:ident,
+        $description:literal,
+
+        params: [],
+
+        execute: |$args:ident| $execute_body:expr
+
+        $(,
+        examples: [
+            $(
+                input: $input:literal => output: $output:literal
+                $(, desc: $example_desc:literal)?
+            ),*
+        ])?
+    ) => {
+        paste::paste! {
+            pub struct [<$name Transformation>];
+
+            impl $crate::registry::TransformationDefinition for [<$name Transformation>] {
+                fn metadata(&self) -> $crate::registry::TransformationMetadata {
+                    $crate::registry::TransformationMetadata {
+                        name: $name.to_string(),
+                        category: $crate::registry::TransformationCategory::$category,
+                        description: $description.to_string(),
+                        parameters: vec![],
+                        output_modes: vec![$crate::registry::OutputMode::Replace],
+                        examples: vec![
+                            $($(
+                                $crate::registry::Example {
+                                    input: $input.to_string(),
+                                    params: std::collections::HashMap::new(),
+                                    output: $output.to_string(),
+                                    description: transformation_support!(@example_desc $($example_desc)?),
+                                }
+                            ),*)?
+                        ],
+                        validation_rules: vec![],
+                        performance_hints: $crate::registry::PerformanceHints {
+                            complexity: $crate::registry::ComputationalComplexity::Linear,
+                            parallel_safe: true,
+                            cache_friendly: true,
+                            execution_time: $crate::registry::ExecutionTimeCategory::Fast,
+                            io_bound: false,
+                        },
+                        memory_hints: $crate::registry::MemoryHints {
+                            base_overhead_per_row: 8,
+                            temporary_overhead_factor: 1.0,
+                            streaming_friendly: true,
+                            memory_pressure: $crate::registry::MemoryPressure::Low,
+                            cache_intermediate: false,
+                        },
+                    }
+                }
+
+                fn execute(&self, $args: &$crate::registry::TransformationArgs) -> Result<polars::prelude::Expr, seaglass_types::errors::SchemaError> {
+                    $execute_body
+                }
+
+                fn validate_params(&self, _params: &std::collections::HashMap<String, String>) -> Result<(), $crate::registry::ParamValidationError> {
+                    $crate::parameters::validate_no_params(_params)
+                }
+            }
+        }
+    };
+
     (
         $name:literal,
         $category:ident,
@@ -126,6 +194,17 @@ macro_rules! transformation {
                 }
 
                 fn validate_params(&self, _params: &std::collections::HashMap<String, String>) -> Result<(), $crate::registry::ParamValidationError> {
+                    // Reject keys the transformation does not declare; execute only reads the
+                    // declared names, so an extra key was silently ignored.
+                    let allowed = [$($param_name),*];
+                    for key in _params.keys() {
+                        if !allowed.contains(&key.as_str()) {
+                            return Err($crate::registry::ParamValidationError::InvalidParameter {
+                                parameter: key.clone(),
+                                message: "unknown parameter".to_string(),
+                            });
+                        }
+                    }
                     // Auto-generate validation for all parameters
                     $(
                         // Check if parameter is required
@@ -138,74 +217,6 @@ macro_rules! transformation {
                             transformation_support!(@validate_type_check value, $param_name, $param_type);
                         }
                     )*
-                    Ok(())
-                }
-            }
-        }
-    };
-
-    // No parameters version - simpler syntax
-    (
-        $name:literal,
-        $category:ident,
-        $description:literal,
-
-        params: [],
-
-        execute: |$args:ident| $execute_body:expr
-
-        $(,
-        examples: [
-            $(
-                input: $input:literal => output: $output:literal
-                $(, desc: $example_desc:literal)?
-            ),*
-        ])?
-    ) => {
-        paste::paste! {
-            pub struct [<$name Transformation>];
-
-            impl $crate::registry::TransformationDefinition for [<$name Transformation>] {
-                fn metadata(&self) -> $crate::registry::TransformationMetadata {
-                    $crate::registry::TransformationMetadata {
-                        name: $name.to_string(),
-                        category: $crate::registry::TransformationCategory::$category,
-                        description: $description.to_string(),
-                        parameters: vec![],
-                        output_modes: vec![$crate::registry::OutputMode::Replace],
-                        examples: vec![
-                            $($(
-                                $crate::registry::Example {
-                                    input: $input.to_string(),
-                                    params: std::collections::HashMap::new(),
-                                    output: $output.to_string(),
-                                    description: transformation_support!(@example_desc $($example_desc)?),
-                                }
-                            ),*)?
-                        ],
-                        validation_rules: vec![],
-                        performance_hints: $crate::registry::PerformanceHints {
-                            complexity: $crate::registry::ComputationalComplexity::Linear,
-                            parallel_safe: true,
-                            cache_friendly: true,
-                            execution_time: $crate::registry::ExecutionTimeCategory::Fast,
-                            io_bound: false,
-                        },
-                        memory_hints: $crate::registry::MemoryHints {
-                            base_overhead_per_row: 8,
-                            temporary_overhead_factor: 1.0,
-                            streaming_friendly: true,
-                            memory_pressure: $crate::registry::MemoryPressure::Low,
-                            cache_intermediate: false,
-                        },
-                    }
-                }
-
-                fn execute(&self, $args: &$crate::registry::TransformationArgs) -> Result<polars::prelude::Expr, seaglass_types::errors::SchemaError> {
-                    $execute_body
-                }
-
-                fn validate_params(&self, _params: &std::collections::HashMap<String, String>) -> Result<(), $crate::registry::ParamValidationError> {
                     Ok(())
                 }
             }

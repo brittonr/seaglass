@@ -13,7 +13,7 @@ fn complete_repo() -> tempfile::TempDir {
         &temp.path().join(".cairn/changes/demo/tasks.md"),
         "- [x] [serial] Implement rail. r[openspec-authoring.metrics-omission-prevention-rail]\n\
            - Trace: r[openspec-authoring.metrics-omission-prevention-rail]\n\
-           - Verification: inspect docs/review-metrics-omission-prevention.md\n\
+           - Verification: inspect evidence/final/demo.txt\n\
          - [ ] [depends:index-update] Run final focused verification, Cairn validation/gates, diff hygiene, then sync/archive when complete. r[openspec-authoring.metrics-omission-prevention-rail]\n\
            - Trace: r[openspec-authoring.metrics-omission-prevention-rail]\n\
            - Verification: final receipt under `evidence/final/`; `nix run .#cairn -- validate --root .`; `git diff --check`\n",
@@ -63,4 +63,3 @@ fn rejects_closeout_without_final_receipt() {
         super::Error::CloseoutMissingFinalReceipt { .. }
     ));
 }
-

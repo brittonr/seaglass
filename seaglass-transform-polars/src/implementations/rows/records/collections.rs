@@ -48,7 +48,7 @@ impl MappingCollection {
 
     /// Functional core: Export to Nickel format
     pub fn to_nickel(&self) -> Result<String, MappingIoError> {
-        seaglass_nickel::to_nickel(self).map_err(|e| MappingIoError::Serialization(e.to_string()))
+        seaglass_nickel_eval::to_nickel(self).map_err(|e| MappingIoError::Serialization(e.to_string()))
     }
 
     /// Functional core: Export to JSON format
@@ -63,7 +63,7 @@ impl MappingCollection {
 
     /// Functional core: Import from Nickel format
     pub fn from_nickel(content: &str) -> Result<Self, MappingIoError> {
-        seaglass_nickel::evaluate_str::<MappingCollection>(content)
+        seaglass_config_nickel::evaluate_str::<MappingCollection>(content)
             .map_err(|e| MappingIoError::Serialization(e.to_string()))
     }
 

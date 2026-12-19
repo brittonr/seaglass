@@ -6,6 +6,8 @@ const NIX_TOOL: &str =
 const LOCAL_PATH_ENV: &str = "OCTET_PATH";
 const RUSTFLAGS_ENV: &str = "RUSTFLAGS";
 const CARGO_ENCODED_RUSTFLAGS_ENV: &str = "CARGO_ENCODED_RUSTFLAGS";
+const CARGO_INCREMENTAL_ENV: &str = "CARGO_INCREMENTAL";
+const CARGO_INCREMENTAL_OFF: &str = "0";
 const DYLINT_CFG_RUSTFLAG: &str = "--cfg=dylint";
 const DYLINT_CFG_TOKEN: &str = "dylint";
 const ENCODED_RUSTFLAGS_SEPARATOR: char = '\u{1f}';
@@ -111,7 +113,7 @@ fn command(args: Vec<String>) -> super::Result<std::process::Command> {
     if super::command_exists(LOCAL_TOOL) {
         let mut command = std::process::Command::new("cargo");
         command.args(["octet", "check"]).args(args);
-        apply_dylint_cfg_env(&mut command);
+        apply_octet_env(&mut command);
         return Ok(command);
     }
     if !super::command_exists("nix") {
@@ -139,11 +141,18 @@ fn command(args: Vec<String>) -> super::Result<std::process::Command> {
         command.args(["run", NIX_TOOL, "--", "check"]);
     }
     command.args(args);
-    apply_dylint_cfg_env(&mut command);
+    apply_octet_env(&mut command);
     Ok(command)
 }
 
-fn apply_dylint_cfg_env(command: &mut std::process::Command) {
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::ambient_env,
+        reason = "imperative shell: reads the caller's cargo variables once to build the Octet child environment"
+    )
+)]
+fn apply_octet_env(command: &mut std::process::Command) {
     command.env(
         RUSTFLAGS_ENV,
         rustflags_with_dylint_cfg(std::env::var(RUSTFLAGS_ENV).ok().as_deref()),
@@ -154,6 +163,18 @@ fn apply_dylint_cfg_env(command: &mut std::process::Command) {
             std::env::var(CARGO_ENCODED_RUSTFLAGS_ENV).ok().as_deref(),
         ),
     );
+    apply_incremental_default(command, std::env::var_os(CARGO_INCREMENTAL_ENV).as_deref());
+}
+
+/// Incremental compilation can hit a rustc ICE (`lints_that_dont_need_to_run`) under the
+/// Tiger Style lints, so Octet runs non-incremental unless the caller set the variable.
+pub(super) fn apply_incremental_default(
+    command: &mut std::process::Command,
+    existing: Option<&std::ffi::OsStr>,
+) {
+    if existing.is_none() {
+        command.env(CARGO_INCREMENTAL_ENV, CARGO_INCREMENTAL_OFF);
+    }
 }
 
 pub(super) fn rustflags_with_dylint_cfg(existing: Option<&str>) -> String {

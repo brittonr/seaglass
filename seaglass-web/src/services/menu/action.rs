@@ -11,12 +11,13 @@ use seaglass_data_io::services::operations::sink::{
 };
 use seaglass_data_io::services::operations::{FileExportService, FileFormat};
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
-use seaglass_dataframe_model::tabular_export::{dataframe_to_tsv, DataFrameTsvError};
+use seaglass_dataframe_model::tabular_export::{DataFrameTsvError, dataframe_to_tsv};
+use seaglass_platform_core::download::payload::{CsvFormulaPolicy, Exported};
 use seaglass_types::common_errors::CommonError;
 use seaglass_types::pipeline::Pipeline;
 use seaglass_viewmodel::display::export_logic::{
-    export_filename, plan_selected_node_export, ExportFilenameRequest, NodeExportFact,
-    NodeExportPlan, SelectedNodeExportRequest,
+    ExportFilenameRequest, NodeExportFact, NodeExportPlan, SelectedNodeExportRequest,
+    export_filename, plan_selected_node_export,
 };
 
 const CSV_EXTENSION: &str = "csv";
@@ -91,15 +92,13 @@ impl Handler {
     )]
     pub fn handle_csv_export(
         global_radio: &Radio<Pipeline, crate::models::DataChannel>,
-    ) -> Result<(String, String), Error> {
+    ) -> Result<DownloadExportResult, Error> {
         let pipeline_state = global_radio.read();
         let node_id = pipeline_state
             .selected_node_id
             .as_ref()
             .ok_or(Error::NoNodeSelected)?;
-        let result = build_csv_export_result_at(&pipeline_state, node_id, chrono::Local::now())?;
-
-        Ok((result.content, result.filename))
+        build_csv_export_result_at(&pipeline_state, node_id, chrono::Local::now())
     }
 
     pub fn handle_excel_export(
@@ -272,7 +271,10 @@ fn build_xml_export_result(pipeline: &Pipeline) -> Result<DownloadExportResult, 
         extension: XML_EXTENSION,
     });
 
-    build_download_export_result(DownloadExportRequest { content, filename })
+    build_download_export_result(DownloadExportRequest {
+        content: Exported::other(content),
+        filename,
+    })
 }
 
 // r[impl type-relocation.services-bucket-decomposition-completion.scenario.callers]
@@ -295,7 +297,7 @@ fn build_csv_export_result_at(
 }
 
 struct DownloadExportRequest {
-    content: String,
+    content: Exported<String>,
     filename: String,
 }
 
@@ -304,13 +306,14 @@ fn build_download_export_result(
 ) -> Result<DownloadExportResult, Error> {
     DownloadRequest::new(DownloadRequestInput {
         filename: &request.filename,
-        content: &request.content,
+        content: &request.content.content,
     })
     .map_err(|error| Error::InvalidExportRequest(error.to_string()))?;
 
     Ok(DownloadExportResult {
-        content: request.content,
+        content: request.content.content,
         filename: request.filename,
+        csv_formula_policy: request.content.csv_formula_policy,
     })
 }
 
@@ -318,6 +321,7 @@ fn build_download_export_result(
 pub struct DownloadExportResult {
     pub content: String,
     pub filename: String,
+    pub csv_formula_policy: Option<CsvFormulaPolicy>,
 }
 
 struct ExcelExportRequest {
@@ -357,8 +361,10 @@ pub struct UndoRedoState {
 
 #[cfg(test)]
 mod tests {
+    use super::{CsvFormulaPolicy, Exported};
     use chrono::TimeZone;
-    use seaglass_dataframe_model::shared_df::{empty_shared_dataframe, IntoSharedDataFrame};
+    use polars::prelude::{CsvReader, SerReader};
+    use seaglass_dataframe_model::shared_df::{IntoSharedDataFrame, empty_shared_dataframe};
     use seaglass_types::pipeline::{Node, Pipeline};
 
     const DOWNLOAD_FILE_NAME: &str = "orders.csv";
@@ -370,7 +376,6 @@ mod tests {
     const EXPORT_NODE_ID: &str = "orders";
     const EXPORT_NODE_NAME: &str = "Orders";
     const EXPORT_VALUE: &str = "alice";
-    const EXPECTED_CSV_FILENAME: &str = "Orders_export_20260102_123456.csv";
     const EXPECTED_EXCEL_FILENAME: &str = "orders_export.xlsx";
     const EXPECTED_TSV: &str = "name\nalice\n";
     const EXPECTED_XML_FILENAME: &str = "orders_export.xml";
@@ -398,7 +403,7 @@ mod tests {
 
     fn pipeline_with_export_node(has_output: bool) -> Pipeline {
         let mut pipeline = Pipeline::create_pipeline(CREATED_AT.to_string());
-        let mut node = Node::new(EXPORT_NODE_ID, EXPORT_NODE_NAME);
+        let mut node = Node::new((EXPORT_NODE_ID).try_into().expect("valid fixture ID"), EXPORT_NODE_NAME);
         if has_output {
             node.output_df = Some(
                 polars::df!("name" => &[EXPORT_VALUE])
@@ -412,14 +417,29 @@ mod tests {
     }
 
     #[test]
-    fn build_csv_export_result_uses_data_io_and_explicit_time() {
-        let pipeline = pipeline_with_export_node(true);
+    fn build_csv_export_result_hardens_decoded_formulas_with_policy() {
+        let mut pipeline = pipeline_with_export_node(true);
+        pipeline.pipeline[0].output_df = Some(
+            polars::df!("name" => ["=SUM(1,2)"])
+                .expect("hostile CSV frame")
+                .into_shared(),
+        );
 
         let result = super::build_csv_export_result_at(&pipeline, EXPORT_NODE_ID, export_time())
-            .expect("valid selected node should export");
-
-        assert!(result.content.contains(EXPORT_VALUE));
-        assert_eq!(result.filename, EXPECTED_CSV_FILENAME);
+            .expect("selected node should export");
+        let decoded = CsvReader::new(std::io::Cursor::new(result.content.as_bytes()))
+            .finish()
+            .expect("CSV export should decode");
+        assert_eq!(
+            decoded
+                .column("name")
+                .expect("name")
+                .str()
+                .expect("text")
+                .get(0),
+            Some("'=SUM(1,2)"),
+        );
+        assert_eq!(result.csv_formula_policy, Some(CsvFormulaPolicy::Escape));
     }
 
     #[test]
@@ -507,19 +527,20 @@ mod tests {
     #[test]
     fn build_download_export_result_preserves_valid_request() {
         let result = super::build_download_export_result(super::DownloadExportRequest {
-            content: DOWNLOAD_CONTENT.to_string(),
+            content: Exported::other(DOWNLOAD_CONTENT.to_string()),
             filename: DOWNLOAD_FILE_NAME.to_string(),
         })
         .expect("valid download request should succeed");
 
         assert_eq!(result.content, DOWNLOAD_CONTENT);
         assert_eq!(result.filename, DOWNLOAD_FILE_NAME);
+        assert_eq!(result.csv_formula_policy, None);
     }
 
     #[test]
     fn build_download_export_result_rejects_empty_content() {
         let error = super::build_download_export_result(super::DownloadExportRequest {
-            content: String::new(),
+            content: Exported::other(String::new()),
             filename: DOWNLOAD_FILE_NAME.to_string(),
         })
         .expect_err("empty content should fail");

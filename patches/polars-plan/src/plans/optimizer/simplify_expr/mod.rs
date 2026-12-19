@@ -136,7 +136,10 @@ fn optimize_len_or_null_count_cmp(
 }
 
 macro_rules! eval_binary_same_type {
-    ($lhs:expr, $rhs:expr, |$l: ident, $r: ident| $ret: expr) => {{
+    ($lhs:expr, $rhs:expr, |$l: ident, $r: ident| $ret: expr) => {
+        eval_binary_same_type!($lhs, $rhs, |$l, $r| $ret, $ret)
+    };
+    ($lhs:expr, $rhs:expr, |$l: ident, $r: ident| $ret: expr, $int_ret: expr) => {{
         if let (AExpr::Literal(lit_left), AExpr::Literal(lit_right)) = ($lhs, $rhs) {
             match (lit_left, lit_right) {
                 (LiteralValue::Scalar(l), LiteralValue::Scalar(r)) => {
@@ -152,35 +155,35 @@ macro_rules! eval_binary_same_type {
                         },
 
                         (AnyValue::Int8($l), AnyValue::Int8($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<i8>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<i8>>::from($int_ret).into()))
                         },
                         (AnyValue::Int16($l), AnyValue::Int16($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<i16>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<i16>>::from($int_ret).into()))
                         },
                         (AnyValue::Int32($l), AnyValue::Int32($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<i32>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<i32>>::from($int_ret).into()))
                         },
                         (AnyValue::Int64($l), AnyValue::Int64($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<i64>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<i64>>::from($int_ret).into()))
                         },
                         (AnyValue::Int128($l), AnyValue::Int128($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<i128>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<i128>>::from($int_ret).into()))
                         },
 
                         (AnyValue::UInt8($l), AnyValue::UInt8($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<u8>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<u8>>::from($int_ret).into()))
                         },
                         (AnyValue::UInt16($l), AnyValue::UInt16($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<u16>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<u16>>::from($int_ret).into()))
                         },
                         (AnyValue::UInt32($l), AnyValue::UInt32($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<u32>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<u32>>::from($int_ret).into()))
                         },
                         (AnyValue::UInt64($l), AnyValue::UInt64($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<u64>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<u64>>::from($int_ret).into()))
                         },
                         (AnyValue::UInt128($l), AnyValue::UInt128($r)) => {
-                            Some(AExpr::Literal(<Scalar as From<u128>>::from($ret).into()))
+                            Some(AExpr::Literal(<Scalar as From<u128>>::from($int_ret).into()))
                         },
 
                         _ => None,
@@ -204,7 +207,7 @@ macro_rules! eval_binary_same_type {
                     let $l = *$l;
                     let $r = *$r;
                     Some(AExpr::Literal(LiteralValue::Dyn(DynLiteralValue::Int(
-                        $ret,
+                        $int_ret,
                     ))))
                 },
                 _ => None,
@@ -679,7 +682,11 @@ impl OptimizationRule for SimplifyExprRule {
                 #[allow(clippy::manual_map)]
                 let out = match op {
                     Plus => {
-                        match eval_binary_same_type!(left_aexpr, right_aexpr, |l, r| l + r) {
+                        // Leave overflowing integers to execution and its consumer-owned guards.
+                        match eval_binary_same_type!(left_aexpr, right_aexpr, |l, r| l + r, {
+                            let Some(value) = l.checked_add(r) else { return Ok(None); };
+                            value
+                        }) {
                             Some(new) => Some(new),
                             None => {
                                 // try to replace addition of string columns with `concat_str`
@@ -701,8 +708,14 @@ impl OptimizationRule for SimplifyExprRule {
                             },
                         }
                     },
-                    Minus => eval_binary_same_type!(left_aexpr, right_aexpr, |l, r| l - r),
-                    Multiply => eval_binary_same_type!(left_aexpr, right_aexpr, |l, r| l * r),
+                    Minus => eval_binary_same_type!(left_aexpr, right_aexpr, |l, r| l - r, {
+                        let Some(value) = l.checked_sub(r) else { return Ok(None); };
+                        value
+                    }),
+                    Multiply => eval_binary_same_type!(left_aexpr, right_aexpr, |l, r| l * r, {
+                        let Some(value) = l.checked_mul(r) else { return Ok(None); };
+                        value
+                    }),
                     RustDivide => {
                         if let (AExpr::Literal(lit_left), AExpr::Literal(lit_right)) =
                             (left_aexpr, right_aexpr)

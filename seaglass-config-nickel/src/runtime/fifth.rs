@@ -45,7 +45,133 @@ fn dynamic_pipeline_contract() -> Option<String> {
     ))
 }
 
-fn validate_strict_pipeline_value(value: &serde_json::Value) -> Result<(), seaglass_nickel_eval::NickelError> {
+fn endpoint_json_contains_inline_credentials(endpoint: &serde_json::Value) -> bool {
+    ["provider", "endpoint"].into_iter().any(|key| {
+        endpoint
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(
+                seaglass_kernel::pipeline::ProviderEndpointSpec::value_contains_inline_credentials,
+            )
+    }) || endpoint
+        .get("params")
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(params_object_contains_inline_credentials)
+}
+
+fn params_object_contains_inline_credentials(
+    params: &serde_json::Map<String, serde_json::Value>,
+) -> bool {
+    params.iter().any(|(key, param)| {
+        seaglass_kernel::pipeline::ProviderEndpointSpec::param_contains_inline_credentials(
+            seaglass_kernel::pipeline::ProviderParameterRef {
+                key,
+                value: param.as_str().unwrap_or_default(),
+            },
+        )
+    })
+}
+
+fn endpoint_credential_violation(message: String) -> seaglass_nickel_eval::NickelError {
+    seaglass_nickel_eval::NickelError::ContractViolation {
+        message,
+        contract: "PipelineEndpointCredentials".to_string(),
+        location: None,
+        diagnostic_context: None,
+    }
+}
+
+fn validate_pipeline_endpoint_credentials(
+    value: &serde_json::Value,
+) -> Result<(), seaglass_nickel_eval::NickelError> {
+    if let Some(io) = value.get("io") {
+        validate_io_endpoint_credentials(io)?;
+    }
+    validate_node_transform_credentials(value)
+}
+
+fn validate_io_endpoint_credentials(
+    io: &serde_json::Value,
+) -> Result<(), seaglass_nickel_eval::NickelError> {
+    for field in ["source_endpoint", "sink_endpoint"] {
+        if io
+            .get(field)
+            .is_some_and(endpoint_json_contains_inline_credentials)
+        {
+            return Err(endpoint_credential_violation(format!(
+                "pipeline io.{field} contains an inline credential"
+            )));
+        }
+    }
+    validate_io_endpoint_map_credentials(io)
+}
+
+fn validate_io_endpoint_map_credentials(
+    io: &serde_json::Value,
+) -> Result<(), seaglass_nickel_eval::NickelError> {
+    for map_field in ["source_endpoints", "sink_endpoints"] {
+        let Some(endpoints) = io.get(map_field).and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        for (alias, endpoint) in endpoints {
+            if seaglass_kernel::pipeline::ProviderEndpointSpec::param_is_sensitive(alias)
+                || seaglass_kernel::pipeline::ProviderEndpointSpec::value_contains_inline_credentials(alias)
+                || endpoint_json_contains_inline_credentials(endpoint)
+            {
+                return Err(endpoint_credential_violation(format!(
+                    "pipeline io.{map_field}.{alias} contains an inline credential"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_node_transform_credentials(
+    value: &serde_json::Value,
+) -> Result<(), seaglass_nickel_eval::NickelError> {
+    debug_assert!(
+        !seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME.is_empty(),
+        "provider transform type name must not be empty"
+    );
+    let Some(nodes) = value.get("pipeline").and_then(serde_json::Value::as_array) else {
+        return Ok(());
+    };
+    debug_assert!(
+        value.get("pipeline").is_some(),
+        "extracted pipeline array must exist on value"
+    );
+    for node in nodes {
+        let Some(transforms) = node
+            .get("transformations")
+            .and_then(serde_json::Value::as_array)
+        else {
+            continue;
+        };
+        for transform in transforms {
+            let is_provider_transform = transform.get("type").and_then(serde_json::Value::as_str)
+                == Some(seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME);
+            if !is_provider_transform {
+                continue;
+            }
+            if transform
+                .get("params")
+                .and_then(serde_json::Value::as_object)
+                .is_some_and(params_object_contains_inline_credentials)
+            {
+                return Err(endpoint_credential_violation(
+                    "pipeline ProviderTransform step contains an inline credential".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_strict_pipeline_value(
+    value: &serde_json::Value,
+) -> Result<(), seaglass_nickel_eval::NickelError> {
+    validate_pipeline_endpoint_credentials(value)?;
     let name_policy = strict_transform_name_policy();
     let validation = crate::pipeline_contract_invariants::validate_pipeline_graph_value_with_policy(
         value,
@@ -65,7 +191,9 @@ fn validate_strict_pipeline_value(value: &serde_json::Value) -> Result<(), seagl
     })
 }
 
-fn validate_strict_mapping_value(value: &serde_json::Value) -> Result<(), seaglass_nickel_eval::NickelError> {
+fn validate_strict_mapping_value(
+    value: &serde_json::Value,
+) -> Result<(), seaglass_nickel_eval::NickelError> {
     let validation = crate::mapping_contract_invariants::validate_mapping_contract_value(value);
     if validation.violations.is_empty() {
         return Ok(());
@@ -105,56 +233,28 @@ fn extend_strict_transform_name_policy_from_registry(
 ) {
 }
 
-fn deserialize_value<T: DeserializeOwned>(value: serde_json::Value) -> Result<T, seaglass_nickel_eval::NickelError> {
-    serde_json::from_value(value).map_err(|error| seaglass_nickel_eval::NickelError::Deserialization(error.to_string()))
-}
-
-#[cfg(feature = "registry-contracts")]
-fn evaluate_pipeline_compatibility_str<T: DeserializeOwned>(
-    request: ContractSource<'_>,
+fn deserialize_value<T: DeserializeOwned>(
+    value: serde_json::Value,
+    projection: &'static str,
 ) -> Result<T, seaglass_nickel_eval::NickelError> {
-    let contract = dynamic_pipeline_contract().unwrap_or_else(|| request.contract.to_string());
-    let value: serde_json::Value = evaluate_with_contract(ContractSource {
-        source: request.source,
-        contract: &contract,
-        type_name: request.type_name,
-    })?;
-    validate_registry_pipeline_value(&value)?;
-    deserialize_value(value)
+    serde_json::from_value(value).map_err(|_| {
+        seaglass_nickel_eval::NickelError::Deserialization(format!(
+            "invalid typed {projection} projection"
+        ))
+    })
 }
 
 #[cfg(feature = "registry-contracts")]
-fn evaluate_pipeline_compatibility_file<T: DeserializeOwned>(
-    request: ContractFile<'_>,
-) -> Result<T, seaglass_nickel_eval::NickelError> {
-    let contract = dynamic_pipeline_contract().unwrap_or_else(|| request.contract.to_string());
-    let value: serde_json::Value = evaluate_file_with_contract(ContractFile {
-        path: request.path,
-        contract: &contract,
-        type_name: request.type_name,
-    })?;
-    validate_registry_pipeline_value(&value)?;
-    deserialize_value(value)
-}
-
-#[cfg(feature = "registry-contracts")]
-fn evaluate_pipeline_compatibility_file_with_paths<T: DeserializeOwned>(
-    request: ContractFileWithPaths<'_>,
-) -> Result<T, seaglass_nickel_eval::NickelError> {
-    let contract = dynamic_pipeline_contract().unwrap_or_else(|| request.contract.to_string());
-    let value: serde_json::Value = evaluate_file_with_contract_and_paths(ContractFileWithPaths {
-        path: request.path,
-        contract: &contract,
-        type_name: request.type_name,
-        import_paths: request.import_paths,
-    })?;
-    validate_registry_pipeline_value(&value)?;
-    deserialize_value(value)
-}
-
-#[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
-fn validate_registry_pipeline_value(value: &serde_json::Value) -> Result<(), seaglass_nickel_eval::NickelError> {
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "functional core returns diagnostics while caller-owned tests assert outcomes"
+    )
+)]
+fn validate_registry_pipeline_value(
+    value: &serde_json::Value,
+) -> Result<(), seaglass_nickel_eval::NickelError> {
     let mut violations = Vec::new();
     if let Some(metadata) = TRANSFORMATION_METADATA.get() {
         violations.extend(crate::contract_validation::validate_pipeline_contracts(

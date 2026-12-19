@@ -43,7 +43,10 @@ fn get_current_theme() -> String {
         .unwrap_or_else(|| "light".to_string())
 }
 
-/// Menu dropdown overlay component - renders at root level above all zones
+/// Menu dropdown overlay component - renders at root level above all zones.
+///
+/// Holds the pipeline radios for file import: `FileReader.onload` fires after the dropdown
+/// item unmounts, and a handle taken there panics in dioxus-radio with `ValueDroppedError`.
 #[component]
 pub fn MenuDropdownOverlay(
     state: Signal<Option<MenuDropdownState>>,

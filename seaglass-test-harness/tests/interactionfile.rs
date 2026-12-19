@@ -3,7 +3,7 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-//! File import interaction coverage — successful CSV import and rejected unsupported import.
+//! File import interaction coverage — successful CSV and unavailable Parquet imports.
 //!
 //! Run with: cargo nextest run -p seaglass-test-harness -E 'test(interaction_file_)' --run-ignored all
 
@@ -13,10 +13,8 @@ const VALID_CSV_FILENAME: &str = "interaction_customers.csv";
 const VALID_CSV_MIME: &str = "text/csv";
 const VALID_CSV_CONTENT: &str = "customer,value\nAlpha,7\nBeta,9\n";
 const VALID_IMPORTED_CELL: &str = "Alpha";
-const UNSUPPORTED_FILENAME: &str = "interaction_workbook.xlsx";
-const UNSUPPORTED_MIME: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const UNSUPPORTED_CONTENT: &str = "not a workbook";
-const UNSUPPORTED_ERROR_TEXT: &str = "unsupported format";
+const UNAVAILABLE_PARQUET_FILENAME: &str = "interaction_unsupported.parquet";
+const UNAVAILABLE_PARQUET_MIME: &str = "application/vnd.apache.parquet";
 
 async fn reset_to_empty_pipeline(
     harness: &seaglass_test_harness::harness::WebTestHarness<
@@ -46,8 +44,6 @@ async fn add_pipeline_node(
         },
     )
     .await?;
-    harness.wait_for_test_id("node-card-0", seaglass_test_harness::wait_profiles::FLOW_NODE_CREATE).await?;
-    harness.click_by_test_id("node-card-0").await?;
     harness
         .wait_for_test_id(
             "file-picker-input",
@@ -117,37 +113,39 @@ fn interaction_file_import() {
 
 #[test]
 #[ignore = "requires OMP Eval browser rail"]
-fn interaction_file_import_rejects_unsupported_workbook() {
+fn interaction_file_import_rejects_unavailable_parquet() {
     common::run_async_test(async {
         common::ok_or_return!(
             seaglass_test_harness::browser_test::run_browser_test(
-                "interaction_file_import_rejects_unsupported_workbook",
+                "interaction_file_import_rejects_unavailable_parquet",
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshStorage,
                 |ctx| {
                     Box::pin(async move {
-                        ctx.step("wait for existing file picker");
                         ctx.harness
                             .wait_for_test_id(
                                 "file-picker-input",
                                 seaglass_test_harness::wait_profiles::FILE_PICKER,
                             )
                             .await?;
-
-                        ctx.step("upload unsupported workbook content");
                         seaglass_test_harness::test_setup::upload_text_file_to_input(
                             &ctx.harness,
                             seaglass_test_harness::test_setup::TextFileUpload {
                                 input_test_id: "file-picker-input",
-                                file_name: UNSUPPORTED_FILENAME,
-                                mime_type: UNSUPPORTED_MIME,
-                                contents: UNSUPPORTED_CONTENT,
+                                file_name: UNAVAILABLE_PARQUET_FILENAME,
+                                mime_type: UNAVAILABLE_PARQUET_MIME,
+                                contents: "PAR1",
                             },
                         )
                         .await?;
-
+                        ctx.harness
+                            .wait_for_test_id(
+                                "file-picker-error",
+                                seaglass_test_harness::wait_profiles::FILE_IMPORT,
+                            )
+                            .await?;
                         ctx.harness
                             .wait_for_text(
-                                UNSUPPORTED_ERROR_TEXT,
+                                "Browser byte import for Parquet is not available",
                                 seaglass_test_harness::wait_profiles::FILE_IMPORT,
                             )
                             .await?;
@@ -159,7 +157,8 @@ fn interaction_file_import_rejects_unsupported_workbook() {
                 },
             )
             .await,
-            "interaction_file_import_rejects_unsupported_workbook"
+            "interaction_file_import_rejects_unavailable_parquet"
         );
     });
 }
+

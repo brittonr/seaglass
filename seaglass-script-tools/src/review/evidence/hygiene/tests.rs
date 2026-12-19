@@ -28,15 +28,6 @@ exit_code=0\n\
 ## Review decision\n\
 - Scaffold is reviewable.\n";
 
-const VALID_DOC: &str = "\
-# Review evidence hygiene\n\
-Path classification unrelated-preserved question, inspected evidence, owner, decision, and next action\n\
-Self-contained review evidence command banner exit_code=0\n\
-Saved rail evidence and reruns Do not call saved evidence `latest`\n\
-Repo-level completion rail does not close unrelated task-specific requirements\n\
-## Task proof map completion rail is repo-level only must not be the sole proof\n\
-Connector hardening boundary non-promoting by default\n";
-
 #[test]
 fn valid_index_passes() {
     let path = std::path::Path::new("review-index.md");
@@ -120,21 +111,6 @@ fn autoresearch_reference_requires_checkpoint_markers() {
     ));
 }
 
-#[test]
-fn doc_requires_contract_markers() {
-    assert!(check_doc_text(VALID_DOC).is_ok());
-    let invalid = VALID_DOC.replace("Path classification", "Path grouping");
-    let error = check_doc_text(&invalid);
-    assert!(matches!(
-        error,
-        Err(super::Error::MissingDocMarker("Path classification"))
-    ));
-}
-
 fn check_index_text(path: &std::path::Path, content: &str) -> Result<(), super::Error> {
     super::check_index_content(path, content)
-}
-
-fn check_doc_text(content: &str) -> Result<(), super::Error> {
-    super::check_doc_content(content)
 }

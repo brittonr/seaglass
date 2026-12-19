@@ -38,6 +38,29 @@ fn framed_material_canonicalizes_map_order_and_keeps_sequence_order() {
 }
 
 #[test]
+fn dataframe_typed_columns_label_is_reported_and_accepted() {
+    let mut writer = HashMaterialWriter::with_canonicalization(
+        FingerprintDomain::DataFrame,
+        DATAFRAME_TYPED_COLUMNS_CANONICALIZATION,
+    );
+    writer.field_bytes("dataframe.column.digest", &[0; blake3::OUT_LEN]);
+    let fingerprint = writer.finish();
+
+    assert_eq!(
+        fingerprint.canonicalization,
+        DATAFRAME_TYPED_COLUMNS_CANONICALIZATION
+    );
+    assert_eq!(
+        validate_fingerprint_contract(
+            &fingerprint,
+            FingerprintDomain::DataFrame,
+            DATAFRAME_TYPED_COLUMNS_CANONICALIZATION,
+        ),
+        Ok(())
+    );
+}
+
+#[test]
 fn legacy_u64_hint_derives_from_digest_prefix_and_rejects_bad_hex() {
     let fingerprint = fingerprint_canonical_bytes(FingerprintDomain::Artifact, CANONICAL_BYTES);
     let hint = legacy_u64_from_digest(&fingerprint).expect("full digest should derive hint");

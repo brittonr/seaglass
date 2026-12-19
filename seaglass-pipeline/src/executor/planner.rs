@@ -1,17 +1,21 @@
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 
 use crate::dag::{NodeGroup, PipelineDag};
 use crate::schema::Pipeline;
-use seaglass_registry_model::{
-    CrossNodeDependencyCapability, PlannerStreamingCapability, RegistryModelError,
-    SharedSinkBoundsFacts, SharedSinkFormat, SharedSinkPolicyFacts, SharedSinkTargetFacts,
-    SharedSinkTargetKind, SharedSinkWriteMode, TransformationCapabilitySnapshot,
-    evaluate_shared_sink_policy, missing_planner_capability_error,
-};
 #[cfg(test)]
-use seaglass_types::pipeline::{NodeRoleAuthority, NodeRoleKind, NodeRoleSchema};
-use seaglass_types::pipeline::{NodeRoleFacts, NodeRoleMetadata, NodeRolePlan};
+use seaglass_kernel::pipeline::NodeRoleKind;
+use seaglass_registry_model::{
+    evaluate_shared_sink_policy, missing_planner_capability_error, CrossNodeDependencyCapability,
+    PlannerStreamingCapability, RegistryModelError, SharedSinkBoundsFacts, SharedSinkFormat,
+    SharedSinkPolicyFacts, SharedSinkTargetFacts, SharedSinkTargetKind, SharedSinkWriteMode,
+    TransformationCapabilitySnapshot,
+};
+use seaglass_types::pipeline::transformation::additional_table_node_ids;
 use seaglass_types::pipeline::{node_role_facts, plan_role_connection};
+#[cfg(test)]
+use seaglass_types::pipeline::{NodeRoleAuthority, NodeRoleSchema};
+use seaglass_types::pipeline::{NodeRoleFacts, NodeRoleMetadata, NodeRolePlan};
 
 use super::materialization::MaterializationPolicy;
 use super::{ExecutionOptions, ExecutorError};
@@ -19,12 +23,34 @@ use super::{ExecutionOptions, ExecutorError};
 const SOURCE_BOUNDED_FORMAT_CSV: &str = "csv";
 const SOURCE_BOUNDED_STREAMING_SUPPORTED_REASON: &str =
     "csv source to csv sink supports source-bounded streaming";
+const SOURCE_BOUNDED_CSV_XML_REASON: &str =
+    "csv source to generated XML sink supports source-bounded streaming";
+const SOURCE_BOUNDED_CSV_XLSX_REASON: &str =
+    "csv source to XLSX sink supports source-bounded streaming";
+const SOURCE_BOUNDED_NDJSON_SUPPORTED_REASON: &str =
+    "explicit NDJSON source to NDJSON sink supports source-bounded streaming";
+const SOURCE_BOUNDED_PARQUET_SUPPORTED_REASON: &str =
+    "Parquet source to Parquet sink supports row-group-bounded streaming";
 const STREAMING_NOT_REQUESTED_REASON: &str = "streaming was not requested or selected";
+/// Smallest DAG group that can benefit from parallel scheduling.
+const MIN_PARALLEL_GROUP_NODES: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchedulerPolicy {
     Sequential,
-    Parallel,
+    /// Run eligible DAG groups concurrently.
+    Parallel {
+        /// Worker threads for node execution; `None` uses the rayon global pool.
+        max_threads: Option<NonZeroUsize>,
+        /// Groups with fewer nodes than this run sequentially.
+        min_group_nodes: usize,
+    },
+}
+
+impl SchedulerPolicy {
+    pub const fn is_parallel(self) -> bool {
+        matches!(self, Self::Parallel { .. })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +112,12 @@ pub struct StreamingModeSelection {
     pub mode: StreamingExecutionMode,
     pub reason: String,
 }
+impl StreamingModeSelection {
+    pub fn materializes_requested_stream(&self) -> bool {
+        self.mode != StreamingExecutionMode::SourceBounded
+            && self.reason != STREAMING_NOT_REQUESTED_REASON
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyOutcome {
@@ -114,6 +146,7 @@ pub struct ExecutionPlan {
     pub scheduler: SchedulerPolicy,
     pub sink: SinkPolicy,
     pub sink_plan: ExecutionSinkPlan,
+    pub extra_sink_plans: std::collections::BTreeMap<String, ExecutionSinkPlan>,
     pub materialization: MaterializationPolicy,
     pub outcome: PolicyOutcome,
     pub streaming_mode: StreamingModeSelection,
@@ -285,11 +318,15 @@ fn validate_chunk_row_count(
 #[derive(Debug, Default)]
 struct PipelineFeatures {
     retained_output_keys: HashSet<String>,
+    additional_edges: Vec<(String, String)>,
+    required_table_source_ids: HashSet<String>,
     barrier_node_ids: HashSet<String>,
     has_join_source: bool,
     has_unmatched_branching: bool,
     has_cross_node_dependencies: bool,
     streaming_incompatible_transforms: Vec<String>,
+    /// `'rule' on node 'id'` for each evaluated rule that calls an aggregate function.
+    streaming_incompatible_validations: Vec<String>,
     capability_gaps: Vec<String>,
 }
 
@@ -318,6 +355,8 @@ impl StreamingRequestFacts {
     }
 }
 
+/// Auto-streaming is opt-in: in memory is about 6x faster on supported CSV, and the default
+/// 10k-row chunk rejects larger Parquet row groups. Fix both before making it the default.
 pub fn decide_streaming_request_policy(
     facts: StreamingRequestFacts,
     streaming_config: Option<&crate::streaming::StreamingConfig>,
@@ -326,6 +365,8 @@ pub fn decide_streaming_request_policy(
         return StreamingRequestPolicy::Explicit;
     }
 
+    // Auto-streaming stays opt-in: on supported inputs the in-memory path is
+    // several times faster, so only an explicit config trades speed for memory.
     let Some(config) = streaming_config else {
         return StreamingRequestPolicy::None;
     };
@@ -345,8 +386,23 @@ pub fn build_execution_plan(
     options: &ExecutionOptions,
     facts: &ExecutionFacts,
 ) -> Result<ExecutionPlan, ExecutorError> {
+    build_execution_plan_for_input(pipeline, options, facts, false)
+}
+
+pub(crate) fn build_execution_plan_for_input(
+    pipeline: &Pipeline,
+    options: &ExecutionOptions,
+    facts: &ExecutionFacts,
+    input_data_provided: bool,
+) -> Result<ExecutionPlan, ExecutorError> {
     let capabilities = default_capability_snapshot_for_pipeline(pipeline)?;
-    build_execution_plan_with_capabilities(pipeline, options, facts, &capabilities)
+    build_execution_plan_with_capabilities_for_input(
+        pipeline,
+        options,
+        facts,
+        &capabilities,
+        input_data_provided,
+    )
 }
 
 /// RT-8: maximum enabled sequential transformations per node. Below the
@@ -376,25 +432,99 @@ pub fn build_execution_plan_with_capabilities(
     facts: &ExecutionFacts,
     capabilities: &TransformationCapabilitySnapshot,
 ) -> Result<ExecutionPlan, ExecutorError> {
-    debug_assert!(pipeline.pipeline.iter().all(|node| !node.id.is_empty()));
+    build_execution_plan_with_capabilities_for_input(pipeline, options, facts, capabilities, false)
+}
+
+fn build_execution_plan_with_capabilities_for_input(
+    pipeline: &Pipeline,
+    options: &ExecutionOptions,
+    facts: &ExecutionFacts,
+    capabilities: &TransformationCapabilitySnapshot,
+    input_data_provided: bool,
+) -> Result<ExecutionPlan, ExecutorError> {
     validate_pipeline_role_preflight(pipeline)?;
     validate_per_node_transformation_budget(pipeline)?;
+    // A pass-through terminal node cannot claim to publish anything merely by
+    // declaring the Sink role. The only implicit side effect is the configured
+    // file/provider sink, which consumes the pipeline's final node output.
+    let final_node_id = pipeline.pipeline.last().map(|node| node.id.as_str());
+    if let Some((index, terminal)) = pipeline.pipeline.iter().enumerate().find(|(_, node)| {
+        node.role == Some(seaglass_kernel::pipeline::NodeRoleKind::Sink)
+            && !node.transformations.iter().any(|transformation| {
+                transformation.enabled
+                    && transformation.type_name
+                        == seaglass_types::parsed::TransformationType::Export
+            })
+            && ((matches!(
+                pipeline.io.output,
+                seaglass_kernel::pipeline::OutputEndpoint::None
+            ) && pipeline.io.sink_endpoints().is_empty())
+                || final_node_id != Some(node.id.as_str()))
+    }) {
+        return Err(ExecutorError::Configuration(format!(
+            "declared sink node {} at index {index} must be the final pipeline node with a configured output sink",
+            terminal.id,
+        )));
+    }
+    if let Some(source) = pipeline.io.source_endpoint() {
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            ExecutorError::Configuration("provider source requires an authorized host".into())
+        })?;
+        crate::provider_execution::validate_source(source, host)?;
+    }
+    for source in pipeline.io.source_endpoints().values() {
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            ExecutorError::Configuration("provider source requires an authorized host".into())
+        })?;
+        crate::provider_execution::validate_source(source, host)?;
+    }
+    let has_provider_transforms = pipeline.pipeline.iter().any(|node| {
+        node.transformations.iter().any(|t| {
+            t.enabled
+                && t.type_name.as_str() == seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME
+        })
+    });
+    if has_provider_transforms {
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            ExecutorError::Configuration("ProviderTransform requires an authorized host".into())
+        })?;
+        for node in &pipeline.pipeline {
+            for transformation in &node.transformations {
+                if transformation.enabled
+                    && transformation.type_name.as_str()
+                        == seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME
+                {
+                    let params = transformation.params.as_ref().ok_or_else(|| {
+                        ExecutorError::Configuration(
+                            "ProviderTransform requires params with provider and endpoint".into(),
+                        )
+                    })?;
+                    let spec = seaglass_kernel::pipeline::ProviderTransformSpec::from_param_pairs(
+                        params.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                    )
+                    .map_err(|reason| ExecutorError::Configuration(reason.to_string()))?;
+                    crate::provider_execution::validate_transform(spec.as_endpoint(), host)?;
+                }
+            }
+        }
+    }
+    if (pipeline.io.sink_endpoint().is_some() || !pipeline.io.sink_endpoints().is_empty())
+        && options.provider_host.is_none()
+    {
+        return Err(ExecutorError::Configuration(
+            "provider sink requires an authorized host".into(),
+        ));
+    }
 
-    let dag = PipelineDag::from_pipeline(pipeline);
+    let features = analyze_pipeline_with_capabilities(pipeline, capabilities);
+    let dag = PipelineDag::from_pipeline_with_dependencies(pipeline, &features.additional_edges);
     if dag.has_cycles() {
         return Err(ExecutorError::CyclicDependency);
     }
 
     let groups = stable_groups(&dag, pipeline);
-    let features = analyze_pipeline_with_capabilities(pipeline, capabilities);
-    let streaming_request = requested_streaming(options, facts);
-    let is_parallel_requested = requested_parallel(options, &groups);
-
-    let mut scheduler = if is_parallel_requested {
-        SchedulerPolicy::Parallel
-    } else {
-        SchedulerPolicy::Sequential
-    };
+    let mut streaming_request = requested_streaming(options, facts, input_data_provided);
+    let mut scheduler = requested_scheduler(options, &groups);
     let mut sink = match streaming_request {
         StreamingRequestPolicy::None => non_streaming_sink_policy(pipeline),
         StreamingRequestPolicy::Auto | StreamingRequestPolicy::Explicit => {
@@ -402,8 +532,43 @@ pub fn build_execution_plan_with_capabilities(
         }
     };
     let mut outcome = PolicyOutcome::Supported;
+    let has_provider_endpoints = pipeline.io.source_endpoint().is_some()
+        || pipeline.io.sink_endpoint().is_some()
+        || !pipeline.io.source_endpoints().is_empty()
+        || !pipeline.io.sink_endpoints().is_empty()
+        || has_provider_transforms;
+    if streaming_request != StreamingRequestPolicy::None && has_provider_endpoints {
+        if streaming_request == StreamingRequestPolicy::Explicit {
+            return Err(ExecutorError::UnsupportedFeature(
+                "provider endpoints require bounded in-memory execution".into(),
+            ));
+        }
+        streaming_request = StreamingRequestPolicy::None;
+        sink = non_streaming_sink_policy(pipeline);
+        outcome = PolicyOutcome::Downgraded {
+            reason: "provider endpoints require bounded in-memory execution".into(),
+        };
+    }
 
-    if streaming_request != StreamingRequestPolicy::None
+    let mapped_tabular_source = pipeline.io.json_row_pointer.is_some()
+        || pipeline.io.json_column_paths.is_some()
+        || pipeline.io.xml_row_path.is_some()
+        || pipeline.io.xml_column_paths.is_some();
+    if mapped_tabular_source && streaming_request != StreamingRequestPolicy::None {
+        if streaming_request == StreamingRequestPolicy::Explicit {
+            return Err(ExecutorError::UnsupportedFeature(
+                "explicit JSON/XML source selectors require bounded in-memory execution".into(),
+            ));
+        }
+        streaming_request = StreamingRequestPolicy::None;
+        sink = non_streaming_sink_policy(pipeline);
+        outcome = PolicyOutcome::Downgraded {
+            reason: "explicit JSON/XML source selectors require bounded in-memory execution".into(),
+        };
+    }
+
+    if !input_data_provided
+        && streaming_request != StreamingRequestPolicy::None
         && pipeline.io.input_format.as_str() == "excel"
     {
         match streaming_request {
@@ -424,21 +589,21 @@ pub fn build_execution_plan_with_capabilities(
         }
     }
 
-    if streaming_request != StreamingRequestPolicy::None && scheduler == SchedulerPolicy::Parallel {
+    if streaming_request != StreamingRequestPolicy::None && scheduler.is_parallel() {
         scheduler = SchedulerPolicy::Sequential;
         outcome = PolicyOutcome::Downgraded {
             reason: "streaming requests run with sequential scheduling".to_string(),
         };
     }
 
-    if scheduler == SchedulerPolicy::Parallel && !features.capability_gaps.is_empty() {
+    if scheduler.is_parallel() && !features.capability_gaps.is_empty() {
         scheduler = SchedulerPolicy::Sequential;
         outcome = PolicyOutcome::Downgraded {
             reason: capability_gap_reason("parallel scheduling", &features),
         };
     }
 
-    if scheduler == SchedulerPolicy::Parallel && features.has_cross_node_dependencies {
+    if scheduler.is_parallel() && features.has_cross_node_dependencies {
         scheduler = SchedulerPolicy::Sequential;
         outcome = PolicyOutcome::Downgraded {
             reason:
@@ -465,21 +630,69 @@ pub fn build_execution_plan_with_capabilities(
     }
 
     let materialization = effective_materialization(options, sink);
-    let streaming_mode = select_streaming_mode(pipeline, options, streaming_request, &features);
-    let sink_plan =
-        build_execution_sink_plan_with_overwrite(pipeline, sink, options.allow_output_overwrite)?;
+    let streaming_mode = select_streaming_mode(
+        pipeline,
+        options,
+        streaming_request,
+        &features,
+        input_data_provided,
+    );
+    let sink_plan = if sink == SinkPolicy::ProviderEndpoint {
+        let endpoint = pipeline.io.sink_endpoint().ok_or_else(|| {
+            ExecutorError::Configuration("provider sink endpoint is missing".into())
+        })?;
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            ExecutorError::Configuration("provider sink requires an authorized host".into())
+        })?;
+        crate::provider_execution::plan_sink(
+            endpoint,
+            host,
+            options
+                .max_output_rows
+                .unwrap_or(super::DEFAULT_EXECUTION_SINK_MAX_ROWS) as u64,
+            options
+                .max_output_estimated_bytes
+                .unwrap_or(super::DEFAULT_EXECUTION_SINK_MAX_ESTIMATED_BYTES) as u64,
+        )?
+    } else {
+        build_execution_sink_plan_with_overwrite(
+            pipeline,
+            sink,
+            options.allow_output_overwrite,
+            options.dry_run,
+        )?
+    };
+
+    let mut extra_sink_plans = std::collections::BTreeMap::new();
+    if !pipeline.io.sink_endpoints().is_empty() {
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            ExecutorError::Configuration("provider sink requires an authorized host".into())
+        })?;
+        let max_rows = options
+            .max_output_rows
+            .unwrap_or(super::DEFAULT_EXECUTION_SINK_MAX_ROWS) as u64;
+        let max_bytes = options
+            .max_output_estimated_bytes
+            .unwrap_or(super::DEFAULT_EXECUTION_SINK_MAX_ESTIMATED_BYTES)
+            as u64;
+        for (alias, endpoint) in pipeline.io.sink_endpoints() {
+            let extra_plan =
+                crate::provider_execution::plan_sink(endpoint, host, max_rows, max_bytes)?;
+            extra_sink_plans.insert(alias.clone(), extra_plan);
+        }
+    }
+
+    let mut barrier_node_ids = features.barrier_node_ids;
+    barrier_node_ids.extend(features.required_table_source_ids);
 
     Ok(ExecutionPlan {
         groups,
         retained_output_keys: features.retained_output_keys,
-        barrier_node_ids: if streaming_request != StreamingRequestPolicy::None {
-            features.barrier_node_ids
-        } else {
-            HashSet::new()
-        },
+        barrier_node_ids,
         scheduler,
         sink,
         sink_plan,
+        extra_sink_plans,
         materialization,
         outcome,
         streaming_mode,
@@ -487,14 +700,20 @@ pub fn build_execution_plan_with_capabilities(
 }
 
 fn non_streaming_sink_policy(pipeline: &Pipeline) -> SinkPolicy {
-    if pipeline.io.output_file.is_some() {
+    if pipeline.io.sink_endpoint().is_some() {
+        return SinkPolicy::ProviderEndpoint;
+    }
+    if pipeline.io.output_file().is_some() {
         return SinkPolicy::NativeFile;
     }
     SinkPolicy::Memory
 }
 
 fn streaming_sink_policy(pipeline: &Pipeline) -> SinkPolicy {
-    if pipeline.io.output_file.is_some() {
+    if pipeline.io.sink_endpoint().is_some() {
+        return SinkPolicy::ProviderEndpoint;
+    }
+    if pipeline.io.output_file().is_some() {
         return SinkPolicy::StreamingFile;
     }
     SinkPolicy::Memory
@@ -504,13 +723,14 @@ pub fn build_execution_sink_plan(
     pipeline: &Pipeline,
     policy: SinkPolicy,
 ) -> Result<ExecutionSinkPlan, ExecutorError> {
-    build_execution_sink_plan_with_overwrite(pipeline, policy, false)
+    build_execution_sink_plan_with_overwrite(pipeline, policy, false, false)
 }
 
-fn build_execution_sink_plan_with_overwrite(
+pub(crate) fn build_execution_sink_plan_with_overwrite(
     pipeline: &Pipeline,
     policy: SinkPolicy,
     allow_overwrite: bool,
+    dry_run: bool,
 ) -> Result<ExecutionSinkPlan, ExecutorError> {
     match policy {
         SinkPolicy::Memory => Ok(memory_sink_plan()),
@@ -520,13 +740,24 @@ fn build_execution_sink_plan_with_overwrite(
             SharedSinkTargetKind::NativeFile,
             allow_overwrite,
         ),
-        SinkPolicy::StreamingFile if allow_overwrite => Err(ExecutorError::Configuration(
-            "streaming overwrite is unsupported because atomic replacement is not available"
-                .to_string(),
-        )),
-        SinkPolicy::StreamingFile => {
-            file_sink_plan(pipeline, policy, SharedSinkTargetKind::StreamingFile, false)
+        // A dry run publishes nothing, so replace authority must not turn its
+        // streaming plan into a configuration error.
+        SinkPolicy::StreamingFile if allow_overwrite && !dry_run => {
+            Err(ExecutorError::Configuration(
+                "streaming overwrite is unsupported: streaming creates a new output but cannot \
+                 atomically replace an existing one; rerun without --overwrite and remove any \
+                 existing output first"
+                    .to_string(),
+            ))
         }
+        // A dry run publishes nothing, so an existing destination must not block
+        // planning (the same rule the native sink follows through `allow_overwrite`).
+        SinkPolicy::StreamingFile => file_sink_plan(
+            pipeline,
+            policy,
+            SharedSinkTargetKind::StreamingFile,
+            dry_run,
+        ),
         SinkPolicy::ProviderEndpoint => Err(ExecutorError::Configuration(
             "provider endpoint sink plans require explicit provider facts".to_string(),
         )),
@@ -565,7 +796,7 @@ fn file_sink_plan(
     target_kind: SharedSinkTargetKind,
     allow_overwrite: bool,
 ) -> Result<ExecutionSinkPlan, ExecutorError> {
-    let output_file = pipeline.io.output_file.as_deref().ok_or_else(|| {
+    let output_file = pipeline.io.output_file().ok_or_else(|| {
         ExecutorError::Configuration("file sink plan requires pipeline.io.output_file".to_string())
     })?;
     if output_file.trim().is_empty() {
@@ -581,7 +812,7 @@ fn file_sink_plan(
             identity: redacted_output_identity(output_file),
             authority_ref: Some("redacted:OutputAuthority:pipeline-output-root".to_string()),
         },
-        format: shared_sink_format(&pipeline.io.output_format),
+        format: shared_sink_format(&pipeline.io.output_format, output_file),
         write_mode: SharedSinkWriteMode::Create,
         allow_overwrite,
         require_idempotency: false,
@@ -608,14 +839,25 @@ fn redacted_output_identity(output_file: &str) -> String {
     format!("redacted:OutputPath:blake3:{fingerprint}")
 }
 
-fn shared_sink_format(format: &seaglass_types::parsed::ParsedFileFormat) -> SharedSinkFormat {
+fn shared_sink_format(
+    format: &seaglass_kernel::pipeline::ParsedFileFormat,
+    output_file: &str,
+) -> SharedSinkFormat {
     match format {
-        seaglass_types::parsed::ParsedFileFormat::Csv => SharedSinkFormat::Csv,
-        seaglass_types::parsed::ParsedFileFormat::Excel => SharedSinkFormat::Xlsx,
-        seaglass_types::parsed::ParsedFileFormat::Parquet => SharedSinkFormat::Parquet,
-        seaglass_types::parsed::ParsedFileFormat::Json => SharedSinkFormat::Json,
-        seaglass_types::parsed::ParsedFileFormat::Arrow => SharedSinkFormat::ArrowIpc,
-        seaglass_types::parsed::ParsedFileFormat::Xml => SharedSinkFormat::GeneratedXml,
+        seaglass_kernel::pipeline::ParsedFileFormat::Csv => SharedSinkFormat::Csv,
+        seaglass_kernel::pipeline::ParsedFileFormat::Excel
+            if std::path::Path::new(output_file)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("xls")) =>
+        {
+            SharedSinkFormat::Xls
+        }
+        seaglass_kernel::pipeline::ParsedFileFormat::Excel => SharedSinkFormat::Xlsx,
+        seaglass_kernel::pipeline::ParsedFileFormat::Parquet => SharedSinkFormat::Parquet,
+        seaglass_kernel::pipeline::ParsedFileFormat::Json => SharedSinkFormat::Json,
+        seaglass_kernel::pipeline::ParsedFileFormat::Arrow => SharedSinkFormat::ArrowIpc,
+        seaglass_kernel::pipeline::ParsedFileFormat::Xml => SharedSinkFormat::GeneratedXml,
     }
 }
 
@@ -685,6 +927,15 @@ pub fn validate_pipeline_role_preflight_with_metadata(
     Ok(NodeRolePreflight { facts, plans })
 }
 
+/// Validate node roles and the connections between them without building a plan.
+///
+/// `seaglass-cli validate` runs this so a declared role that contradicts the node's
+/// transformations fails validation (exit 3) instead of only failing the run.
+pub fn validate_node_roles(pipeline: &Pipeline) -> Result<(), ExecutorError> {
+    let facts = collect_node_role_facts(pipeline, &[])?;
+    collect_node_role_plans(pipeline, &facts).map(|_plans| ())
+}
+
 fn collect_node_role_facts(
     pipeline: &Pipeline,
     metadata: &[ExecutionNodeRoleMetadata],
@@ -704,6 +955,7 @@ fn collect_node_role_facts(
     }
 
     for node in &pipeline.pipeline {
+        super::validate_join_transformation_mix(node)?;
         let metadata = metadata_by_node.get(node.id.as_str()).copied();
         let role_facts = node_role_facts(node, metadata).map_err(role_preflight_error)?;
         facts.push(role_facts);
@@ -729,7 +981,11 @@ fn collect_node_role_plans(
             &facts_by_node,
             &mut plans,
         )?;
-        if let Some(join_source) = node.join_source.as_ref() {
+        if let Some(join_source) = node
+            .join_source
+            .as_ref()
+            .filter(|_| node.has_enabled_join())
+        {
             collect_input_role_plan(join_source, node.id.as_str(), &facts_by_node, &mut plans)?;
         }
     }
@@ -807,7 +1063,10 @@ fn enabled_transformation_names(pipeline: &Pipeline) -> Vec<String> {
     let mut names = Vec::new();
     for node in &pipeline.pipeline {
         for transformation in &node.transformations {
-            if transformation.enabled {
+            if transformation.enabled
+                && transformation.type_name.as_str()
+                    != seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME
+            {
                 names.push(transformation.type_name.as_str().to_string());
             }
         }
@@ -824,10 +1083,6 @@ fn analyze_pipeline_with_capabilities(
     capabilities: &TransformationCapabilitySnapshot,
 ) -> PipelineFeatures {
     debug_assert!(
-        pipeline.pipeline.iter().all(|node| !node.id.is_empty()),
-        "pipeline node ids must be non-empty during feature analysis"
-    );
-    debug_assert!(
         pipeline
             .pipeline
             .iter()
@@ -837,14 +1092,24 @@ fn analyze_pipeline_with_capabilities(
 
     let mut features = PipelineFeatures::default();
 
+    let known_node_ids: HashSet<&str> = pipeline
+        .pipeline
+        .iter()
+        .map(|node| node.id.as_str())
+        .collect();
+
     for node in &pipeline.pipeline {
         record_input_source(&node.input_source, &mut features);
-        if let Some(join_source) = &node.join_source {
+        if let Some(join_source) = node
+            .join_source
+            .as_ref()
+            .filter(|_| node.has_enabled_join())
+        {
             features.has_join_source = true;
             record_input_source(join_source, &mut features);
         }
 
-        if node.has_conditional_split() {
+        if node.has_enabled_conditional_split() {
             features.has_unmatched_branching = true;
             features
                 .retained_output_keys
@@ -859,21 +1124,51 @@ fn analyze_pipeline_with_capabilities(
                 node.id.as_str(),
                 transformation,
                 capabilities,
+                &known_node_ids,
                 &mut features,
             );
+        }
+        if pipeline.validation.enabled {
+            record_whole_table_validations(node, &mut features);
         }
     }
 
     features
 }
 
+/// Rules that call an aggregate function need every row: a streaming chunk would compute
+/// `SUM(v)` or `COUNT(*)` over its own rows only and report the wrong violations.
+fn record_whole_table_validations(node: &crate::schema::Node, features: &mut PipelineFeatures) {
+    for validation in &node.validations {
+        let evaluated = validation.enabled
+            && validation.mode != seaglass_types::validation::ValidationMode::Skip;
+        let whole_table = [&validation.expression, &validation.where_clause]
+            .into_iter()
+            .flatten()
+            .any(|text| super::aggregate_parser::uses_aggregate_function(text));
+        if evaluated && whole_table {
+            features
+                .streaming_incompatible_validations
+                .push(format!("'{}' on node '{}'", validation.name, node.id));
+        }
+    }
+}
+
 fn record_transformation_capabilities(
     node_id: &str,
     transformation: &crate::Transformation,
     capabilities: &TransformationCapabilitySnapshot,
+    known_node_ids: &HashSet<&str>,
     features: &mut PipelineFeatures,
 ) {
     let transform_name = transformation.type_name.as_str();
+    if transform_name == seaglass_kernel::pipeline::PROVIDER_TRANSFORM_TYPE_NAME {
+        features
+            .streaming_incompatible_transforms
+            .push(transform_name.to_string());
+        features.barrier_node_ids.insert(node_id.to_string());
+        return;
+    }
     let Some(capability) = capabilities.get(transform_name) else {
         features
             .capability_gaps
@@ -892,14 +1187,22 @@ fn record_transformation_capabilities(
     match &capability.cross_node_dependencies {
         CrossNodeDependencyCapability::None => {}
         CrossNodeDependencyCapability::AdditionalTablesParameter { parameter } => {
-            record_additional_table_dependencies(parameter, transformation, features);
+            record_additional_table_dependencies(
+                node_id,
+                parameter,
+                transformation,
+                known_node_ids,
+                features,
+            );
         }
     }
 }
 
 fn record_additional_table_dependencies(
+    target_node_id: &str,
     parameter: &str,
     transformation: &crate::Transformation,
+    known_node_ids: &HashSet<&str>,
     features: &mut PipelineFeatures,
 ) {
     let Some(params) = &transformation.params else {
@@ -914,9 +1217,15 @@ fn record_additional_table_dependencies(
     }
 
     features.has_cross_node_dependencies = true;
-    if let Ok(table_map) = serde_json::from_str::<HashMap<String, String>>(trimmed_tables) {
-        for node_id in table_map.into_values() {
-            features.retained_output_keys.insert(node_id);
+    if let Some(node_ids) = additional_table_node_ids(transformation, parameter) {
+        for node_id in node_ids {
+            features.retained_output_keys.insert(node_id.clone());
+            if known_node_ids.contains(node_id.as_str()) {
+                features.required_table_source_ids.insert(node_id.clone());
+                features
+                    .additional_edges
+                    .push((node_id, target_node_id.to_string()));
+            }
         }
     }
 }
@@ -924,7 +1233,7 @@ fn record_additional_table_dependencies(
 fn record_input_source(source: &crate::InputSource, features: &mut PipelineFeatures) {
     match source {
         crate::InputSource::Node(node_id) => {
-            features.retained_output_keys.insert(node_id.clone());
+            features.retained_output_keys.insert(node_id.to_string());
         }
         crate::InputSource::NodeUnmatched(node_id) => {
             features.has_unmatched_branching = true;
@@ -936,24 +1245,50 @@ fn record_input_source(source: &crate::InputSource, features: &mut PipelineFeatu
     }
 }
 
-fn requested_parallel(options: &ExecutionOptions, groups: &[NodeGroup]) -> bool {
-    if options.enable_parallel {
-        return true;
+/// Functional core: choose the scheduler requested by the caller's parallel options.
+///
+/// `enable_parallel` forces a parallel request; otherwise an enabled `ParallelConfig`
+/// requests it only when some DAG group reaches `min_nodes_for_parallel`. The config
+/// also carries the thread cap and the per-group minimum the scheduler enforces.
+fn requested_scheduler(options: &ExecutionOptions, groups: &[NodeGroup]) -> SchedulerPolicy {
+    let config = options.parallel_config.as_ref();
+    let min_group_nodes = config
+        .and_then(|config| usize::try_from(config.min_nodes_for_parallel).ok())
+        .map_or(MIN_PARALLEL_GROUP_NODES, |min| {
+            min.max(MIN_PARALLEL_GROUP_NODES)
+        });
+    let has_eligible_group = groups
+        .iter()
+        .any(|group| group.can_parallelize && group.node_ids.len() >= min_group_nodes);
+    let is_requested = options.enable_parallel
+        || config.is_some_and(|config| config.enabled && has_eligible_group);
+    if !is_requested {
+        return SchedulerPolicy::Sequential;
     }
 
-    let Some(config) = &options.parallel_config else {
-        return false;
-    };
-
-    config.enabled && groups.iter().any(|group| group.can_parallelize)
+    let max_threads = config
+        .and_then(|config| config.max_threads)
+        .and_then(|threads| usize::try_from(threads).ok())
+        .and_then(NonZeroUsize::new);
+    SchedulerPolicy::Parallel {
+        max_threads,
+        min_group_nodes,
+    }
 }
 
 fn requested_streaming(
     options: &ExecutionOptions,
     facts: &ExecutionFacts,
+    input_data_provided: bool,
 ) -> StreamingRequestPolicy {
+    // A configured file's size cannot auto-select streaming for an overriding frame.
+    let file_size_bytes = if input_data_provided {
+        None
+    } else {
+        facts.first_input_file_size_bytes
+    };
     decide_streaming_request_policy(
-        StreamingRequestFacts::new(options.enable_streaming, facts.first_input_file_size_bytes),
+        StreamingRequestFacts::new(options.enable_streaming, file_size_bytes),
         options.streaming_config.as_ref(),
     )
 }
@@ -963,6 +1298,7 @@ fn select_streaming_mode(
     options: &ExecutionOptions,
     request: StreamingRequestPolicy,
     features: &PipelineFeatures,
+    input_data_provided: bool,
 ) -> StreamingModeSelection {
     if request == StreamingRequestPolicy::None {
         return StreamingModeSelection {
@@ -970,7 +1306,7 @@ fn select_streaming_mode(
             reason: STREAMING_NOT_REQUESTED_REASON.to_string(),
         };
     }
-    if pipeline.io.input_format.as_str() == "excel" {
+    if !input_data_provided && pipeline.io.input_format.as_str() == "excel" {
         return StreamingModeSelection {
             mode: StreamingExecutionMode::Memory,
             reason: "streaming execution is not supported for Excel source files".to_string(),
@@ -983,16 +1319,34 @@ fn select_streaming_mode(
         };
     }
 
-    if let Some(reason) = source_bounded_streaming_rejection(pipeline, options, request, features) {
+    if let Some(reason) = source_bounded_streaming_rejection(
+        pipeline,
+        options,
+        request,
+        features,
+        input_data_provided,
+    ) {
         return StreamingModeSelection {
             mode: StreamingExecutionMode::ChunkedOutputCompatibility,
-            reason,
+            reason: format!(
+                "{reason}; chunked-output compatibility materializes the complete input and result in memory"
+            ),
         };
     }
 
     StreamingModeSelection {
         mode: StreamingExecutionMode::SourceBounded,
-        reason: SOURCE_BOUNDED_STREAMING_SUPPORTED_REASON.to_string(),
+        reason: match (
+            pipeline.io.input_format.as_str(),
+            pipeline.io.output_format.as_str(),
+        ) {
+            ("json", _) => SOURCE_BOUNDED_NDJSON_SUPPORTED_REASON,
+            ("parquet", _) => SOURCE_BOUNDED_PARQUET_SUPPORTED_REASON,
+            ("csv", "xml") => SOURCE_BOUNDED_CSV_XML_REASON,
+            ("csv", "excel") => SOURCE_BOUNDED_CSV_XLSX_REASON,
+            _ => SOURCE_BOUNDED_STREAMING_SUPPORTED_REASON,
+        }
+        .to_string(),
     }
 }
 
@@ -1001,9 +1355,15 @@ fn source_bounded_streaming_rejection(
     options: &ExecutionOptions,
     request: StreamingRequestPolicy,
     features: &PipelineFeatures,
+    input_data_provided: bool,
 ) -> Option<String> {
     if request == StreamingRequestPolicy::None {
         return Some(STREAMING_NOT_REQUESTED_REASON.to_string());
+    }
+    if input_data_provided {
+        return Some(
+            "supplied in-memory input cannot use source-bounded file streaming".to_string(),
+        );
     }
     if options.enable_cache {
         return Some("source-bounded streaming does not yet support cache replay".to_string());
@@ -1011,19 +1371,43 @@ fn source_bounded_streaming_rejection(
     if options.track_memory {
         return Some("source-bounded streaming does not yet support memory tracking".to_string());
     }
-    if pipeline.io.input_files.len() != 1 {
+    if pipeline.io.input_files().len() != 1 {
         return Some("source-bounded streaming requires exactly one file input".to_string());
     }
-    if pipeline.io.output_file.is_none() {
+    if pipeline.io.output_file().is_none() {
         return Some("source-bounded streaming requires a file output sink".to_string());
     }
-    if pipeline.io.input_format.as_str() != SOURCE_BOUNDED_FORMAT_CSV {
-        return Some(
-            "source-bounded streaming currently supports only CSV source files".to_string(),
-        );
+    let input_format = pipeline.io.input_format.as_str();
+    let output_format = pipeline.io.output_format.as_str();
+    if input_format == "parquet" || output_format == "parquet" {
+        if input_format != "parquet" || output_format != "parquet" {
+            return Some(
+                "source-bounded Parquet requires a matching Parquet source and sink".to_string(),
+            );
+        }
     }
-    if pipeline.io.output_format.as_str() != SOURCE_BOUNDED_FORMAT_CSV {
-        return Some("source-bounded streaming currently supports only CSV sinks".to_string());
+    if input_format == "json" && output_format == "json" {
+        let input = pipeline
+            .io
+            .input_files()
+            .first()
+            .expect("one file checked above");
+        let output = pipeline.io.output_file().expect("file sink checked above");
+        if !is_explicit_ndjson_path(input) || !is_explicit_ndjson_path(output) {
+            return Some(
+                "source-bounded JSON requires explicit .jsonl/.ndjson source and sink paths; .json keeps array-document compatibility semantics"
+                    .to_string(),
+            );
+        }
+    } else if input_format != "parquet" && input_format != SOURCE_BOUNDED_FORMAT_CSV {
+        return Some(
+            "source-bounded streaming supports only CSV, Parquet, or explicit .jsonl/.ndjson source files"
+                .to_string(),
+        );
+    } else if input_format == SOURCE_BOUNDED_FORMAT_CSV
+        && !matches!(output_format, SOURCE_BOUNDED_FORMAT_CSV | "xml" | "excel")
+    {
+        return Some("source-bounded CSV requires CSV, generated XML, or XLSX sink".to_string());
     }
     if !features.barrier_node_ids.is_empty() {
         return Some(
@@ -1031,6 +1415,15 @@ fn source_bounded_streaming_rejection(
         );
     }
     None
+}
+
+pub(crate) fn is_explicit_ndjson_path(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("jsonl") || extension.eq_ignore_ascii_case("ndjson")
+        })
 }
 
 fn capability_gap_reason(context: &str, features: &PipelineFeatures) -> String {
@@ -1095,6 +1488,12 @@ fn unsupported_streaming_reason(features: &PipelineFeatures) -> Option<String> {
             "Transformations [{transforms}] are not compatible with streaming mode"
         ));
     }
+    if let Some(rule) = features.streaming_incompatible_validations.first() {
+        return Some(format!(
+            "Validation {rule} calls an aggregate function (SUM, COUNT, AVG, MIN, MAX, ...), \
+             which needs the whole table, but streaming evaluates rules one chunk at a time"
+        ));
+    }
     None
 }
 
@@ -1128,7 +1527,7 @@ mod tests {
     use crate::parallel::ParallelConfig;
     use crate::streaming::StreamingConfig;
     use seaglass_types::parsed::TransformationType;
-    use seaglass_types::pipeline::{InputSource, Node, Pipeline, Transformation};
+    use seaglass_types::pipeline::{InputSource, Node, Pipeline, Transformation, Validation};
 
     const AUTO_STREAMING_THRESHOLD_MB: u64 = 100_u64;
     const LOW_AUTO_STREAMING_THRESHOLD_MB: u64 = 1_u64;
@@ -1166,7 +1565,7 @@ mod tests {
     }
 
     fn role_node(id: &str) -> Node {
-        Node::new(id, id)
+        Node::new((id).try_into().expect("valid fixture ID"), id)
     }
 
     fn custom_transform(name: &str) -> Transformation {
@@ -1196,7 +1595,11 @@ mod tests {
 
     fn role_transform_node(id: &str, source_id: &str) -> Node {
         let mut node = role_node(id);
-        node.input_source = InputSource::Node(source_id.to_string());
+        node.input_source = InputSource::Node(
+            (source_id.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         node.transformations.push(Transformation::new(
             "UpperCase",
             ROLE_COLUMN_CUSTOMER,
@@ -1207,7 +1610,11 @@ mod tests {
 
     fn role_sink_node(source_id: &str) -> Node {
         let mut node = role_node(ROLE_SINK_ID);
-        node.input_source = InputSource::Node(source_id.to_string());
+        node.input_source = InputSource::Node(
+            (source_id.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         node.transformations
             .push(Transformation::new("Export", "", "export rows"));
         node
@@ -1228,12 +1635,16 @@ mod tests {
     #[test]
     fn native_sink_overwrite_requires_explicit_plan_authority() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.output_file = Some("out.csv".to_string());
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
         let denied = build_execution_sink_plan(&pipeline, SinkPolicy::NativeFile)
             .expect("default native sink plans");
-        let allowed =
-            build_execution_sink_plan_with_overwrite(&pipeline, SinkPolicy::NativeFile, true)
-                .expect("explicit overwrite native sink plans");
+        let allowed = build_execution_sink_plan_with_overwrite(
+            &pipeline,
+            SinkPolicy::NativeFile,
+            true,
+            false,
+        )
+        .expect("explicit overwrite native sink plans");
         assert!(!denied.allow_overwrite);
         assert!(allowed.allow_overwrite);
     }
@@ -1241,14 +1652,24 @@ mod tests {
     #[test]
     fn streaming_overwrite_fails_during_planning() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.output_file = Some("out.csv".to_string());
-        let error =
-            build_execution_sink_plan_with_overwrite(&pipeline, SinkPolicy::StreamingFile, true)
-                .expect_err("streaming overwrite must fail before file mutation");
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
+        let error = build_execution_sink_plan_with_overwrite(
+            &pipeline,
+            SinkPolicy::StreamingFile,
+            true,
+            false,
+        )
+        .expect_err("streaming overwrite must fail before file mutation");
+        let message = error.to_string();
         assert!(
-            error
-                .to_string()
-                .contains("streaming overwrite is unsupported")
+            message.contains("streaming overwrite is unsupported"),
+            "{message}"
+        );
+        // The only remedy: the flag is refused on its own, so removing the file while keeping
+        // `--overwrite` would fail again.
+        assert!(
+            message.contains("rerun without --overwrite and remove any existing output first"),
+            "{message}"
         );
     }
 
@@ -1315,18 +1736,56 @@ mod tests {
             .expect("inferred source-transform-sink roles should pass");
 
         assert_eq!(preflight.plans.len(), 2);
-        assert!(
-            preflight
+        assert!(preflight
+            .facts
+            .iter()
+            .any(|fact| fact.node_id == ROLE_SOURCE_ID));
+        assert!(preflight
+            .facts
+            .iter()
+            .any(|fact| fact.node_id == ROLE_SINK_ID));
+    }
+
+    #[test]
+    fn role_preflight_preserves_declared_file_sources_with_disabled_steps() {
+        for input_source in [InputSource::File, InputSource::Original] {
+            let mut source = role_source_node();
+            source.role = Some(NodeRoleKind::Source);
+            source.input_source = input_source;
+            let mut step = Transformation::new("UpperCase", ROLE_COLUMN_CUSTOMER, "disabled");
+            step.enabled = false;
+            source.transformations.push(step);
+            let mut rule = Validation::new(
+                "customer required",
+                "customer_id IS NOT NULL",
+                "customer id is required",
+            );
+            rule.enabled = false;
+            source.validations.push(rule);
+            let mut pipeline = role_pipeline(vec![
+                source,
+                role_transform_node(ROLE_TRANSFORM_ID, ROLE_SOURCE_ID),
+            ]);
+
+            let preflight = validate_pipeline_role_preflight(&pipeline)
+                .expect("disabled steps must not change declared file source semantics");
+            let source_fact = preflight
                 .facts
                 .iter()
-                .any(|fact| fact.node_id == ROLE_SOURCE_ID)
-        );
-        assert!(
-            preflight
-                .facts
-                .iter()
-                .any(|fact| fact.node_id == ROLE_SINK_ID)
-        );
+                .find(|fact| fact.node_id == ROLE_SOURCE_ID)
+                .expect("source role fact");
+            assert_eq!(source_fact.role, NodeRoleKind::Source);
+            assert_eq!(source_fact.provider, "file");
+            assert_eq!(source_fact.authority, NodeRoleAuthority::Declared);
+            assert_eq!(preflight.plans.len(), 1);
+            assert_eq!(preflight.plans[0].source_node_id, ROLE_SOURCE_ID);
+            assert_eq!(preflight.plans[0].target_node_id, ROLE_TRANSFORM_ID);
+
+            pipeline.pipeline[0].transformations[0].enabled = true;
+            let error = validate_pipeline_role_preflight(&pipeline)
+                .expect_err("enabled source transformation must fail role preflight");
+            assert_role_preflight_error_contains(error, "declares role Source");
+        }
     }
 
     #[test]
@@ -1341,12 +1800,10 @@ mod tests {
             .expect("declared plugin sink metadata should pass");
 
         assert_eq!(preflight.facts.len(), 2);
-        assert!(
-            preflight
-                .facts
-                .iter()
-                .any(|fact| fact.node_id == ROLE_SINK_ID && fact.role == NodeRoleKind::Sink)
-        );
+        assert!(preflight
+            .facts
+            .iter()
+            .any(|fact| fact.node_id == ROLE_SINK_ID && fact.role == NodeRoleKind::Sink));
     }
 
     #[test]
@@ -1364,13 +1821,22 @@ mod tests {
         )
         .expect_err("sink-as-source should fail before execution planning continues");
 
-        assert_role_preflight_error_contains(error, "cannot produce rows for a target");
+        // The fixture sink is an Export node, so the error names the Export that made it a
+        // sink; a declared sink keeps the generic message (covered by seaglass-types).
+        assert_role_preflight_error_contains(
+            error,
+            "has an enabled Export transformation, so it is a sink and cannot feed node",
+        );
     }
 
     #[test]
     fn role_preflight_rejects_source_as_target_with_declared_metadata() {
         let mut target = role_node(ROLE_DOWNSTREAM_ID);
-        target.input_source = InputSource::Node(ROLE_SOURCE_ID.to_string());
+        target.input_source = InputSource::Node(
+            (ROLE_SOURCE_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         let pipeline = role_pipeline(vec![role_source_node(), target]);
         let metadata = [role_metadata_fact(
             ROLE_DOWNSTREAM_ID,
@@ -1536,6 +2002,44 @@ mod tests {
     }
 
     #[test]
+    fn configured_parallel_request_honors_min_nodes_per_group() {
+        const MIN_NODES: u32 = 3;
+        const MAX_THREADS: u32 = 4;
+        let options = ExecutionOptions {
+            parallel_config: Some(ParallelConfig {
+                max_threads: Some(MAX_THREADS),
+                min_nodes_for_parallel: MIN_NODES,
+                ..ParallelConfig::default()
+            }),
+            ..Default::default()
+        };
+        let plan_for_width = |width: usize| {
+            let mut pipeline = Pipeline::new();
+            pipeline.pipeline = (0..width)
+                .map(|index| {
+                    Node::new(
+                        format!("node_{index}")
+                            .try_into()
+                            .expect("valid fixture ID"),
+                        format!("N{index}"),
+                    )
+                })
+                .collect();
+            build_execution_plan(&pipeline, &options, &ExecutionFacts::default())
+                .expect("parallel plan should build")
+        };
+
+        assert_eq!(plan_for_width(2).scheduler, SchedulerPolicy::Sequential);
+        assert_eq!(
+            plan_for_width(3).scheduler,
+            SchedulerPolicy::Parallel {
+                max_threads: NonZeroUsize::new(4),
+                min_group_nodes: 3,
+            }
+        );
+    }
+
+    #[test]
     fn streaming_policy_missing_file_size_does_not_auto_stream() {
         let config = auto_streaming_config();
         let decision = decide_streaming_request_policy(
@@ -1574,9 +2078,9 @@ mod tests {
     #[test]
     fn plan_downgrades_parallel_for_cross_node_sql() {
         let mut pipeline = Pipeline::new();
-        let node_a = Node::new("node_a", "A");
-        let node_b = Node::new("node_b", "B");
-        let mut node_sql = Node::new("node_sql", "SQL");
+        let node_a = Node::new(("node_a").try_into().expect("valid fixture ID"), "A");
+        let node_b = Node::new(("node_b").try_into().expect("valid fixture ID"), "B");
+        let mut node_sql = Node::new(("node_sql").try_into().expect("valid fixture ID"), "SQL");
         node_sql.transformations.push(Transformation {
             type_name: TransformationType::SqlQuery,
             enabled: true,
@@ -1609,12 +2113,14 @@ mod tests {
     #[test]
     fn plan_marks_sql_query_as_streaming_barrier() {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("node_sql", "SQL");
+        let mut node = Node::new(("node_sql").try_into().expect("valid fixture ID"), "SQL");
         node.transformations
             .push(transform(TransformationType::SqlQuery));
         pipeline.pipeline = vec![node];
 
-        pipeline.io.input_files = vec!["/missing/placeholder.csv".to_string()];
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![
+            "/missing/placeholder.csv".to_string(),
+        ]);
 
         let plan = build_execution_plan(
             &pipeline,
@@ -1637,13 +2143,54 @@ mod tests {
     }
 
     #[test]
+    fn nonstreaming_plan_preserves_capability_and_table_source_barriers() {
+        let mut pipeline = Pipeline::new();
+        let source = Node::new(("source").try_into().expect("valid fixture ID"), "Source");
+        let mut sql = Node::new(("sql").try_into().expect("valid fixture ID"), "SQL");
+        sql.transformations.push(Transformation {
+            type_name: TransformationType::SqlQuery,
+            enabled: true,
+            params: Some(HashMap::from([
+                ("query".to_string(), "SELECT * FROM ref".to_string()),
+                (
+                    "additional_tables".to_string(),
+                    r#"{"ref":"source"}"#.to_string(),
+                ),
+            ])),
+            ..Default::default()
+        });
+        pipeline.pipeline = vec![source, sql];
+
+        let plan = build_execution_plan(
+            &pipeline,
+            &ExecutionOptions::default(),
+            &ExecutionFacts::default(),
+        )
+        .expect("nonstreaming SQL plan should build");
+
+        assert_eq!(plan.streaming_mode.mode, StreamingExecutionMode::Memory);
+        assert!(
+            plan.forces_materialization("source"),
+            "referenced source must materialize"
+        );
+        assert!(
+            plan.forces_materialization("sql"),
+            "SQL capability barrier must materialize"
+        );
+    }
+
+    #[test]
     fn injected_capability_snapshot_marks_barrier_without_name_match() {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("node_fact", "Fact barrier");
+        let mut node = Node::new(
+            ("node_fact").try_into().expect("valid fixture ID"),
+            "Fact barrier",
+        );
         node.transformations
             .push(custom_transform(FACT_DRIVEN_BARRIER_TRANSFORM));
         pipeline.pipeline = vec![node];
-        pipeline.io.input_files = vec!["source.csv".to_string()];
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.csv".to_string()]);
 
         let snapshot = capability_snapshot(vec![capability_record(
             FACT_DRIVEN_BARRIER_TRANSFORM,
@@ -1676,8 +2223,11 @@ mod tests {
     #[test]
     fn injected_capability_snapshot_drives_cross_node_dependencies() {
         let mut pipeline = Pipeline::new();
-        let node_a = Node::new("node_a", "A");
-        let mut node_fact = Node::new("node_fact", "Fact tables");
+        let node_a = Node::new(("node_a").try_into().expect("valid fixture ID"), "A");
+        let mut node_fact = Node::new(
+            ("node_fact").try_into().expect("valid fixture ID"),
+            "Fact tables",
+        );
         node_fact.transformations.push(Transformation {
             type_name: TransformationType::Custom(FACT_DRIVEN_TABLE_TRANSFORM.to_string()),
             enabled: true,
@@ -1719,11 +2269,15 @@ mod tests {
     #[test]
     fn explicit_streaming_missing_capability_snapshot_fails_closed() {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("node_unknown", "Unknown");
+        let mut node = Node::new(
+            ("node_unknown").try_into().expect("valid fixture ID"),
+            "Unknown",
+        );
         node.transformations
             .push(custom_transform(FACT_DRIVEN_BARRIER_TRANSFORM));
         pipeline.pipeline = vec![node];
-        pipeline.io.input_files = vec!["source.csv".to_string()];
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.csv".to_string()]);
 
         let error = build_execution_plan_with_capabilities(
             &pipeline,
@@ -1738,17 +2292,18 @@ mod tests {
         .expect_err("missing capability facts should fail explicit streaming");
 
         assert!(matches!(error, ExecutorError::UnsupportedFeature(_)));
-        assert!(
-            error
-                .to_string()
-                .contains("requires planner capability metadata")
-        );
+        assert!(error
+            .to_string()
+            .contains("requires planner capability metadata"));
     }
 
     #[test]
     fn plan_uses_shell_supplied_file_size_facts_for_auto_streaming() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec!["/does/not/exist.csv".to_string()];
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(
+                vec!["/does/not/exist.csv".to_string()],
+            );
 
         let plan = build_execution_plan(
             &pipeline,
@@ -1778,10 +2333,11 @@ mod tests {
     #[test]
     fn plan_selects_source_bounded_mode_for_supported_csv_streaming() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec!["source.csv".to_string()];
-        pipeline.io.output_file = Some("out.csv".to_string());
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Csv;
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.csv".to_string()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
 
         let plan = build_execution_plan(
             &pipeline,
@@ -1799,20 +2355,241 @@ mod tests {
             plan.streaming_mode.mode,
             StreamingExecutionMode::SourceBounded
         );
+        assert!(plan
+            .streaming_mode
+            .reason
+            .contains("csv source to csv sink"));
+    }
+
+    #[test]
+    fn explicit_streaming_refuses_pipelines_that_export_a_file() {
+        // Every chunk would publish its own rows to the same path, so the second chunk saw
+        // the file its own run had just written, refused it, and left a partial export.
+        let mut pipeline = Pipeline::new();
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.csv".to_string()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        let mut node = role_node("export-node");
+        node.transformations
+            .push(transform(TransformationType::Export));
+        pipeline.pipeline = vec![node];
+
+        let error = build_execution_plan(
+            &pipeline,
+            &ExecutionOptions {
+                enable_streaming: true,
+                streaming_config: Some(StreamingConfig::default()),
+                ..Default::default()
+            },
+            &ExecutionFacts::default(),
+        )
+        .expect_err("explicit streaming with an Export must fail before publication");
+
+        assert!(
+            error
+                .to_string()
+                .contains("Transformation 'Export' is not compatible with streaming mode"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn auto_streaming_downgrades_pipelines_that_export_a_file() {
+        let mut pipeline = Pipeline::new();
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.csv".to_string()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        let mut node = role_node("export-node");
+        node.transformations
+            .push(transform(TransformationType::Export));
+        pipeline.pipeline = vec![node];
+
+        let plan = build_execution_plan(
+            &pipeline,
+            &ExecutionOptions {
+                streaming_config: Some(auto_streaming_config()),
+                ..Default::default()
+            },
+            &ExecutionFacts {
+                first_input_file_size_bytes: Some(AUTO_STREAMING_TEST_FILE_SIZE_BYTES),
+                first_input_file_size_source: FactSource::CallerSupplied,
+                ..Default::default()
+            },
+        )
+        .expect("auto-streaming downgrades instead of failing");
+
+        assert_eq!(plan.streaming_mode.mode, StreamingExecutionMode::Memory);
         assert!(
             plan.streaming_mode
                 .reason
-                .contains("csv source to csv sink")
+                .contains("Transformation 'Export' is not compatible with streaming mode"),
+            "{}",
+            plan.streaming_mode.reason
         );
+    }
+
+    #[test]
+    fn mapped_json_and_xml_sources_cannot_silently_drop_selectors_in_streaming() {
+        use crate::executor::data_loading::DataLoadConfig;
+        use crate::streaming::data_source::StreamingSourceFactory;
+
+        for (format, input) in [
+            (
+                seaglass_kernel::pipeline::ParsedFileFormat::Json,
+                "nested.json",
+            ),
+            (
+                seaglass_kernel::pipeline::ParsedFileFormat::Xml,
+                "nested.xml",
+            ),
+        ] {
+            let mut pipeline = Pipeline::new();
+            pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input.into()]);
+            pipeline.io.output =
+                seaglass_kernel::pipeline::OutputEndpoint::File("mapped.csv".into());
+            pipeline.io.input_format = format.clone();
+            if matches!(format, seaglass_kernel::pipeline::ParsedFileFormat::Json) {
+                pipeline.io.json_row_pointer = Some("/rows".into());
+                pipeline.io.json_column_paths = Some([("id".into(), "/id".into())].into());
+            } else {
+                pipeline.io.xml_row_path = Some("/records/item".into());
+                pipeline.io.xml_column_paths = Some([("id".into(), "id".into())].into());
+            }
+            let config = DataLoadConfig::from_io_config(&pipeline.io).unwrap();
+            assert!(matches!(
+                StreamingSourceFactory::create_source(input, &config),
+                Err(ExecutorError::UnsupportedFeature(_)),
+            ));
+            let explicit = ExecutionOptions {
+                enable_streaming: true,
+                streaming_config: Some(StreamingConfig::default()),
+                ..Default::default()
+            };
+            assert!(matches!(
+                build_execution_plan(&pipeline, &explicit, &ExecutionFacts::default()),
+                Err(ExecutorError::UnsupportedFeature(_)),
+            ));
+            let automatic = ExecutionOptions {
+                streaming_config: Some(StreamingConfig {
+                    auto_streaming_threshold_mb: AUTO_STREAMING_THRESHOLD_MB,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let plan = build_execution_plan(
+                &pipeline,
+                &automatic,
+                &ExecutionFacts {
+                    first_input_file_size_bytes: Some(AUTO_STREAMING_TEST_FILE_SIZE_BYTES),
+                    first_input_file_size_source: FactSource::CallerSupplied,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(plan.sink, SinkPolicy::NativeFile);
+            assert_ne!(
+                plan.streaming_mode.mode,
+                StreamingExecutionMode::SourceBounded
+            );
+        }
+    }
+
+    #[test]
+    fn planner_selects_only_explicit_ndjson_pair_and_retains_policy_fallbacks() {
+        let mut pipeline = Pipeline::new();
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.ndjson".to_string()]);
+        pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File("out.jsonl".to_string());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Json;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Json;
+        let options = ExecutionOptions {
+            enable_streaming: true,
+            streaming_config: Some(StreamingConfig::default()),
+            ..Default::default()
+        };
+        let plan = build_execution_plan(&pipeline, &options, &ExecutionFacts::default())
+            .expect("explicit NDJSON pair should plan");
+        assert_eq!(
+            plan.streaming_mode.mode,
+            StreamingExecutionMode::SourceBounded
+        );
+        assert!(plan.streaming_mode.reason.contains("NDJSON"));
+
+        for (cache, memory, expected_reason) in [
+            (true, false, "cache replay"),
+            (false, true, "memory tracking"),
+        ] {
+            let mut fallback = options.clone();
+            fallback.enable_cache = cache;
+            fallback.track_memory = memory;
+            let plan = build_execution_plan(&pipeline, &fallback, &ExecutionFacts::default())
+                .expect("policy fallback should plan");
+            assert_eq!(
+                plan.streaming_mode.mode,
+                StreamingExecutionMode::ChunkedOutputCompatibility
+            );
+            assert!(plan.streaming_mode.reason.contains(expected_reason));
+        }
+
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.json".to_string()]);
+        let array_document = build_execution_plan(&pipeline, &options, &ExecutionFacts::default())
+            .expect("array-document JSON should retain compatibility");
+        assert_eq!(
+            array_document.streaming_mode.mode,
+            StreamingExecutionMode::ChunkedOutputCompatibility
+        );
+        assert!(array_document
+            .streaming_mode
+            .reason
+            .contains(".json keeps array-document"));
+    }
+
+    #[test]
+    fn planner_selects_bounded_parquet_pair_but_not_mixed_formats() {
+        let mut pipeline = Pipeline::new();
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.parquet".to_string()]);
+        pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File("out.parquet".to_string());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        let options = ExecutionOptions {
+            enable_streaming: true,
+            streaming_config: Some(StreamingConfig::default()),
+            ..Default::default()
+        };
+        let plan = build_execution_plan(&pipeline, &options, &ExecutionFacts::default())
+            .expect("bounded Parquet pair should plan");
+        assert_eq!(
+            plan.streaming_mode.mode,
+            StreamingExecutionMode::SourceBounded
+        );
+        assert!(plan.streaming_mode.reason.contains("row-group-bounded"));
+        assert!(!plan.streaming_mode.materializes_requested_stream());
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        let mixed = build_execution_plan(&pipeline, &options, &ExecutionFacts::default())
+            .expect("mixed format should retain compatibility");
+        assert_eq!(
+            mixed.streaming_mode.mode,
+            StreamingExecutionMode::ChunkedOutputCompatibility
+        );
+        assert!(mixed.streaming_mode.reason.contains("matching Parquet"));
     }
 
     #[test]
     fn plan_labels_streaming_file_sink_without_source_support_as_chunked_output() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec!["source.json".to_string()];
-        pipeline.io.output_file = Some("out.csv".to_string());
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Json;
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.json".to_string()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Json;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
 
         let plan = build_execution_plan(
             &pipeline,
@@ -1830,7 +2607,10 @@ mod tests {
             plan.streaming_mode.mode,
             StreamingExecutionMode::ChunkedOutputCompatibility
         );
-        assert!(plan.streaming_mode.reason.contains("only CSV source files"));
+        assert!(plan
+            .streaming_mode
+            .reason
+            .contains("explicit .jsonl/.ndjson"));
     }
 
     #[test]
@@ -1856,6 +2636,49 @@ mod tests {
             matches!(error, ExecutorError::CyclicDependency),
             "expected cycle admission error, got {error:?}"
         );
+    }
+
+    #[test]
+    fn declared_terminal_sink_requires_published_final_output() {
+        let mut pipeline = Pipeline::new();
+        let source = Node::new(("source").try_into().expect("valid fixture ID"), "Source");
+        let mut sink = Node::new(("sink").try_into().expect("valid fixture ID"), "Sink");
+        sink.input_source = seaglass_types::pipeline::InputSource::Node(source.id.clone());
+        sink.role = Some(NodeRoleKind::Sink);
+        pipeline.pipeline = vec![source, sink];
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(vec!["source.csv".to_string()]);
+
+        let missing = build_execution_plan(
+            &pipeline,
+            &ExecutionOptions::default(),
+            &ExecutionFacts::default(),
+        )
+        .expect_err("a declared sink cannot silently discard its input");
+        assert!(matches!(missing, ExecutorError::Configuration(message)
+            if message.contains("configured output sink")));
+
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
+        let published = build_execution_plan(
+            &pipeline,
+            &ExecutionOptions::default(),
+            &ExecutionFacts::default(),
+        )
+        .expect("the final declared sink should use the configured file output");
+        assert_eq!(published.sink, SinkPolicy::NativeFile);
+
+        pipeline.pipeline.push(Node::new(
+            ("later").try_into().expect("valid fixture ID"),
+            "Later",
+        ));
+        let misplaced = build_execution_plan(
+            &pipeline,
+            &ExecutionOptions::default(),
+            &ExecutionFacts::default(),
+        )
+        .expect_err("an earlier declared sink cannot stand in for the final output");
+        assert!(matches!(misplaced, ExecutorError::Configuration(message)
+            if message.contains("final pipeline node")));
     }
 
     const PROVIDER_TEST_TIMEOUT_MILLIS: u64 = 5_000;
@@ -1890,9 +2713,11 @@ mod tests {
     #[test]
     fn native_file_sink_identity_is_deterministic_and_target_specific() {
         let mut first_pipeline = Pipeline::new();
-        first_pipeline.io.output_file = Some(FIRST_OUTPUT_PATH.to_string());
+        first_pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File(FIRST_OUTPUT_PATH.to_string());
         let mut second_pipeline = first_pipeline.clone();
-        second_pipeline.io.output_file = Some(SECOND_OUTPUT_PATH.to_string());
+        second_pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File(SECOND_OUTPUT_PATH.to_string());
 
         let first_plan = build_execution_sink_plan(&first_pipeline, SinkPolicy::NativeFile)
             .expect("first native file sink should plan");
@@ -1930,7 +2755,10 @@ mod tests {
     #[test]
     fn plan_without_shell_facts_does_not_auto_stream() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec!["/does/not/exist.csv".to_string()];
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(
+                vec!["/does/not/exist.csv".to_string()],
+            );
 
         let plan = build_execution_plan(
             &pipeline,
@@ -1952,7 +2780,10 @@ mod tests {
     #[test]
     fn changed_shell_file_size_facts_change_auto_streaming_plan() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec!["/does/not/exist.csv".to_string()];
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(
+                vec!["/does/not/exist.csv".to_string()],
+            );
         let options = ExecutionOptions {
             streaming_config: Some(StreamingConfig {
                 auto_streaming_threshold_mb: AUTO_STREAMING_THRESHOLD_MB,

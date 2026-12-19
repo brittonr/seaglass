@@ -17,7 +17,7 @@ use options::{
     missing_replay_timestamp_error, options_with_execution_timestamp,
     require_execution_timestamp_for_replay,
 };
-use polars::prelude::DataFrame;
+use polars::prelude::{DataFrame, SchemaRef};
 use polars_io::SerReader;
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
 #[cfg(test)]
@@ -25,7 +25,9 @@ use seaglass_pipeline_runtime_state::NodeRuntimeCacheState;
 use seaglass_types::pipeline::{Node, Pipeline};
 #[cfg(test)]
 use seaglass_types::pipeline::{NodeExecutionState, Transformation};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use tracing::{debug, info};
 
 pub mod aggregate_parser;
@@ -42,18 +44,33 @@ pub mod dataframe_cache;
 pub mod decision_report;
 pub mod deterministic_request;
 pub mod errors;
+pub mod frame_digest;
 #[path = "input/resolver.rs"]
 pub mod input_resolver;
 pub mod lazy_utils;
 pub mod materialization;
 pub mod memory_budget;
+mod ndjson_source;
 pub mod node_execution;
 pub mod node_processor;
 pub mod options;
 pub mod orchestrator;
 pub mod output_path_policy;
+mod parquet_source;
 pub mod pipeline_format;
 pub mod planner;
+pub mod provider_receipts {
+    pub use crate::host::eighth::{
+        collect_provider_provenance_edges, project_provider_sink_receipt,
+        project_provider_sink_receipts, project_provider_source_receipt,
+        project_provider_source_receipts, project_provider_transform_receipt,
+        project_provider_transform_receipts,
+    };
+    pub use crate::host::ninth::{
+        ProviderDiagnosticReceipt, ProviderProvenanceEdgeReceipt, ProviderSinkReceipt,
+        ProviderSourceReceipt, ProviderTransformReceipt,
+    };
+}
 #[cfg(test)]
 pub(crate) mod replay_properties;
 pub mod runtime_state;
@@ -63,7 +80,11 @@ pub mod transformations;
 pub mod validation;
 
 // Re-export commonly used types and functions
-pub use audit_receipt::{AuditDigest, ExecutionFailure, ExecutionFailureReceipt, ExecutionReceipt};
+pub use audit_receipt::{
+    AuditDigest, ExecutionFailure, ExecutionFailureReceipt, ExecutionReceipt,
+    ProviderDiagnosticReceipt, ProviderProvenanceEdgeReceipt, ProviderSinkReceipt,
+    ProviderSourceReceipt, ProviderTransformReceipt,
+};
 pub use cache_strategy::{
     get_cache_statistics, initialize_cache, initialize_memory_tracker, initialize_node_outputs,
 };
@@ -161,7 +182,10 @@ mod owner_export_tests {
     const DATA_FORMAT_OWNER_TEST_ESTIMATED_BYTES: usize = 64;
 
     fn node_without_checkpoint() -> Node {
-        Node::new(TEST_NODE_ID, TEST_NODE_NAME)
+        Node::new(
+            (TEST_NODE_ID).try_into().expect("valid fixture ID"),
+            TEST_NODE_NAME,
+        )
     }
 
     fn node_with_validation_checkpoint() -> Node {
@@ -278,7 +302,6 @@ const DEFAULT_EXECUTION_SINK_MAX_ROWS: usize = 1_000_000;
 const DEFAULT_EXECUTION_SINK_MAX_COLUMNS: usize = 10_000;
 const DEFAULT_EXECUTION_SINK_MAX_SCHEMA_FIELDS: usize = DEFAULT_EXECUTION_SINK_MAX_COLUMNS;
 const DEFAULT_EXECUTION_SINK_MAX_ESTIMATED_BYTES: usize = 256_000_000;
-const DEFAULT_EXECUTION_SINK_BYTES_PER_CELL: usize = 64;
 const PRE_WRITE_SINK_ARTIFACT_REASON: &str =
     "sink artifact digest is unavailable before sink write";
 const FAILED_SINK_ARTIFACT_REASON: &str =
@@ -286,25 +309,69 @@ const FAILED_SINK_ARTIFACT_REASON: &str =
 const SOURCE_BOUNDED_CHUNK_EXECUTION_REASON: &str =
     "source-bounded streaming chunks execute through memory sink semantics";
 const SOURCE_BOUNDED_OMITTED_FULL_OUTPUT_REASON: &str = "source-bounded file-sink execution writes the durable artifact and omits full in-memory output";
+const SOURCE_BOUNDED_STREAMED_OUTPUT_DIGEST_REASON: &str = "output_digest covers the ordered per-chunk dataframe digests (seaglass.streamed-output.v1), not a whole-table digest";
 const FULL_TABLE_OUTPUT_REASON: &str = "execution result contains complete in-memory output table";
 const DEFAULT_SOURCE_BOUNDED_PREVIEW_ROW_LIMIT: usize = 1;
-
-// AIDEV-NOTE: Helper functions to reduce complexity of main executor functions
+/// Per-chunk issue details a source-bounded run keeps per node and kind. It bounds
+/// retention independent of chunk count, so it stays below `max_errors_count`'s default
+/// 100 on purpose; cumulative totals and omitted counts stay exact.
+const SOURCE_BOUNDED_VALIDATION_SAMPLE_LIMIT: usize = 64;
 
 /// Imperative shell: helper to create output directory if needed
+/// Public preflight for a declared JSON input (first content is an array/object).
+pub fn validate_json_input_file(path: &std::path::Path) -> Result<(), String> {
+    data_loading::validate_json_input_file(path)
+}
+
+/// Public preflight for a declared XML input (first content is a tag).
+pub fn validate_xml_input_file(path: &std::path::Path) -> Result<(), String> {
+    data_loading::validate_xml_input_file(path)
+}
+
+/// Public preflight for a declared Excel input (extension and container marker).
+pub fn validate_excel_input_file(path: &std::path::Path) -> Result<(), String> {
+    data_loading::validate_excel_input_file(path)
+}
+
+/// Parse the configured CSV delimiter with the reader's shared rules.
+pub fn pipeline_csv_delimiter(configured: &str) -> Result<u8, String> {
+    data_loading::pipeline_csv_delimiter(configured).map_err(|error| error.to_string())
+}
+
+/// Public preflight for a declared CSV header (rejects empty column names).
+pub fn validate_csv_input_header(path: &std::path::Path, delimiter: u8) -> Result<(), String> {
+    data_loading::validate_csv_input_header(path, delimiter)
+}
+
+/// Public preflight for a declared Parquet input (header/footer markers only).
+pub fn parquet_input_column_names(path: &std::path::Path) -> Option<Vec<String>> {
+    parquet_source::parquet_input_column_names(path)
+}
+
+/// The column types of a Parquet input, from its footer.
+pub fn parquet_input_schema(path: &std::path::Path) -> Option<polars::prelude::Schema> {
+    parquet_source::parquet_input_schema(path)
+}
+
+pub fn validate_parquet_input_file(path: &std::path::Path) -> Result<(), String> {
+    parquet_source::validate_parquet_input_file(path)
+}
+
 pub fn ensure_output_directory(file_path: &RelativeOutputPath) -> Result<(), ExecutorError> {
     let path = file_path.as_path();
     debug_assert!(!path.as_os_str().is_empty(), "file path must not be empty");
 
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
         std::fs::create_dir_all(parent)
             .map_err(|e| ExecutorError::IoError(format!("Failed to create directory: {e}")))?;
+        debug_assert!(
+            parent.exists(),
+            "output directory should exist after creation"
+        );
     }
-
-    debug_assert!(
-        path.parent().is_none_or(|parent| parent.exists()),
-        "output directory should exist after creation"
-    );
     Ok(())
 }
 
@@ -313,7 +380,6 @@ pub fn validate_node_input_source(
     node: &Node,
     available_nodes: &[String],
 ) -> Result<(), ExecutorError> {
-    debug_assert!(!node.id.is_empty(), "node id must not be empty");
     debug_assert!(
         available_nodes.iter().all(|id| !id.is_empty()),
         "available node ids must not be empty"
@@ -322,8 +388,7 @@ pub fn validate_node_input_source(
     let result = match &node.input_source {
         crate::InputSource::File | crate::InputSource::Original => Ok(()),
         crate::InputSource::Node(node_id) | crate::InputSource::NodeUnmatched(node_id) => {
-            debug_assert!(!node_id.is_empty(), "node_id must not be empty");
-            if !available_nodes.contains(node_id) {
+            if !available_nodes.iter().any(|id| id == node_id.as_str()) {
                 return Err(ExecutorError::NodeDependency(format!(
                     "Node '{}' has invalid input source: '{}'",
                     node.id, node_id
@@ -339,12 +404,13 @@ pub fn validate_node_input_source(
     );
     result?;
 
-    // Also validate join_source if present
+    // A declared right source is an execution dependency only with an enabled Join.
     if let Some(crate::InputSource::Node(join_id) | crate::InputSource::NodeUnmatched(join_id)) =
-        &node.join_source
+        node.join_source
+            .as_ref()
+            .filter(|_| node.has_enabled_join())
     {
-        debug_assert!(!join_id.is_empty(), "join_id must not be empty");
-        if !available_nodes.contains(join_id) {
+        if !available_nodes.iter().any(|id| id == join_id.as_str()) {
             return Err(ExecutorError::NodeDependency(format!(
                 "Node '{}' has invalid join source: '{}'",
                 node.id, join_id
@@ -352,13 +418,13 @@ pub fn validate_node_input_source(
         }
     }
 
-    // Validate that Join is the sole transformation on its node.
-    // Join replaces the entire DataFrame, so mixing it with other transforms
-    // would produce confusing results.
-    let has_join = node
-        .transformations
-        .iter()
-        .any(|t| t.enabled && t.type_name == seaglass_types::parsed::TransformationType::Join);
+    validate_join_transformation_mix(node)
+}
+
+/// Join replaces the entire DataFrame rather than running the remaining steps.
+/// Share this check between pipeline entrypoints and direct node processing.
+pub(crate) fn validate_join_transformation_mix(node: &Node) -> Result<(), ExecutorError> {
+    let has_join = node.has_enabled_join();
     if has_join {
         let enabled_count = node.transformations.iter().filter(|t| t.enabled).count();
         if enabled_count > 1 {
@@ -409,6 +475,8 @@ pub struct ExecutionResult {
     pub output: SharedDataFrame,
     /// Explicit semantics for the compatibility output field.
     pub output_contract: ExecutionOutputContract,
+    /// Rows that failed validation rules, per node, when a rejected-rows output is configured.
+    pub rejected_rows: Vec<(String, DataFrame)>,
     /// Memory statistics if tracking was enabled
     pub memory_stats: Option<PipelineMemoryTracker>,
     /// Cache statistics if caching was enabled
@@ -431,6 +499,8 @@ pub struct ExecutionResult {
     pub plan_outcome: planner::PolicyOutcome,
     /// Stable, replayable audit receipt for this execution.
     pub receipt: ExecutionReceipt,
+    /// Provider source/sink receipts returned by the authorized host.
+    pub provider_receipts: Vec<seaglass_registry_model::ExecutionReceipt>,
     /// Redaction-safe explanation of planner, cache, validation, and node decisions.
     pub decision_report: decision_report::ExecutionDecisionReport,
 }
@@ -443,6 +513,7 @@ impl Default for ExecutionResult {
 
         Self {
             output: shared_df.clone(),
+            rejected_rows: Vec::new(),
             output_contract: ExecutionOutputContract::full_table(),
             output_df: shared_df.clone(),
             memory_stats: None,
@@ -455,6 +526,7 @@ impl Default for ExecutionResult {
             cache_misses: 0,
             plan_outcome: planner::PolicyOutcome::Supported,
             receipt: audit_receipt::empty_execution_receipt(),
+            provider_receipts: Vec::new(),
             decision_report: decision_report::ExecutionDecisionReport::default(),
         }
     }
@@ -487,16 +559,9 @@ pub fn execute_pipeline(
     pipeline: &mut Pipeline,
     input_data: Option<DataFrame>,
 ) -> Result<DataFrame, ExecutorError> {
-    debug_assert!(
-        pipeline.pipeline.iter().all(|n| !n.id.is_empty()),
-        "all node ids must be non-empty"
-    );
-
     execute_pipeline_with_options(pipeline, input_data, ExecutionOptions::default())
         .map(|result| (*result.output).clone()) // Only clone when compatibility is required
 }
-
-// AIDEV-NOTE: ExecutionContext struct removed — replaced by PipelineOrchestrator.
 
 struct ValidatedExecutionPipeline<'a> {
     pipeline: &'a mut Pipeline,
@@ -517,6 +582,21 @@ fn failure_receipt_error(
 ) -> ExecutionFailureReceiptError {
     match failure {
         Ok(failure) => ExecutionFailureReceiptError::Failure(Box::new(failure)),
+        Err(error) => ExecutionFailureReceiptError::ReceiptConstruction(error.into()),
+    }
+}
+
+/// Keep the validation findings computed before a failure so hosts can publish
+/// the reports a fail/strict abort would otherwise skip.
+fn failure_receipt_error_with_report(
+    failure: Result<audit_receipt::ExecutionFailure, audit_receipt::AuditReceiptError>,
+    report: crate::validation::ValidationReport,
+) -> ExecutionFailureReceiptError {
+    match failure {
+        Ok(failure) => ExecutionFailureReceiptError::FailureWithValidationReport(
+            Box::new(failure),
+            Box::new(report),
+        ),
         Err(error) => ExecutionFailureReceiptError::ReceiptConstruction(error.into()),
     }
 }
@@ -554,7 +634,7 @@ impl ExecutionSinkShape {
         let row_count = dataframe.height();
         let column_count = dataframe.width();
         let schema_field_count = dataframe.columns().len();
-        let estimated_byte_count = estimate_execution_sink_byte_count(row_count, column_count);
+        let estimated_byte_count = dataframe.estimated_size();
         let has_empty_column_name = dataframe
             .columns()
             .iter()
@@ -599,17 +679,19 @@ fn validate_execution_sink_policy(
     request: ExecutionSinkPolicyRequest<'_>,
 ) -> Result<(), ExecutorError> {
     validate_execution_sink_limits(request.limits)?;
+    // Name the streaming format rejection first: the shared admission's generic
+    // `sink target does not support requested format` hid the `.xls` guidance
+    // ("use .xlsx") that the streaming writer has.
+    if matches!(request.plan.policy, planner::SinkPolicy::StreamingFile) {
+        validate_streaming_file_sink_policy(request.pipeline, request.plan.allow_overwrite)?;
+    }
     validate_shared_execution_sink_plan(request.plan)?;
     match request.plan.policy {
         planner::SinkPolicy::Memory => Ok(()),
         planner::SinkPolicy::NativeFile => {
             validate_native_file_sink_policy(request.pipeline, request.plan.allow_overwrite)
         }
-        planner::SinkPolicy::StreamingFile => validate_streaming_file_sink_policy(request.pipeline),
-        planner::SinkPolicy::ProviderEndpoint => Err(ExecutorError::UnsupportedFeature(
-            "provider endpoint sink dispatch is not configured on the pipeline executor path"
-                .to_string(),
-        )),
+        planner::SinkPolicy::StreamingFile | planner::SinkPolicy::ProviderEndpoint => Ok(()),
     }
 }
 
@@ -634,20 +716,26 @@ fn validate_native_file_sink_policy(
     pipeline: &Pipeline,
     allow_overwrite: bool,
 ) -> Result<(), ExecutorError> {
-    let output_file = pipeline.io.output_file.as_ref().ok_or_else(|| {
+    let output_file = pipeline.io.output_file().ok_or_else(|| {
         ExecutorError::Configuration("No output file specified for native file sink".to_string())
     })?;
-    let output_path = RelativeOutputPath::try_from(output_file.as_str())?;
+    let output_path = RelativeOutputPath::try_from(output_file)?;
     output_path_policy::validate_default_output_path(&output_path, allow_overwrite)?;
     Ok(())
 }
 
-fn validate_streaming_file_sink_policy(pipeline: &Pipeline) -> Result<(), ExecutorError> {
-    let output_file = pipeline.io.output_file.as_ref().ok_or_else(|| {
+fn validate_streaming_file_sink_policy(
+    pipeline: &Pipeline,
+    allow_overwrite: bool,
+) -> Result<(), ExecutorError> {
+    let output_file = pipeline.io.output_file().ok_or_else(|| {
         ExecutorError::Configuration("No output file specified for streaming mode".to_string())
     })?;
-    let output_path = RelativeOutputPath::try_from(output_file.as_str())?;
-    output_path_policy::validate_default_output_path(&output_path, false)?;
+    let output_path = RelativeOutputPath::try_from(output_file)?;
+    // A real streaming run carries `false` here (the planner refuses `--overwrite` for it);
+    // a dry run carries `true` because it publishes nothing.
+    output_path_policy::validate_default_output_path(&output_path, allow_overwrite)
+        .map_err(output_path_policy::streaming_overwrite_rejection)?;
     crate::streaming::writer::validate_streaming_sink_policy(
         crate::streaming::writer::StreamingSinkPolicyRequest {
             file_path: &output_path,
@@ -691,14 +779,16 @@ fn validate_execution_sink_shape(
     limits: ExecutionSinkLimits,
 ) -> Result<(), ExecutorError> {
     if shape.has_empty_column_name {
-        return Err(ExecutorError::Configuration(
-            "execution sink schema contains an empty column name".to_string(),
-        ));
+        return Err(ExecutorError::Configuration(format!(
+            "execution sink schema contains an empty column name ({})",
+            errors::EMPTY_COLUMN_NAME_HINT
+        )));
     }
     if shape.row_count > limits.max_rows {
-        return Err(ExecutorError::MemoryBudgetExceeded {
-            requested_bytes: saturating_usize_to_u64(shape.row_count),
-            limit_bytes: saturating_usize_to_u64(limits.max_rows),
+        // Rows are not bytes: `--max-output-rows` deserves a row-count message.
+        return Err(ExecutorError::OutputRowLimitExceeded {
+            rows: saturating_usize_to_u64(shape.row_count),
+            limit: saturating_usize_to_u64(limits.max_rows),
         });
     }
     if shape.column_count > limits.max_columns {
@@ -720,12 +810,6 @@ fn validate_execution_sink_shape(
         });
     }
     Ok(())
-}
-
-const fn estimate_execution_sink_byte_count(row_count: usize, column_count: usize) -> usize {
-    row_count
-        .saturating_mul(column_count)
-        .saturating_mul(DEFAULT_EXECUTION_SINK_BYTES_PER_CELL)
 }
 
 fn saturating_usize_to_u64(value: usize) -> u64 {
@@ -763,7 +847,7 @@ fn capture_streaming_file_facts(
         return planner::ExecutionFacts::default();
     }
 
-    let Some(input_file) = pipeline.io.input_files.first() else {
+    let Some(input_file) = pipeline.io.input_files().first() else {
         return planner::ExecutionFacts::default();
     };
     if let Err(error) = seaglass_data_io::file_formats::ensure_tabular_path_supported(input_file) {
@@ -824,7 +908,7 @@ fn capture_file_artifact_facts(
 ) -> Vec<planner::FileArtifactFact> {
     let mut artifacts = Vec::new();
     if !input_data_provided {
-        if let Some(input_file) = pipeline.io.input_files.first() {
+        if let Some(input_file) = pipeline.io.input_files().first() {
             if let Some(source) =
                 preserves_tabular_rejection_fact(planner::FileArtifactDirection::Source, input_file)
             {
@@ -839,7 +923,7 @@ fn capture_file_artifact_facts(
             }
         }
     }
-    if let Some(output_file) = pipeline.io.output_file.as_ref() {
+    if let Some(output_file) = pipeline.io.output_file() {
         if let Some(sink) =
             preserves_tabular_rejection_fact(planner::FileArtifactDirection::Sink, output_file)
         {
@@ -850,6 +934,35 @@ fn capture_file_artifact_facts(
         }
     }
     artifacts
+}
+
+/// Bind the verified provider payload hash to the normal deterministic audit
+/// receipt. No host path, endpoint reference, or credential enters this fact.
+fn provider_artifact_fact(
+    receipt: &seaglass_registry_model::ExecutionReceipt,
+    direction: planner::FileArtifactDirection,
+) -> planner::FileArtifactFact {
+    let mut identity = blake3::Hasher::new();
+    identity.update(b"seaglass.provider.endpoint.v1\0");
+    identity.update(receipt.provider.as_bytes());
+    identity.update(&[0]);
+    identity.update(receipt.operation.as_bytes());
+    identity.update(&[0]);
+    identity.update(receipt.params_hash.as_bytes());
+    let digest = match direction {
+        planner::FileArtifactDirection::Source => receipt.output_data_hash.as_ref(),
+        planner::FileArtifactDirection::Sink => receipt.output_data_hash.as_ref(),
+    };
+    planner::FileArtifactFact {
+        direction,
+        format: "parquet".to_string(),
+        platform: "host-provider".to_string(),
+        artifact_identity: format!("provider:blake3:{}", identity.finalize().to_hex()),
+        support_decision: "supported: host-authorized provider payload".to_string(),
+        digest_algorithm: digest.map(|_| "blake3-256".to_string()),
+        digest_hex: digest.cloned(),
+        unavailable_reason: None,
+    }
 }
 
 fn preserves_tabular_rejection_fact(
@@ -889,7 +1002,7 @@ const fn current_file_artifact_platform() -> &'static str {
 
 fn source_file_artifact_fact(
     path: &str,
-    format: &seaglass_types::parsed::ParsedFileFormat,
+    format: &seaglass_kernel::pipeline::ParsedFileFormat,
     policy: &ArtifactDigestPolicy,
 ) -> Option<planner::FileArtifactFact> {
     tabular_file_artifact_fact(
@@ -902,7 +1015,7 @@ fn source_file_artifact_fact(
 
 fn sink_file_artifact_fact(
     path: &str,
-    format: &seaglass_types::parsed::ParsedFileFormat,
+    format: &seaglass_kernel::pipeline::ParsedFileFormat,
 ) -> Option<planner::FileArtifactFact> {
     sink_file_artifact_fact_with_digest(
         path,
@@ -913,7 +1026,7 @@ fn sink_file_artifact_fact(
 
 fn published_sink_file_artifact_fact(
     path: &str,
-    format: &seaglass_types::parsed::ParsedFileFormat,
+    format: &seaglass_kernel::pipeline::ParsedFileFormat,
 ) -> Option<planner::FileArtifactFact> {
     let policy = sink_artifact_digest_policy(path);
     sink_file_artifact_fact_with_digest(
@@ -925,7 +1038,7 @@ fn published_sink_file_artifact_fact(
 
 fn failed_sink_file_artifact_fact(
     path: &str,
-    format: &seaglass_types::parsed::ParsedFileFormat,
+    format: &seaglass_kernel::pipeline::ParsedFileFormat,
 ) -> Option<planner::FileArtifactFact> {
     sink_file_artifact_fact_with_digest(
         path,
@@ -936,7 +1049,7 @@ fn failed_sink_file_artifact_fact(
 
 fn sink_file_artifact_fact_with_digest(
     path: &str,
-    format: &seaglass_types::parsed::ParsedFileFormat,
+    format: &seaglass_kernel::pipeline::ParsedFileFormat,
     digest: ArtifactDigestCapture,
 ) -> Option<planner::FileArtifactFact> {
     tabular_file_artifact_fact(planner::FileArtifactDirection::Sink, path, format, digest)
@@ -945,7 +1058,7 @@ fn sink_file_artifact_fact_with_digest(
 fn tabular_file_artifact_fact(
     direction: planner::FileArtifactDirection,
     path: &str,
-    format: &seaglass_types::parsed::ParsedFileFormat,
+    format: &seaglass_kernel::pipeline::ParsedFileFormat,
     digest: ArtifactDigestCapture,
 ) -> Option<planner::FileArtifactFact> {
     let data_format = data_loading::DataFormat::from_config_string(format.as_str()).ok()?;
@@ -972,7 +1085,13 @@ fn tabular_file_artifact_fact(
 }
 
 fn receipt_safe_file_artifact_identity(path: &str) -> String {
-    if output_path_policy::RelativeOutputPath::new(Path::new(path)).is_ok() {
+    // A relative path is published as authored. Some names that parse as relative paths are
+    // still refused by the receipt's redaction guard — a URL such as `https://host/data.csv`,
+    // or a Linux file literally named `C:/x.csv` — and publishing one verbatim failed the
+    // whole run with `audit receipt contains non-redacted material`: hash those instead.
+    if output_path_policy::RelativeOutputPath::new(Path::new(path)).is_ok()
+        && audit_receipt::is_receipt_safe_text(path)
+    {
         return path.to_string();
     }
     format!("blake3:{}", blake3::hash(path.as_bytes()).to_hex())
@@ -1001,10 +1120,9 @@ fn source_artifact_digest_policy(
     pipeline: &Pipeline,
     options: &ExecutionOptions,
 ) -> ArtifactDigestPolicy {
-    let policy = options
-        .input_load_policy
-        .clone()
-        .unwrap_or_else(|| data_loading::FileLoadPolicy::for_input_files(&pipeline.io.input_files));
+    let policy = options.input_load_policy.clone().unwrap_or_else(|| {
+        data_loading::FileLoadPolicy::for_input_files(pipeline.io.input_files())
+    });
     ArtifactDigestPolicy::new(policy)
 }
 
@@ -1035,6 +1153,29 @@ fn published_sink_artifact_facts(
     update_sink_artifact_facts(pipeline, facts, published_sink_file_artifact_fact)
 }
 
+fn staged_source_bounded_sink_artifact_facts(
+    pipeline: &Pipeline,
+    facts: &planner::ExecutionFacts,
+    staged_path: &Path,
+) -> planner::ExecutionFacts {
+    let mut updated = facts.clone();
+    let Some(output_file) = pipeline.io.output_file() else {
+        return updated;
+    };
+    let policy = sink_artifact_digest_policy(output_file);
+    let digest = artifact_digest::capture_artifact_digest(ArtifactDigestRequest {
+        path: staged_path,
+        phase: ArtifactDigestPhase::SinkPostPublication,
+        policy: &policy,
+    });
+    if let Some(sink_fact) =
+        sink_file_artifact_fact_with_digest(output_file, &pipeline.io.output_format, digest)
+    {
+        replace_sink_artifact_fact(&mut updated.file_artifacts, sink_fact);
+    }
+    updated
+}
+
 fn sink_publication_failed_facts(
     pipeline: &Pipeline,
     facts: &planner::ExecutionFacts,
@@ -1047,11 +1188,11 @@ fn update_sink_artifact_facts(
     facts: &planner::ExecutionFacts,
     build_sink_fact: fn(
         &str,
-        &seaglass_types::parsed::ParsedFileFormat,
+        &seaglass_kernel::pipeline::ParsedFileFormat,
     ) -> Option<planner::FileArtifactFact>,
 ) -> planner::ExecutionFacts {
     let mut updated = facts.clone();
-    let Some(output_file) = pipeline.io.output_file.as_ref() else {
+    let Some(output_file) = pipeline.io.output_file() else {
         return updated;
     };
     let Some(sink_fact) = build_sink_fact(output_file, &pipeline.io.output_format) else {
@@ -1087,7 +1228,8 @@ fn execute_validated_pipeline_with_options(
     options: ExecutionOptions,
     facts: planner::ExecutionFacts,
 ) -> Result<ExecutionResult, ExecutorError> {
-    execute_validated_pipeline_with_options_phased(validated, input_data, options, facts)
+    let effects = crate::export_effects::ExportEffectLog::for_pipeline(validated.as_ref());
+    execute_validated_pipeline_with_options_phased(validated, input_data, options, facts, effects)
         .map_err(ExecutionPhaseError::into_error)
 }
 
@@ -1101,6 +1243,7 @@ struct ExecutionPhaseErrorDetails {
     error: ExecutorError,
     pipeline_snapshot: Option<Pipeline>,
     facts: Option<planner::ExecutionFacts>,
+    provider_receipts: Vec<seaglass_registry_model::ExecutionReceipt>,
 }
 
 impl ExecutionPhaseError {
@@ -1110,6 +1253,7 @@ impl ExecutionPhaseError {
             error,
             pipeline_snapshot: None,
             facts: None,
+            provider_receipts: Vec::new(),
         }))
     }
 
@@ -1124,7 +1268,12 @@ impl ExecutionPhaseError {
             error,
             pipeline_snapshot: Some(pipeline_snapshot.clone()),
             facts: Some(facts),
+            provider_receipts: Vec::new(),
         }))
+    }
+
+    fn push_provider_receipt(&mut self, receipt: seaglass_registry_model::ExecutionReceipt) {
+        self.0.provider_receipts.push(receipt);
     }
 
     fn into_error(self) -> ExecutorError {
@@ -1141,16 +1290,25 @@ fn execute_validated_pipeline_with_options_phased(
     input_data: Option<DataFrame>,
     options: ExecutionOptions,
     facts: planner::ExecutionFacts,
+    effects: Option<std::sync::Arc<crate::export_effects::ExportEffectLog>>,
 ) -> Result<ExecutionResult, ExecutionPhaseError> {
     tracing::debug!("Pipeline execution started");
+    let mut facts = facts;
     validate_polars_engine_policy()
         .map_err(|error| ExecutionPhaseError::new("engine_policy", error))?;
 
-    let plan = planner::build_execution_plan(validated.as_ref(), &options, &facts)
-        .map_err(|error| ExecutionPhaseError::new("planning", error))?;
+    let plan = planner::build_execution_plan_for_input(
+        validated.as_ref(),
+        &options,
+        &facts,
+        input_data.is_some(),
+    )
+    .map_err(|error| ExecutionPhaseError::new("planning", error))?;
     debug_assert!(
-        !options.allow_output_overwrite || plan.sink_plan.allow_overwrite,
-        "execution plan must retain explicit overwrite authority"
+        !options.allow_output_overwrite
+            || plan.sink_plan.allow_overwrite
+            || plan.sink == planner::SinkPolicy::ProviderEndpoint,
+        "file execution plan must retain explicit overwrite authority"
     );
     log_policy_selection(&plan);
     validate_execution_sink_policy(ExecutionSinkPolicyRequest {
@@ -1159,31 +1317,154 @@ fn execute_validated_pipeline_with_options_phased(
         limits: execution_sink_limits(&options),
     })
     .map_err(|error| ExecutionPhaseError::new("sink_policy", error))?;
+    for extra_plan in plan.extra_sink_plans.values() {
+        validate_execution_sink_policy(ExecutionSinkPolicyRequest {
+            pipeline: validated.as_ref(),
+            plan: extra_plan,
+            limits: execution_sink_limits(&options),
+        })
+        .map_err(|error| ExecutionPhaseError::new("sink_policy", error))?;
+    }
 
     if plan.streaming_mode.mode == planner::StreamingExecutionMode::SourceBounded {
-        return execute_source_bounded_streaming(validated, input_data, options, facts, plan);
+        return execute_source_bounded_streaming(
+            validated, input_data, options, facts, plan, effects,
+        );
     }
+    let mut source_receipts: Vec<seaglass_registry_model::ExecutionReceipt> = Vec::new();
+    let input_data = if let Some(endpoint) = validated.as_ref().io.source_endpoint() {
+        if input_data.is_some() {
+            return Err(ExecutionPhaseError::new(
+                "input",
+                ExecutorError::Configuration(
+                    "provider source cannot replace a supplied in-memory input".into(),
+                ),
+            ));
+        }
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            ExecutionPhaseError::new(
+                "input",
+                ExecutorError::Configuration("provider source requires an authorized host".into()),
+            )
+        })?;
+        let (frame, receipt) = match crate::provider_execution::read_pipeline_source_detailed(
+            validated.as_ref(),
+            endpoint,
+            host,
+            &options,
+        ) {
+            Ok(outcome) => outcome,
+            Err(failure) => {
+                let mut phase_error = ExecutionPhaseError::new("input", failure.error);
+                if let Some(source_receipt) = failure.receipt {
+                    phase_error.push_provider_receipt(*source_receipt);
+                }
+                return Err(phase_error);
+            }
+        };
+        facts.file_artifacts.push(provider_artifact_fact(
+            &receipt,
+            planner::FileArtifactDirection::Source,
+        ));
+        source_receipts.push(receipt);
+        Some(frame)
+    } else {
+        input_data
+    };
+
+    let mut named_sources: std::collections::BTreeMap<String, SharedDataFrame> =
+        std::collections::BTreeMap::new();
+    if !validated.as_ref().io.source_endpoints().is_empty() {
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            let mut phase_error = ExecutionPhaseError::new(
+                "input",
+                ExecutorError::Configuration("provider source requires an authorized host".into()),
+            );
+            for receipt in &source_receipts {
+                phase_error.push_provider_receipt(receipt.clone());
+            }
+            phase_error
+        })?;
+        let fetched = match crate::provider_execution::read_source_endpoints_parallel(
+            validated.as_ref().io.source_endpoints(),
+            host,
+        ) {
+            Ok(items) => items,
+            Err(failure) => {
+                let mut phase_error = ExecutionPhaseError::new("input", failure.error);
+                for prev in &source_receipts {
+                    phase_error.push_provider_receipt(prev.clone());
+                }
+                for prior in failure.prior_receipts {
+                    phase_error.push_provider_receipt(prior);
+                }
+                if let Some(source_receipt) = failure.failing_receipt {
+                    phase_error.push_provider_receipt(*source_receipt);
+                }
+                return Err(phase_error);
+            }
+        };
+        for (alias, frame, receipt) in fetched {
+            facts.file_artifacts.push(provider_artifact_fact(
+                &receipt,
+                planner::FileArtifactDirection::Source,
+            ));
+            source_receipts.push(receipt);
+            named_sources.insert(alias, SharedDataFrame::from(frame));
+        }
+    }
+
+    let provider_receipt_log =
+        crate::host::first::ProviderReceiptLog::for_pipeline(validated.as_ref());
+
+    let attach_provider_receipts = |mut phase_error: ExecutionPhaseError| {
+        for receipt in &source_receipts {
+            phase_error.push_provider_receipt(receipt.clone());
+        }
+        for receipt in crate::host::first::ProviderReceiptLog::observed(&provider_receipt_log) {
+            phase_error.push_provider_receipt(receipt);
+        }
+        phase_error
+    };
 
     let prepared_input = prepare_execution_input(
         validated.as_mut(),
         input_data,
         plan.sink_plan.policy,
         &options,
+        plan.streaming_mode.materializes_requested_stream(),
     )
-    .map_err(|error| ExecutionPhaseError::new("input", error))?;
+    .map_err(|error| attach_provider_receipts(ExecutionPhaseError::new("input", error)))?;
+    let digest_memo = frame_digest::FrameDigestMemo::new();
     let mut result = crate::backend::run_with_selected_backend(
         validated.as_mut(),
         prepared_input,
         &options,
         &plan,
+        &digest_memo,
+        &effects,
+        &provider_receipt_log,
+        &named_sources,
+        0,
     )
-    .map_err(|error| ExecutionPhaseError::new("execution", error))?;
+    .map_err(|error| attach_provider_receipts(ExecutionPhaseError::new("execution", error)))?;
+    result
+        .provider_receipts
+        .extend(source_receipts.iter().cloned());
+    result
+        .provider_receipts
+        .extend(crate::host::first::ProviderReceiptLog::observed(
+            &provider_receipt_log,
+        ));
+    if let Some(path) = validated.as_ref().validation.rejected_output.clone() {
+        publish_rejected_rows(&path, &result.rejected_rows, options.allow_output_overwrite)
+            .map_err(|error| {
+                attach_provider_receipts(ExecutionPhaseError::new("validation", error))
+            })?;
+    }
     if let Err(error) = validation::ensure_validation_outcome(validated.as_ref()) {
-        return Err(ExecutionPhaseError::with_snapshot(
-            "validation",
-            error,
-            validated.as_ref(),
-            facts,
+        return Err(attach_provider_receipts(
+            ExecutionPhaseError::with_snapshot("validation", error, validated.as_ref(), facts),
         ));
     }
     validate_execution_sink_result(ExecutionSinkResultRequest {
@@ -1191,38 +1472,141 @@ fn execute_validated_pipeline_with_options_phased(
         output: &result.output,
         limits: execution_sink_limits(&options),
     })
-    .map_err(|error| ExecutionPhaseError::new("sink_result", error))?;
+    .map_err(|error| attach_provider_receipts(ExecutionPhaseError::new("sink_result", error)))?;
 
-    if let Err(error) = publish_execution_sink_output(
-        validated.as_ref(),
-        &result,
-        plan.sink_plan.policy,
-        plan.sink_plan.allow_overwrite,
-    ) {
-        let failure_facts = sink_publication_failed_facts(validated.as_ref(), &facts);
-        return Err(ExecutionPhaseError::with_snapshot(
-            "sink",
-            error,
-            validated.as_ref(),
-            failure_facts,
+    let publication =
+        match publish_execution_sink_output(validated.as_ref(), &result, &plan.sink_plan, &options)
+        {
+            Ok(receipt) => receipt,
+            Err(failure) => {
+                let failure_facts = sink_publication_failed_facts(validated.as_ref(), &facts);
+                let mut phase_error = attach_provider_receipts(ExecutionPhaseError::with_snapshot(
+                    "sink",
+                    failure.error,
+                    validated.as_ref(),
+                    failure_facts,
+                ));
+                if let Some(sink_receipt) = failure.receipt {
+                    phase_error.push_provider_receipt(*sink_receipt);
+                }
+                return Err(phase_error);
+            }
+        };
+    let mut published_sink_receipts: Vec<seaglass_registry_model::ExecutionReceipt> = Vec::new();
+    if let Some(receipt) = publication {
+        facts.file_artifacts.push(provider_artifact_fact(
+            &receipt,
+            planner::FileArtifactDirection::Sink,
         ));
+        published_sink_receipts.push(receipt.clone());
+        result.provider_receipts.push(receipt);
+    }
+
+    if !plan.extra_sink_plans.is_empty() {
+        let host = options.provider_host.as_ref().ok_or_else(|| {
+            attach_provider_receipts(ExecutionPhaseError::new(
+                "sink",
+                ExecutorError::Configuration("provider sink requires an authorized host".into()),
+            ))
+        })?;
+        for (alias, extra_plan) in &plan.extra_sink_plans {
+            let endpoint = validated
+                .as_ref()
+                .io
+                .sink_endpoints()
+                .get(alias)
+                .ok_or_else(|| {
+                    attach_provider_receipts(ExecutionPhaseError::new(
+                        "sink",
+                        ExecutorError::Configuration(format!(
+                            "provider sink endpoint '{alias}' is missing"
+                        )),
+                    ))
+                })?;
+            let sink_frame = validated
+                .as_ref()
+                .get_node_by_id(alias)
+                .and_then(|node| node.output_df.as_ref())
+                .unwrap_or(&result.output);
+            validate_execution_sink_result(ExecutionSinkResultRequest {
+                sink: extra_plan.policy,
+                output: sink_frame,
+                limits: execution_sink_limits(&options),
+            })
+            .map_err(|error| {
+                let mut phase_error =
+                    attach_provider_receipts(ExecutionPhaseError::new("sink_result", error));
+                for prev in &published_sink_receipts {
+                    phase_error.push_provider_receipt(prev.clone());
+                }
+                phase_error
+            })?;
+            let receipt = match crate::provider_execution::write_sink_with_plan_detailed_with_batch(
+                endpoint,
+                host,
+                sink_frame.as_ref(),
+                extra_plan,
+                provider_stream_batch_rows(&options),
+            ) {
+                Ok(receipt) => receipt,
+                Err(failure) => {
+                    let failure_facts = sink_publication_failed_facts(validated.as_ref(), &facts);
+                    let mut phase_error =
+                        attach_provider_receipts(ExecutionPhaseError::with_snapshot(
+                            "sink",
+                            failure.error,
+                            validated.as_ref(),
+                            failure_facts,
+                        ));
+                    for prev in &published_sink_receipts {
+                        phase_error.push_provider_receipt(prev.clone());
+                    }
+                    if let Some(sink_receipt) = failure.receipt {
+                        phase_error.push_provider_receipt(*sink_receipt);
+                    }
+                    return Err(phase_error);
+                }
+            };
+            facts.file_artifacts.push(provider_artifact_fact(
+                &receipt,
+                planner::FileArtifactDirection::Sink,
+            ));
+            published_sink_receipts.push(receipt.clone());
+            result.provider_receipts.push(receipt);
+        }
     }
 
     let finalized_facts = published_sink_artifact_facts(validated.as_ref(), &facts);
-    result.receipt = audit_receipt::build_execution_receipt(audit_receipt::ExecutionReceiptInput {
-        pipeline: validated.as_ref(),
-        final_output: &result.output,
-        options: &options,
-        facts: &finalized_facts,
-        plan: &plan,
-        cache: audit_receipt::CacheAuditSummary {
-            hits: result.cache_hits as u64,
-            misses: result.cache_misses as u64,
+    let published_effects = crate::export_effects::ExportEffectLog::observed(&effects);
+    let provider_sources =
+        provider_receipts::project_provider_source_receipts(&result.provider_receipts);
+    let provider_transforms =
+        provider_receipts::project_provider_transform_receipts(&result.provider_receipts);
+    let provider_sinks =
+        provider_receipts::project_provider_sink_receipts(&result.provider_receipts);
+    result.receipt = audit_receipt::build_execution_receipt_with_all_provider_receipts(
+        audit_receipt::ExecutionReceiptInput {
+            pipeline: validated.as_ref(),
+            final_output: &result.output,
+            options: &options,
+            facts: &finalized_facts,
+            plan: &plan,
+            cache: audit_receipt::CacheAuditSummary {
+                hits: result.cache_hits as u64,
+                misses: result.cache_misses as u64,
+            },
+            diagnostics: &result.errors,
+            digest_memo: &digest_memo,
+            streamed_output_digest: None,
+            rejected_rows: &result.rejected_rows,
+            export_effects: &published_effects,
         },
-        diagnostics: &result.errors,
-    })
+        &provider_sources,
+        &provider_transforms,
+        &provider_sinks,
+    )
     .map_err(ExecutorError::from)
-    .map_err(|error| ExecutionPhaseError::new("receipt", error))?;
+    .map_err(|error| attach_provider_receipts(ExecutionPhaseError::new("receipt", error)))?;
     result.decision_report =
         decision_report::build_execution_decision_report(decision_report::DecisionReportInput {
             pipeline: validated.as_ref(),
@@ -1246,6 +1630,7 @@ fn execute_source_bounded_streaming(
     options: ExecutionOptions,
     facts: planner::ExecutionFacts,
     plan: planner::ExecutionPlan,
+    effects: Option<std::sync::Arc<crate::export_effects::ExportEffectLog>>,
 ) -> Result<ExecutionResult, ExecutionPhaseError> {
     if input_data.is_some() {
         return Err(ExecutionPhaseError::new(
@@ -1258,9 +1643,13 @@ fn execute_source_bounded_streaming(
     }
 
     let start = source_bounded_execution_start_time();
-    let mut source = SourceBoundedCsvSource::new(validated.as_ref(), &options)
+    let mut source = SourceBoundedFileSource::new(validated.as_ref(), &options)
         .map_err(|error| ExecutionPhaseError::new("streaming_source", error))?;
-    let mut writer = streaming_writer_for_pipeline(validated.as_ref()).map_err(|error| {
+    let mut writer = streaming_writer_for_source_bounded_pipeline(
+        validated.as_ref(),
+        streaming_file_sink_limits(&options),
+    )
+    .map_err(|error| {
         ExecutionPhaseError::with_snapshot(
             "sink",
             error,
@@ -1278,39 +1667,124 @@ fn execute_source_bounded_streaming(
     let mut cache_hits = 0usize;
     let mut cache_misses = 0usize;
     let mut final_pipeline_state = validated.as_ref().clone();
+    // One memo per chunk: a run-wide memo would retain every chunk's frames.
+    let mut final_digest_memo = frame_digest::FrameDigestMemo::new();
+    let mut validation_reports =
+        vec![crate::validation::ValidationReport::new(); validated.as_ref().pipeline.len()];
+    let mut chunk_index = 0;
+    let mut rows_written = 0usize;
+    let mut streamed_rejected: Vec<(String, DataFrame)> = Vec::new();
+    // Per-chunk dataframe digests stand in for the whole-table digest the sink never materializes.
+    let mut streamed_chunks: Vec<(u64, seaglass_content_identity::DomainSeparatedFingerprint)> =
+        Vec::new();
 
-    while let Some(chunk) = source
-        .next_chunk()
-        .map_err(|error| ExecutionPhaseError::new("streaming_source", error))?
-    {
+    loop {
+        let chunk = match source.next_chunk() {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(error) => {
+                attach_chunk_validation_reports(validation_reports, &mut final_pipeline_state);
+                return Err(ExecutionPhaseError::with_snapshot(
+                    "streaming_source",
+                    error,
+                    &final_pipeline_state,
+                    facts,
+                ));
+            }
+        };
         let mut chunk_pipeline = validated.as_ref().clone();
-        let chunk_result = crate::backend::run_with_selected_backend(
+        let chunk_digest_memo = frame_digest::FrameDigestMemo::new();
+        let empty_named_sources = std::collections::BTreeMap::new();
+        let chunk_result = match crate::backend::run_with_selected_backend(
             &mut chunk_pipeline,
             Some(chunk),
             &chunk_options,
             &chunk_plan,
-        )
-        .map_err(|error| ExecutionPhaseError::new("execution", error))?;
-        writer
-            .write_chunk(chunk_result.output.as_ref())
-            .map_err(|error| {
-                ExecutionPhaseError::with_snapshot(
-                    "sink",
+            &chunk_digest_memo,
+            &effects,
+            &None,
+            &empty_named_sources,
+            chunk_index,
+        ) {
+            Ok(result) => result,
+            Err(error) => {
+                attach_chunk_validation_reports(validation_reports, &mut final_pipeline_state);
+                return Err(ExecutionPhaseError::with_snapshot(
+                    "execution",
                     error,
-                    &chunk_pipeline,
-                    sink_publication_failed_facts(&chunk_pipeline, &facts),
-                )
-            })?;
-        accumulator
-            .observe_chunk(chunk_result.output.as_ref())
-            .map_err(|error| ExecutionPhaseError::new("streaming_output", error))?;
+                    &final_pipeline_state,
+                    facts,
+                ));
+            }
+        };
+        // Count each node's rows from the start of its input, as an in-memory run does,
+        // before fail-mode diagnostics or the merged report quote them.
+        offset_chunk_validation_rows(&validation_reports, &mut chunk_pipeline);
+        let mut chunk_rejected = chunk_result.rejected_rows.clone();
+        offset_chunk_rejected_rows(&validation_reports, &chunk_pipeline, &mut chunk_rejected)
+            .map_err(|error| ExecutionPhaseError::new("validation", error))?;
+        let validation_failure = validation::ensure_validation_outcome(&chunk_pipeline).err();
+        merge_chunk_validation_reports(&mut validation_reports, &mut chunk_pipeline);
+        streamed_rejected.extend(chunk_rejected);
+        if let Some(error) = validation_failure {
+            if let Some(path) = validated.as_ref().validation.rejected_output.clone() {
+                publish_rejected_rows(&path, &streamed_rejected, options.allow_output_overwrite)
+                    .map_err(|publish| ExecutionPhaseError::new("validation", publish))?;
+            }
+            attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
+            return Err(ExecutionPhaseError::with_snapshot(
+                "validation",
+                error,
+                &chunk_pipeline,
+                facts,
+            ));
+        }
+        if let Err(error) = writer.write_chunk(chunk_result.output.as_ref()) {
+            attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
+            return Err(ExecutionPhaseError::with_snapshot(
+                "sink",
+                error,
+                &chunk_pipeline,
+                sink_publication_failed_facts(&chunk_pipeline, &facts),
+            ));
+        }
+        let chunk_frame: &DataFrame = chunk_result.output.as_ref();
+        let chunk_digest = crate::node_comparison::dataframe_content_digest(chunk_frame)
+            .map_err(|error| {
+                ExecutorError::DataAccess(format!("chunk output digest failed: {error}"))
+            })
+            .map_err(|error| ExecutionPhaseError::new("receipt", error))?;
+        streamed_chunks.push((
+            u64::try_from(chunk_frame.height()).unwrap_or(u64::MAX),
+            chunk_digest,
+        ));
+        if let Err(error) = accumulator.observe_chunk(chunk_result.output.as_ref()) {
+            attach_chunk_validation_reports(validation_reports, &mut chunk_pipeline);
+            return Err(ExecutionPhaseError::with_snapshot(
+                "streaming_output",
+                error,
+                &chunk_pipeline,
+                facts,
+            ));
+        }
         nodes_executed = nodes_executed.saturating_add(chunk_result.nodes_executed);
         cache_hits = cache_hits.saturating_add(chunk_result.cache_hits);
         cache_misses = cache_misses.saturating_add(chunk_result.cache_misses);
         final_pipeline_state = chunk_pipeline;
+        final_digest_memo = chunk_digest_memo;
+        chunk_index += 1;
+        rows_written = rows_written.saturating_add(chunk_result.output.as_ref().height());
+        report_streaming_progress(&options, chunk_index, rows_written);
     }
 
-    writer.finalize().map_err(|error| {
+    if let Some(path) = validated.as_ref().validation.rejected_output.clone() {
+        publish_rejected_rows(&path, &streamed_rejected, options.allow_output_overwrite)
+            .map_err(|error| ExecutionPhaseError::new("validation", error))?;
+    }
+    truncate_merged_validation_details(&mut validation_reports, &validated.as_ref().validation)
+        .map_err(|error| ExecutionPhaseError::new("validation", error))?;
+    attach_chunk_validation_reports(validation_reports, &mut final_pipeline_state);
+    let prepared = writer.prepare_source_bounded().map_err(|error| {
         ExecutionPhaseError::with_snapshot(
             "sink",
             error,
@@ -1322,15 +1796,35 @@ fn execute_source_bounded_streaming(
     *validated.as_mut() = final_pipeline_state;
     let output_contract = accumulator.finish(validated.as_ref());
     let shared_output = SharedDataFrame::from(DataFrame::empty());
+    let staged_path = prepared.staged_path().map_err(|error| {
+        ExecutionPhaseError::with_snapshot(
+            "sink",
+            error,
+            validated.as_ref(),
+            sink_publication_failed_facts(validated.as_ref(), &facts),
+        )
+    })?;
     let finalized_facts = source_bounded_result_facts(
-        &published_sink_artifact_facts(validated.as_ref(), &facts),
+        &staged_source_bounded_sink_artifact_facts(validated.as_ref(), &facts, staged_path),
         &output_contract,
     )
-    .map_err(|error| ExecutionPhaseError::new("streaming_output", error))?;
+    .map_err(|error| {
+        ExecutionPhaseError::with_snapshot(
+            "streaming_output",
+            error,
+            validated.as_ref(),
+            sink_publication_failed_facts(validated.as_ref(), &facts),
+        )
+    })?;
     let diagnostics = vec![
         SOURCE_BOUNDED_CHUNK_EXECUTION_REASON.to_string(),
         SOURCE_BOUNDED_OMITTED_FULL_OUTPUT_REASON.to_string(),
+        SOURCE_BOUNDED_STREAMED_OUTPUT_DIGEST_REASON.to_string(),
     ];
+    let streamed_output_digest = audit_receipt::streamed_output_digest(&streamed_chunks)
+        .map_err(ExecutorError::from)
+        .map_err(|error| ExecutionPhaseError::new("receipt", error))?;
+    let published_effects = crate::export_effects::ExportEffectLog::observed(&effects);
     let receipt = audit_receipt::build_execution_receipt(audit_receipt::ExecutionReceiptInput {
         pipeline: validated.as_ref(),
         final_output: &shared_output,
@@ -1342,9 +1836,20 @@ fn execute_source_bounded_streaming(
             misses: cache_misses as u64,
         },
         diagnostics: &diagnostics,
+        digest_memo: &final_digest_memo,
+        streamed_output_digest: Some(streamed_output_digest),
+        rejected_rows: &streamed_rejected,
+        export_effects: &published_effects,
     })
     .map_err(ExecutorError::from)
-    .map_err(|error| ExecutionPhaseError::new("receipt", error))?;
+    .map_err(|error| {
+        ExecutionPhaseError::with_snapshot(
+            "receipt",
+            error,
+            validated.as_ref(),
+            sink_publication_failed_facts(validated.as_ref(), &facts),
+        )
+    })?;
     let decision_report =
         decision_report::build_execution_decision_report(decision_report::DecisionReportInput {
             pipeline: validated.as_ref(),
@@ -1355,7 +1860,17 @@ fn execute_source_bounded_streaming(
             diagnostics: &diagnostics,
         });
 
+    prepared.commit().map_err(|error| {
+        ExecutionPhaseError::with_snapshot(
+            "sink",
+            error,
+            validated.as_ref(),
+            sink_publication_failed_facts(validated.as_ref(), &facts),
+        )
+    })?;
+
     Ok(ExecutionResult {
+        rejected_rows: Vec::new(),
         output: shared_output.clone(),
         output_contract,
         output_df: shared_output,
@@ -1369,8 +1884,138 @@ fn execute_source_bounded_streaming(
         cache_misses,
         plan_outcome: plan.outcome,
         receipt,
+        provider_receipts: Vec::new(),
         decision_report,
     })
+}
+
+/// Shift each node's chunk report by the rows that node validated in earlier chunks.
+/// Publish every collected rejected-row frame to the configured path.
+fn publish_rejected_rows(
+    path: &str,
+    parts: &[(String, DataFrame)],
+    allow_overwrite: bool,
+) -> Result<(), ExecutorError> {
+    debug_assert!(!path.is_empty(), "rejected-rows path must not be empty");
+    if parts.is_empty() {
+        return Ok(());
+    }
+    let frames: Vec<DataFrame> = parts.iter().map(|(_, frame)| frame.clone()).collect();
+    let mut combined = polars::functions::concat_df_diagonal(&frames).map_err(|error| {
+        ExecutorError::ValidationFailed(format!(
+            "failed to combine rejected rows from {} node(s): {error}",
+            frames.len()
+        ))
+    })?;
+    data_format::write_rejected_rows(&mut combined, path, allow_overwrite).map(|_exported| ())
+}
+
+/// Shift a chunk's rejected-row numbers by the rows the node validated before it.
+fn offset_chunk_rejected_rows(
+    accumulated: &[crate::validation::ValidationReport],
+    pipeline: &Pipeline,
+    rejected: &mut [(String, DataFrame)],
+) -> Result<(), ExecutorError> {
+    for (node_id, frame) in rejected.iter_mut() {
+        let Some(index) = pipeline
+            .pipeline
+            .iter()
+            .position(|node| &node.id == node_id)
+        else {
+            continue;
+        };
+        let offset = accumulated
+            .get(index)
+            .map(|report| u64::try_from(report.rows_checked()).unwrap_or(u64::MAX))
+            .unwrap_or_default();
+        if offset == 0 {
+            continue;
+        }
+        let rows = frame.column("_seaglass_row").map_err(|error| {
+            ExecutorError::ValidationFailed(format!(
+                "rejected rows for node '{node_id}' lost their row column: {error}"
+            ))
+        })?;
+        let shifted: Vec<u64> = rows
+            .u64()
+            .map_err(|error| {
+                ExecutorError::ValidationFailed(format!(
+                    "rejected rows for node '{node_id}' have non-integer row numbers: {error}"
+                ))
+            })?
+            .iter()
+            .map(|row| row.unwrap_or_default().saturating_add(offset))
+            .collect();
+        let shifted = polars::prelude::Column::new("_seaglass_row".into(), shifted);
+        frame.with_column(shifted).map_err(|error| {
+            ExecutorError::ValidationFailed(format!(
+                "failed to shift rejected row numbers for node '{node_id}': {error}"
+            ))
+        })?;
+    }
+    Ok(())
+}
+
+fn offset_chunk_validation_rows(
+    accumulated: &[crate::validation::ValidationReport],
+    chunk_pipeline: &mut Pipeline,
+) {
+    debug_assert_eq!(accumulated.len(), chunk_pipeline.pipeline.len());
+    for (total, node) in accumulated.iter().zip(&mut chunk_pipeline.pipeline) {
+        if let Some(report) = node.validation_report.as_mut() {
+            validation::offset_report_rows(report, total.rows_checked());
+        }
+    }
+}
+
+fn merge_chunk_validation_reports(
+    accumulated: &mut [crate::validation::ValidationReport],
+    chunk_pipeline: &mut Pipeline,
+) {
+    debug_assert_eq!(accumulated.len(), chunk_pipeline.pipeline.len());
+    for (total, node) in accumulated.iter_mut().zip(&mut chunk_pipeline.pipeline) {
+        if let Some(mut report) = node.validation_report.take() {
+            // A rule that cannot run reports the same execution error in every chunk; keep the
+            // first and drop the repeats, so a streamed run reports it once like an in-memory
+            // run instead of once per chunk.
+            report.warnings.retain(|warning| {
+                !warning.contains(EXECUTION_ERROR_WARNING_MARKER)
+                    || !total.warnings.iter().any(|existing| existing == warning)
+            });
+            total.absorb_bounded(report, SOURCE_BOUNDED_VALIDATION_SAMPLE_LIMIT);
+        }
+    }
+}
+
+/// Text every warn-mode "this rule could not run" finding starts with.
+const EXECUTION_ERROR_WARNING_MARKER: &str = "Validation execution error:";
+
+/// Apply the run-wide detail limits to the merged per-node validation reports.
+///
+/// Each chunk applies the configured limit to its own findings, so a merged report held
+/// one detail per violating chunk (four with `max_errors_count = 1` over four violating
+/// chunks) instead of the single detail an in-memory run records. The cumulative totals
+/// are untouched, so `omitted_issue_counts` grows to match.
+fn truncate_merged_validation_details(
+    reports: &mut [crate::validation::ValidationReport],
+    config: &crate::schema::ValidationConfig,
+) -> Result<(), ExecutorError> {
+    let policy = validation::validation_execution_policy(config)?;
+    for report in reports.iter_mut() {
+        report.errors.truncate(policy.max_errors_count);
+        report.warnings.truncate(policy.max_warnings_count);
+    }
+    Ok(())
+}
+
+fn attach_chunk_validation_reports(
+    accumulated: Vec<crate::validation::ValidationReport>,
+    pipeline: &mut Pipeline,
+) {
+    debug_assert_eq!(accumulated.len(), pipeline.pipeline.len());
+    for (total, node) in accumulated.into_iter().zip(&mut pipeline.pipeline) {
+        node.validation_report = Some(total);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1440,8 +2085,7 @@ impl SourceBoundedResultAccumulator {
         ExecutionOutputContract::SourceBoundedFileSink(SourceBoundedOutputSummary {
             artifact_identity: pipeline
                 .io
-                .output_file
-                .as_deref()
+                .output_file()
                 .map(receipt_safe_file_artifact_identity),
             row_count: self.row_count,
             chunk_count: self.chunk_count,
@@ -1500,64 +2144,347 @@ fn source_bounded_result_facts(
     Ok(result)
 }
 
-struct SourceBoundedCsvSource {
-    path: PathBuf,
-    has_header: bool,
-    chunk_size: usize,
-    offset: usize,
-    finished: bool,
+// One source exists per execution, so variant size does not multiply; boxing would only
+// add an indirection on every chunk read.
+#[allow(clippy::large_enum_variant)]
+enum SourceBoundedFileSource {
+    Csv(SourceBoundedCsvSource<std::fs::File>),
+    Ndjson(ndjson_source::SourceBoundedNdjsonSource<std::io::BufReader<std::fs::File>>),
+    Parquet(parquet_source::SourceBoundedParquetSource),
 }
 
-impl SourceBoundedCsvSource {
+impl SourceBoundedFileSource {
     fn new(pipeline: &Pipeline, options: &ExecutionOptions) -> Result<Self, ExecutorError> {
-        let input_path = pipeline.io.input_files.first().ok_or_else(|| {
+        match pipeline.io.input_format.as_str() {
+            "parquet" => parquet_source::SourceBoundedParquetSource::new(pipeline, options)
+                .map(Self::Parquet),
+            "json"
+                if pipeline
+                    .io
+                    .input_files()
+                    .first()
+                    .is_some_and(|path| planner::is_explicit_ndjson_path(path)) =>
+            {
+                ndjson_source::SourceBoundedNdjsonSource::new(pipeline, options).map(Self::Ndjson)
+            }
+            _ => SourceBoundedCsvSource::new(pipeline, options).map(Self::Csv),
+        }
+    }
+
+    fn next_chunk(&mut self) -> Result<Option<DataFrame>, ExecutorError> {
+        match self {
+            Self::Csv(source) => source.next_chunk(),
+            Self::Ndjson(source) => source.next_chunk(),
+            Self::Parquet(source) => source.next_chunk(),
+        }
+    }
+}
+
+/// Bytes read from a CSV source per refill.
+const CSV_SOURCE_READ_BLOCK_BYTES: usize = 4 * 1024 * 1024;
+/// Records that pin Polars' inferred schema (the eager inference window).
+const CSV_SOURCE_SCHEMA_SAMPLE_RECORDS: usize = 100;
+/// csv-core scratch for field bytes; boundary scanning discards field contents.
+const CSV_SOURCE_FIELD_SCRATCH_BYTES: usize = 64 * 1024;
+/// csv-core scratch for field end offsets.
+const CSV_SOURCE_FIELD_END_SLOTS: usize = 1024;
+
+/// Functional core: describe a failed chunk read.
+///
+/// A value that contradicts the column types pinned by the sample cannot widen
+/// its column mid-stream, so name the remedy instead of Polars' advice for the
+/// eager reader. A record with more fields than the header gets the shared
+/// ragged-record text; the chunk holds no line numbers of the file.
+fn csv_chunk_error(error: &polars::prelude::PolarsError, delimiter: u8) -> ExecutorError {
+    if data_loading::is_overlong_csv_record(error) {
+        return ExecutorError::DataLoading(format!(
+            "Failed to read CSV chunk: {}",
+            data_loading::overlong_csv_record_text(None, delimiter, true)
+        ));
+    }
+    if !data_loading::is_csv_type_conflict(error) {
+        return ExecutorError::DataLoading(format!("Failed to read CSV chunk: {error}"));
+    }
+    let message = error.to_string();
+    let conflict = message.lines().next().unwrap_or_default();
+    ExecutorError::DataLoading(format!(
+        "Failed to read CSV chunk: {conflict}. Source-bounded streaming fixes column types from the first {CSV_SOURCE_SCHEMA_SAMPLE_RECORDS} records; rerun without --enable-streaming to infer them from the whole file"
+    ))
+}
+
+/// One CSV source handle for the whole run. csv-core finds quote-aware record
+/// boundaries without allocating per record, and each chunk's raw bytes go
+/// straight to Polars. The first 100 records pin Polars' inferred schema, even
+/// when the output chunk size is smaller, so later chunks cannot reinterpret a
+/// column.
+struct SourceBoundedCsvSource<R: std::io::Read> {
+    input: R,
+    boundaries: csv_core::Reader,
+    /// Raw source bytes starting at the next unemitted record boundary.
+    buffer: Vec<u8>,
+    field_scratch: Vec<u8>,
+    end_scratch: Vec<usize>,
+    delimiter: u8,
+    chunk_size: usize,
+    schema: SchemaRef,
+    has_header: bool,
+    input_finished: bool,
+    finished: bool,
+    emitted_empty: bool,
+    header_only: bool,
+}
+
+impl SourceBoundedCsvSource<std::fs::File> {
+    fn new(pipeline: &Pipeline, options: &ExecutionOptions) -> Result<Self, ExecutorError> {
+        let input_path = pipeline.io.input_files().first().ok_or_else(|| {
             ExecutorError::Configuration(
                 "source-bounded streaming requires exactly one file input".to_string(),
             )
         })?;
-        let policy = options.input_load_policy.clone().unwrap_or_else(|| {
-            data_loading::FileLoadPolicy::for_input_files(&pipeline.io.input_files)
-        });
-        let path = data_loading::validate_input_path(input_path, &policy)?;
-        let chunk_size = source_bounded_chunk_size(options)?;
-        Ok(Self {
-            path,
-            has_header: pipeline.io.has_header,
+        let default_policy;
+        let policy = if let Some(policy) = options.input_load_policy.as_ref() {
+            policy
+        } else {
+            default_policy =
+                data_loading::FileLoadPolicy::for_input_files(pipeline.io.input_files());
+            &default_policy
+        };
+        let path = data_loading::validate_input_path(input_path, policy)?;
+        let label = data_loading::input_file_label(&path);
+        let file = std::fs::File::open(&path).map_err(|error| {
+            ExecutorError::IoError(format!("Failed to open CSV source: {error}"))
+        })?;
+        // The source keeps raw bytes, so its prefix guard runs here; name the input like the
+        // whole-file loader does instead of reporting an anonymous `CSV input is not CSV text`.
+        let delimiter = data_loading::pipeline_csv_delimiter(&pipeline.io.delimiter)?;
+        let source = Self::from_reader(
+            file,
+            pipeline.io.has_header,
+            delimiter,
+            source_bounded_chunk_size(options)?,
+        )
+        .map_err(|error| data_loading::name_csv_input(error, &label))?;
+        if source.header_only {
+            data_loading::warn_header_only_csv(&label);
+        }
+        data_loading::warn_duplicated_raw_csv_headers(
+            &label,
+            &path,
+            &data_loading::DataLoadConfig {
+                format: data_loading::DataFormat::Csv,
+                has_header: pipeline.io.has_header,
+                csv_delimiter: delimiter,
+                excel_sheet_name: None,
+                json_row_pointer: None,
+                json_column_paths: None,
+                xml_row_path: None,
+                xml_column_paths: None,
+            },
+        );
+        data_loading::warn_blank_csv_records(&path);
+        Ok(source)
+    }
+}
+
+impl<R: std::io::Read> SourceBoundedCsvSource<R> {
+    fn from_reader(
+        input: R,
+        has_header: bool,
+        delimiter: u8,
+        chunk_size: usize,
+    ) -> Result<Self, ExecutorError> {
+        if chunk_size == 0 {
+            return Err(ExecutorError::Configuration(
+                "CSV chunk size must be positive".to_string(),
+            ));
+        }
+        let mut source = Self {
+            input,
+            boundaries: csv_core::ReaderBuilder::new().delimiter(delimiter).build(),
+            buffer: Vec::new(),
+            field_scratch: vec![0; CSV_SOURCE_FIELD_SCRATCH_BYTES],
+            end_scratch: vec![0; CSV_SOURCE_FIELD_END_SLOTS],
+            delimiter,
             chunk_size,
-            offset: 0,
+            schema: SchemaRef::default(),
+            has_header,
+            input_finished: false,
             finished: false,
-        })
+            emitted_empty: false,
+            header_only: false,
+        };
+        let (header_end, header_records) = source.scan_records(0, usize::from(has_header))?;
+        let (sample_end, sample_records) =
+            source.scan_records(header_end, CSV_SOURCE_SCHEMA_SAMPLE_RECORDS)?;
+        // A header with no data records samples no values, so every column reads as text.
+        source.header_only = header_records > 0 && sample_records == 0;
+        data_loading::reject_unsupported_csv_prefix(&source.buffer)?;
+        if header_records == 0 && sample_records == 0 {
+            return Err(ExecutorError::DataLoading(
+                "CSV source has no header or data".to_string(),
+            ));
+        }
+        let mut options = data_loading::csv_read_options_with_delimiter(has_header, delimiter);
+        options.raise_if_empty = false;
+        let mut sample = std::io::Cursor::new(&source.buffer[..sample_end]);
+        let options = data_loading::keep_zero_padded_columns_as_text(options, &mut sample);
+        let mut sample_df = options
+            .into_reader_with_file_handle(sample)
+            .finish()
+            .map_err(|error| {
+                if !data_loading::is_overlong_csv_record(&error) {
+                    // A quote still open at the end of the sample swallowed the rest of
+                    // the records; name the line it opens on instead of Polars' offset.
+                    let opened =
+                        data_loading::unclosed_csv_quote_line(&source.buffer[..sample_end], b'"')
+                            .ok()
+                            .flatten();
+                    return ExecutorError::DataLoading(match opened {
+                        Some(line) => format!(
+                            "Failed to infer CSV source schema: {}",
+                            data_loading::unclosed_csv_quote_text(line, b'"')
+                        ),
+                        None => format!("Failed to infer CSV source schema: {error}"),
+                    });
+                }
+                // The sample starts at the top of the file, so its lines are the file's.
+                let record = data_loading::first_overlong_csv_record(
+                    &source.buffer[..sample_end],
+                    delimiter,
+                    Some(b'"'),
+                )
+                .ok()
+                .flatten();
+                ExecutorError::DataLoading(format!(
+                    "Failed to infer CSV source schema: {}",
+                    data_loading::overlong_csv_record_text(record.as_ref(), delimiter, has_header)
+                ))
+            })?;
+        if has_header {
+            if let Some(names) =
+                data_loading::csv_header_names(&source.buffer[..header_end], delimiter, b'"')
+            {
+                data_loading::rename_csv_headers(&mut sample_df, &names).map_err(|error| {
+                    ExecutorError::DataLoading(format!("Failed to repair CSV header: {error}"))
+                })?;
+            }
+        }
+        source.schema = sample_df.schema().clone();
+        source.buffer.drain(..header_end);
+        Ok(source)
     }
 
     fn next_chunk(&mut self) -> Result<Option<DataFrame>, ExecutorError> {
         if self.finished {
             return Ok(None);
         }
-
-        let chunk = read_source_bounded_csv_chunk(
-            &self.path,
-            self.has_header,
-            self.offset,
-            self.chunk_size,
-        )?;
-        if chunk.height() == 0 {
+        let (chunk_end, records) = self.scan_records(0, self.chunk_size)?;
+        if records == 0 {
             self.finished = true;
-            if self.offset == 0 && chunk.width() > 0 {
-                return Ok(Some(chunk));
+            if self.has_header && !self.emitted_empty {
+                self.emitted_empty = true;
+                return Ok(Some(DataFrame::empty_with_schema(&self.schema)));
             }
             return Ok(None);
         }
-        self.offset = self.offset.saturating_add(chunk.height());
+        self.emitted_empty = true;
+        let mut options = data_loading::csv_read_options_with_delimiter(false, self.delimiter);
+        options.raise_if_empty = false;
+        options.schema = Some(self.schema.clone());
+        let chunk = options
+            .into_reader_with_file_handle(std::io::Cursor::new(&self.buffer[..chunk_end]))
+            .finish()
+            .map_err(|error| csv_chunk_error(&error, self.delimiter))?;
+        self.buffer.drain(..chunk_end);
         Ok(Some(chunk))
+    }
+
+    /// Scan from `start` (a record boundary) until `max_records` complete
+    /// records or end of input. Returns the byte offset after the last complete
+    /// record and the number of records found, refilling the buffer as needed.
+    fn scan_records(
+        &mut self,
+        start: usize,
+        max_records: usize,
+    ) -> Result<(usize, usize), ExecutorError> {
+        debug_assert!(start <= self.buffer.len());
+        self.boundaries.reset();
+        let mut position = start;
+        let mut record_end = start;
+        let mut records = 0;
+        while records < max_records {
+            if position == self.buffer.len() && !self.input_finished {
+                self.fill_block()?;
+                continue;
+            }
+            let (result, consumed, _, _) = self.boundaries.read_record(
+                &self.buffer[position..],
+                &mut self.field_scratch,
+                &mut self.end_scratch,
+            );
+            position += consumed;
+            match result {
+                csv_core::ReadRecordResult::Record => {
+                    records += 1;
+                    position = self.consume_crlf_tail(position)?;
+                    record_end = position;
+                }
+                csv_core::ReadRecordResult::End => break,
+                csv_core::ReadRecordResult::InputEmpty
+                | csv_core::ReadRecordResult::OutputFull
+                | csv_core::ReadRecordResult::OutputEndsFull => {}
+            }
+        }
+        debug_assert!(record_end <= self.buffer.len());
+        Ok((record_end, records))
+    }
+
+    /// csv-core ends a CRLF record at the `\r` and discards the `\n` on its
+    /// next read. Keep the pair in one chunk: a chunk starting with a stray
+    /// `\n` makes Polars emit an extra empty row.
+    fn consume_crlf_tail(&mut self, position: usize) -> Result<usize, ExecutorError> {
+        debug_assert!(position <= self.buffer.len());
+        if position == 0 || self.buffer[position - 1] != b'\r' {
+            return Ok(position);
+        }
+        if position == self.buffer.len() && !self.input_finished {
+            self.fill_block()?;
+        }
+        if self.buffer.get(position) == Some(&b'\n') {
+            return Ok(position + 1);
+        }
+        Ok(position)
+    }
+
+    /// Append up to one block of source bytes; marks end of input on EOF.
+    fn fill_block(&mut self) -> Result<(), ExecutorError> {
+        let filled_before = self.buffer.len();
+        self.buffer
+            .resize(filled_before + CSV_SOURCE_READ_BLOCK_BYTES, 0);
+        let mut filled = filled_before;
+        while filled < self.buffer.len() {
+            match self.input.read(&mut self.buffer[filled..]) {
+                Ok(0) => {
+                    self.input_finished = true;
+                    break;
+                }
+                Ok(count) => filled += count,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    self.buffer.truncate(filled);
+                    return Err(ExecutorError::DataLoading(format!(
+                        "Failed to read CSV source: {error}"
+                    )));
+                }
+            }
+        }
+        self.buffer.truncate(filled);
+        Ok(())
     }
 }
 
 fn source_bounded_chunk_size(options: &ExecutionOptions) -> Result<usize, ExecutorError> {
-    let Some(config) = options.streaming_config.as_ref() else {
-        return Err(ExecutorError::Configuration(
-            "source-bounded streaming requires streaming_config".to_string(),
-        ));
-    };
+    let config = options.effective_streaming_config();
     let chunk_size = usize::try_from(config.chunk_size).map_err(|_| {
         ExecutorError::Configuration("streaming chunk size exceeds platform capacity".to_string())
     })?;
@@ -1569,32 +2496,41 @@ fn source_bounded_chunk_size(options: &ExecutionOptions) -> Result<usize, Execut
     Ok(chunk_size)
 }
 
-fn read_source_bounded_csv_chunk(
-    path: &Path,
-    has_header: bool,
-    offset: usize,
-    chunk_size: usize,
-) -> Result<DataFrame, ExecutorError> {
-    let file = std::fs::File::open(path)
-        .map_err(|error| ExecutorError::IoError(format!("Failed to open CSV chunk: {error}")))?;
-    let mut read_options = data_loading::csv_read_options(has_header);
-    read_options.raise_if_empty = false;
-    read_options.n_rows = Some(chunk_size);
-    if has_header {
-        read_options.skip_rows_after_header = offset;
-    } else {
-        read_options.skip_rows = offset;
+/// Pure: whether this run asked for per-chunk streaming progress (`-v` sets it).
+fn streaming_progress_enabled(options: &ExecutionOptions) -> bool {
+    options
+        .streaming_config
+        .as_ref()
+        .is_some_and(|config| config.show_progress)
+}
+
+/// Say how many rows a verbose source-bounded run has written so far.
+///
+/// `StreamingConfig::show_progress` is set from `-v`, and the per-chunk sources keep no
+/// reporter, so a long streamed run printed nothing until it finished.
+fn report_streaming_progress(options: &ExecutionOptions, chunk_number: usize, rows: usize) {
+    if !streaming_progress_enabled(options) {
+        return;
     }
-    read_options
-        .into_reader_with_file_handle(file)
-        .finish()
-        .map_err(|error| ExecutorError::DataLoading(format!("Failed to read CSV chunk: {error}")))
+    crate::streaming::StreamingProgress::on_chunk_processed(
+        &crate::streaming::ConsoleProgressReporter,
+        chunk_number,
+        rows,
+    );
 }
 
 fn source_bounded_chunk_options(options: &ExecutionOptions) -> ExecutionOptions {
     let mut chunk_options = options.clone();
     chunk_options.enable_streaming = false;
     chunk_options.streaming_config = None;
+    // A streaming request runs sequentially: the outer plan was already downgraded for that
+    // reason, and leaving `enable_parallel` set here made each chunk run with the parallel
+    // scheduler, so the run log said Sequential and the orchestrator said Parallel. Clearing
+    // `parallel_config` too matters: `requested_scheduler` also selects parallel when the config
+    // is enabled and a group is large enough, so `enable_parallel = false` alone left the chunk
+    // plans parallel.
+    chunk_options.enable_parallel = false;
+    chunk_options.parallel_config = None;
     chunk_options.enable_cache = false;
     chunk_options.cache = crate::cache::port::CacheCapability::disabled();
     chunk_options.track_memory = false;
@@ -1622,17 +2558,25 @@ pub fn preflight_pipeline_with_options(
         .clone()
         .map(Ok)
         .unwrap_or_else(|| capture_execution_facts(pipeline, input_data_provided, &options))?;
-    preflight_pipeline_with_options_and_facts(pipeline, options, facts)
+    preflight_pipeline_with_options_and_facts(pipeline, input_data_provided, options, facts)
 }
 
-/// Functional core: preflight with caller-supplied options and facts.
+/// Functional core: preflight with caller-supplied options, facts, and input authority.
+///
+/// `input_data_provided` must match whether execution will receive a supplied DataFrame.
 pub fn preflight_pipeline_with_options_and_facts(
     pipeline: &mut Pipeline,
+    input_data_provided: bool,
     options: ExecutionOptions,
     facts: planner::ExecutionFacts,
 ) -> Result<PipelinePreflightResult, ExecutorError> {
     let validated = validate_execution_pipeline(pipeline)?;
-    let plan = planner::build_execution_plan(validated.as_ref(), &options, &facts)?;
+    let plan = planner::build_execution_plan_for_input(
+        validated.as_ref(),
+        &options,
+        &facts,
+        input_data_provided,
+    )?;
     validate_execution_sink_policy(ExecutionSinkPolicyRequest {
         pipeline: validated.as_ref(),
         plan: &plan.sink_plan,
@@ -1701,10 +2645,6 @@ pub fn execute_pipeline_with_failure_receipt(
         .unwrap_or_else(execution_timestamp_boundary);
     let options = options_with_execution_timestamp(options, execution_timestamp);
     debug_assert!(options.execution_timestamp.is_some());
-    debug_assert!(pipeline
-        .pipeline
-        .iter()
-        .all(|node| !node.id.trim().is_empty()));
     let receipt_pipeline = pipeline.clone();
     let facts = options
         .execution_facts
@@ -1721,6 +2661,7 @@ pub fn execute_pipeline_with_failure_receipt(
                     failed_phase: "facts",
                     error: &error,
                     diagnostics: std::slice::from_ref(&error),
+                    export_effects: &[],
                 },
             ))
         })?;
@@ -1751,12 +2692,12 @@ pub fn execute_pipeline_with_options_and_facts_at(
     )
 }
 
-/// Functional-core entry point: execute with a caller-supplied timestamp and return a receipt on pre-mutation failure.
+/// Functional-core entry point: execute with a caller-supplied timestamp and return a receipt on failure, including already-published effects.
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     allow(
         tigerstyle::assertion_density,
-        reason = "failure receipt entrypoint is covered by no-mutation replay tests"
+        reason = "failure receipt entrypoint is covered by replay and published-effect tests"
     )
 )]
 pub fn execute_pipeline_with_failure_receipt_at(
@@ -1778,15 +2719,18 @@ pub fn execute_pipeline_with_failure_receipt_at(
                 failed_phase: "validation",
                 error: &error,
                 diagnostics: std::slice::from_ref(&error),
+                export_effects: &[],
             },
         ))
     })?;
+    let effects = crate::export_effects::ExportEffectLog::for_pipeline(validated.as_ref());
 
     execute_validated_pipeline_with_options_phased(
         validated,
         input_data,
         options.clone(),
         facts.clone(),
+        effects.clone(),
     )
     .map_err(|phase_error| {
         let details = phase_error.into_details();
@@ -1796,7 +2740,13 @@ pub fn execute_pipeline_with_failure_receipt_at(
             .as_ref()
             .unwrap_or(&receipt_pipeline);
         let failure_facts = details.facts.as_ref().unwrap_or(&facts);
-        failure_receipt_error(audit_receipt::build_execution_failure(
+        let provider_sources =
+            provider_receipts::project_provider_source_receipts(&details.provider_receipts);
+        let provider_transforms =
+            provider_receipts::project_provider_transform_receipts(&details.provider_receipts);
+        let provider_sinks =
+            provider_receipts::project_provider_sink_receipts(&details.provider_receipts);
+        let failure = audit_receipt::build_execution_failure_with_all_provider_receipts(
             audit_receipt::ExecutionFailureInput {
                 pipeline: failure_pipeline,
                 options: &options,
@@ -1804,8 +2754,22 @@ pub fn execute_pipeline_with_failure_receipt_at(
                 failed_phase: details.phase,
                 error: &error,
                 diagnostics: std::slice::from_ref(&error),
+                export_effects: &crate::export_effects::ExportEffectLog::observed(&effects),
             },
-        ))
+            &provider_sources,
+            &provider_transforms,
+            &provider_sinks,
+        );
+        // Only validation aborts need their findings carried out; other
+        // failures keep the receipt-only variant their callers already match.
+        if details.phase == "validation" {
+            failure_receipt_error_with_report(
+                failure,
+                failure_pipeline.get_merged_validation_report(),
+            )
+        } else {
+            failure_receipt_error(failure)
+        }
     })
 }
 
@@ -1854,15 +2818,12 @@ fn prepare_execution_input(
     input_data: Option<DataFrame>,
     sink: planner::SinkPolicy,
     options: &ExecutionOptions,
+    materializes_requested_stream: bool,
 ) -> Result<Option<DataFrame>, ExecutorError> {
-    debug_assert!(
-        pipeline.pipeline.iter().all(|node| !node.id.is_empty()),
-        "pipeline node ids must be non-empty before input preparation"
-    );
     debug_assert!(
         pipeline
             .io
-            .input_files
+            .input_files()
             .iter()
             .all(|path| !path.trim().is_empty()),
         "input file paths must be non-empty"
@@ -1877,11 +2838,20 @@ fn prepare_execution_input(
         return Ok(None);
     }
 
-    if !pipeline.io.input_files.is_empty() {
-        if let Some(policy) = options.input_load_policy.as_ref() {
-            return data_loading::load_input_data_with_policy(pipeline, policy).map(Some);
+    if !pipeline.io.input_files().is_empty() {
+        let default_policy;
+        let policy = if let Some(policy) = options.input_load_policy.as_ref() {
+            policy
+        } else {
+            default_policy =
+                data_loading::FileLoadPolicy::for_input_files(pipeline.io.input_files());
+            &default_policy
+        };
+        if materializes_requested_stream {
+            data_loading::admit_multi_input_file_set(pipeline.io.input_files(), policy)?;
         }
-        return load_input_data(pipeline).map(Some);
+        let columns = data_loading::execution_source_columns(pipeline, options);
+        return data_loading::load_input_data_with_columns(pipeline, policy, columns).map(Some);
     }
 
     if sink == planner::SinkPolicy::StreamingFile {
@@ -1936,20 +2906,93 @@ fn row_offset_to_i64(offset: usize) -> Result<i64, ExecutorError> {
     })
 }
 
+/// Native file sink bounds: the writer defaults, with caller-requested overrides.
+///
+/// The execution sink admits an output against the requested bounds first; the
+/// writer applies its own bounds afterwards, so both must honor the same request.
+fn native_file_sink_limits(options: &ExecutionOptions) -> data_format::NativeFileSinkLimits {
+    let defaults = data_format::NativeFileSinkLimits::default();
+    data_format::NativeFileSinkLimits {
+        max_rows: options.max_output_rows.unwrap_or(defaults.max_rows),
+        max_estimated_bytes: options
+            .max_output_estimated_bytes
+            .unwrap_or(defaults.max_estimated_bytes),
+        ..defaults
+    }
+}
+
+/// Streaming file sink bounds: the writer defaults, with caller-requested overrides.
+fn streaming_file_sink_limits(
+    options: &ExecutionOptions,
+) -> crate::streaming::writer::StreamingSinkLimits {
+    let defaults = crate::streaming::writer::StreamingSinkLimits::default();
+    crate::streaming::writer::StreamingSinkLimits {
+        max_rows: options.max_output_rows.unwrap_or(defaults.max_rows),
+        max_estimated_bytes: options
+            .max_output_estimated_bytes
+            .unwrap_or(defaults.max_estimated_bytes),
+        ..defaults
+    }
+}
+
 fn publish_execution_sink_output(
     pipeline: &Pipeline,
     result: &ExecutionResult,
-    sink: planner::SinkPolicy,
-    allow_overwrite: bool,
-) -> Result<(), ExecutorError> {
-    match sink {
-        planner::SinkPolicy::Memory => Ok(()),
-        planner::SinkPolicy::NativeFile => write_native_output(pipeline, result, allow_overwrite),
-        planner::SinkPolicy::StreamingFile => write_streaming_output(pipeline, result),
-        planner::SinkPolicy::ProviderEndpoint => Err(ExecutorError::UnsupportedFeature(
-            "provider endpoint sink dispatch is not configured on the pipeline executor path"
-                .to_string(),
-        )),
+    plan: &planner::ExecutionSinkPlan,
+    options: &ExecutionOptions,
+) -> Result<
+    Option<seaglass_registry_model::ExecutionReceipt>,
+    crate::provider_execution::ProviderSinkError,
+> {
+    match plan.policy {
+        planner::SinkPolicy::Memory => Ok(None),
+        planner::SinkPolicy::NativeFile => {
+            let exported = write_native_output(
+                pipeline,
+                result,
+                plan.allow_overwrite,
+                native_file_sink_limits(options),
+            )?;
+            // The execution receipt is built from this sink plan after publication.
+            debug_assert_eq!(
+                exported.csv_formula_policy.is_some(),
+                plan.format == seaglass_registry_model::SharedSinkFormat::Csv
+            );
+            Ok(None)
+        }
+        planner::SinkPolicy::StreamingFile => {
+            write_streaming_output(pipeline, result, streaming_file_sink_limits(options))
+                .map(|()| None)
+                .map_err(Into::into)
+        }
+        planner::SinkPolicy::ProviderEndpoint => {
+            let endpoint = pipeline.io.sink_endpoint().ok_or_else(|| {
+                ExecutorError::Configuration("provider sink endpoint is missing".into())
+            })?;
+            let host = options.provider_host.as_ref().ok_or_else(|| {
+                ExecutorError::Configuration("provider sink requires an authorized host".into())
+            })?;
+            crate::provider_execution::write_sink_with_plan_detailed_with_batch(
+                endpoint,
+                host,
+                &result.output,
+                plan,
+                provider_stream_batch_rows(options),
+            )
+            .map(Some)
+        }
+    }
+}
+
+pub(crate) fn provider_stream_batch_rows(options: &ExecutionOptions) -> Option<usize> {
+    let config = options.streaming_config.as_ref()?;
+    let default_chunk = crate::streaming::StreamingConfig::default().chunk_size;
+    if config.enabled || config.chunk_size != default_chunk {
+        usize::try_from(config.chunk_size)
+            .ok()
+            .filter(|&rows| rows > 0)
+    } else {
+        None
     }
 }
 
@@ -1957,18 +3000,19 @@ fn write_native_output(
     pipeline: &Pipeline,
     result: &ExecutionResult,
     allow_overwrite: bool,
-) -> Result<(), ExecutorError> {
-    debug_assert!(pipeline.io.output_file.is_some());
+    limits: data_format::NativeFileSinkLimits,
+) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError> {
+    debug_assert!(pipeline.io.output_file().is_some());
     let mut output = result.output.as_ref().clone();
-    data_format::save_output_with_overwrite(&mut output, pipeline, allow_overwrite)
+    data_format::save_output_with_overwrite(&mut output, pipeline, allow_overwrite, limits)
 }
 
 fn write_streaming_output(
     pipeline: &Pipeline,
     result: &ExecutionResult,
+    limits: crate::streaming::writer::StreamingSinkLimits,
 ) -> Result<(), ExecutorError> {
-    let limits = crate::streaming::writer::StreamingSinkLimits::default();
-    let mut writer = streaming_writer_for_pipeline(pipeline)?;
+    let mut writer = streaming_writer_for_pipeline(pipeline, limits)?;
     let output_df = result.output.as_ref();
     for chunk in streaming_output_row_chunks(output_df.height(), limits.max_chunk_rows)? {
         let output_chunk = output_df.slice(chunk.offset, chunk.len);
@@ -1978,23 +3022,54 @@ fn write_streaming_output(
     Ok(())
 }
 
-fn streaming_writer_for_pipeline(
+fn streaming_writer_for_source_bounded_pipeline(
     pipeline: &Pipeline,
+    limits: crate::streaming::writer::StreamingSinkLimits,
 ) -> Result<crate::streaming::writer::StreamingWriter, ExecutorError> {
-    let output_file = pipeline.io.output_file.as_ref().ok_or_else(|| {
+    if pipeline.io.output_format.as_str() != "parquet" {
+        return streaming_writer_for_pipeline(pipeline, limits);
+    }
+    let output_file = pipeline.io.output_file().ok_or_else(|| {
         ExecutorError::Configuration("No output file specified for streaming mode".to_string())
     })?;
-    let output_path = RelativeOutputPath::try_from(output_file.as_str())?;
+    let output_path = RelativeOutputPath::try_from(output_file)?;
     ensure_output_directory(&output_path)?;
-    crate::streaming::writer::StreamingWriter::new_native_with_limits(
+    crate::streaming::writer::StreamingWriter::new_source_bounded_parquet(
         output_path,
-        pipeline.io.output_format.as_str(),
-        crate::streaming::writer::StreamingSinkLimits::default(),
+        limits,
+        pipeline.io.parquet_options.map_or(
+            seaglass_kernel::pipeline::config::ParquetCompression::Snappy,
+            |options| options.compression,
+        ),
     )
 }
 
-// AIDEV-NOTE: prepare_pipeline_for_execution, print_execution_reports removed —
-// replaced by PipelineOrchestrator.
+fn streaming_writer_for_pipeline(
+    pipeline: &Pipeline,
+    limits: crate::streaming::writer::StreamingSinkLimits,
+) -> Result<crate::streaming::writer::StreamingWriter, ExecutorError> {
+    let output_file = pipeline.io.output_file().ok_or_else(|| {
+        ExecutorError::Configuration("No output file specified for streaming mode".to_string())
+    })?;
+    let output_path = RelativeOutputPath::try_from(output_file)?;
+    let delimiter = if pipeline.io.output_format.as_str() == "csv" {
+        data_loading::pipeline_csv_delimiter(&pipeline.io.delimiter)?
+    } else {
+        b','
+    };
+    ensure_output_directory(&output_path)?;
+    crate::streaming::writer::StreamingWriter::new_native_with_io_options(
+        output_path,
+        pipeline.io.output_format.as_str(),
+        limits,
+        delimiter,
+        pipeline.io.parquet_options.map_or(
+            seaglass_kernel::pipeline::config::ParquetCompression::Snappy,
+            |options| options.compression,
+        ),
+        pipeline.io.excel_sheet_name.as_deref(),
+    )
+}
 
 /// Imperative shell: apply transformations to a node and return the result (legacy API compatibility).
 ///
@@ -2036,7 +3111,97 @@ pub fn reapply_node_transformations_at(
         "node index should be within pipeline bounds"
     );
 
+    // A one-node reapply has no fresh per-run output map: retained branch frames
+    // must not be consumed after their source's most recent execution failed.
+    if let Some(
+        crate::InputSource::Node(source_id) | crate::InputSource::NodeUnmatched(source_id),
+    ) = pipeline.pipeline.get(node_n).map(|node| &node.input_source)
+    {
+        if pipeline.get_node_by_id(source_id).is_some_and(|source| {
+            matches!(
+                source.execution_state,
+                seaglass_types::pipeline::NodeExecutionState::Error(_)
+            )
+        }) {
+            return Err(ExecutorError::NodeDependency(format!(
+                "Source node '{source_id}' failed its most recent execution"
+            )));
+        }
+    }
+
     let input_df = get_node_input_dataframe(pipeline, node_n)?;
+    let join_df = {
+        let node = pipeline
+            .pipeline
+            .get(node_n)
+            .ok_or_else(|| ExecutorError::NodeDependency("Node not found".to_string()))?;
+        if node.has_enabled_join() {
+            if let Some(crate::InputSource::NodeUnmatched(join_id)) = &node.join_source {
+                if pipeline.get_node_by_id(join_id).is_some_and(|source| {
+                    matches!(
+                        source.execution_state,
+                        seaglass_types::pipeline::NodeExecutionState::Error(_)
+                    )
+                }) {
+                    return Err(ExecutorError::PipelineExecution(format!(
+                        "Node '{join_id}' has no split unmatched output for node '{}'",
+                        node.name
+                    )));
+                }
+            }
+            node_execution::resolve_join_input(pipeline, node, |id| {
+                pipeline.get_node_by_id(id).and_then(|source| {
+                    if matches!(
+                        source.execution_state,
+                        seaglass_types::pipeline::NodeExecutionState::Error(_)
+                    ) {
+                        None
+                    } else {
+                        source.output_df.clone()
+                    }
+                })
+            })?
+        } else {
+            None
+        }
+    };
+    // Reapply runs one node at a time. Supply the materialized outputs of
+    // SqlQuery's declared table sources just as full pipeline execution does.
+    let mut context = crate::lazy_execution::ExecutionContext::new_at(now_utc);
+    if let Some(node) = pipeline.pipeline.get(node_n) {
+        let mut outputs = std::collections::HashMap::new();
+        for transformation in &node.transformations {
+            if !transformation.enabled
+                || transformation.type_name != seaglass_types::parsed::TransformationType::SqlQuery
+            {
+                continue;
+            }
+            if let Some(ids) = seaglass_types::pipeline::transformation::additional_table_node_ids(
+                transformation,
+                "additional_tables",
+            ) {
+                for id in ids {
+                    if let Some(frame) = pipeline.get_node_by_id(&id).and_then(|source| {
+                        // A direct reapply must not register a previous output
+                        // from a source whose most recent execution failed.
+                        if matches!(
+                            source.execution_state,
+                            seaglass_types::pipeline::NodeExecutionState::Error(_)
+                        ) {
+                            None
+                        } else {
+                            source.output_df.as_ref()
+                        }
+                    }) {
+                        outputs.entry(id).or_insert_with(|| frame.clone());
+                    }
+                }
+            }
+        }
+        if !outputs.is_empty() {
+            context.node_outputs = std::sync::Arc::new(outputs);
+        }
+    }
 
     debug!(
         "reapply_node_transformations: node={} input={}x{}",
@@ -2050,14 +3215,7 @@ pub fn reapply_node_transformations_at(
         .get_mut(node_n)
         .ok_or_else(|| ExecutorError::NodeDependency("Node not found".to_string()))?;
 
-    debug_assert!(!node.id.is_empty(), "node id should not be empty");
-
-    let output_df_shared = apply_node_processing(
-        node,
-        input_df,
-        None, // reapply does not support Join nodes
-        &crate::lazy_execution::ExecutionContext::new_at(now_utc),
-    )?;
+    let output_df_shared = apply_node_processing(node, input_df, join_df, &context)?;
 
     debug!(
         "reapply_node_transformations: node={} output={}x{}",
@@ -2089,8 +3247,97 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
     use polars::prelude::*;
+    use seaglass_platform_core::download::payload::CsvFormulaPolicy;
     use seaglass_types::parsed::TransformationType;
     use std::collections::HashMap;
+
+    #[test]
+    fn streaming_progress_needs_a_config_that_asks_for_it() {
+        let mut options = ExecutionOptions {
+            enable_streaming: true,
+            ..ExecutionOptions::default()
+        };
+        assert!(
+            !streaming_progress_enabled(&options),
+            "no streaming config means no progress reporter"
+        );
+
+        options.streaming_config = Some(crate::streaming::StreamingConfig {
+            show_progress: false,
+            ..crate::streaming::StreamingConfig::default()
+        });
+        assert!(!streaming_progress_enabled(&options));
+
+        if let Some(config) = options.streaming_config.as_mut() {
+            config.show_progress = true;
+        }
+        assert!(streaming_progress_enabled(&options));
+    }
+
+    #[test]
+    fn streaming_chunks_run_without_streaming_cache_or_parallel() {
+        // Each chunk is loaded whole, so it cannot stream or use the external cache; a
+        // streaming request is sequential, and leaving `enable_parallel` set made the chunk
+        // plan parallel while the outer plan's log said Sequential.
+        let mut options = ExecutionOptions {
+            enable_streaming: true,
+            enable_cache: true,
+            track_memory: true,
+            enable_parallel: true,
+            execution_facts: Some(planner::ExecutionFacts::default()),
+            ..ExecutionOptions::default()
+        };
+        options.streaming_config = Some(options.effective_streaming_config().into_owned());
+
+        let chunk = source_bounded_chunk_options(&options);
+
+        assert!(!chunk.enable_streaming);
+        assert!(chunk.streaming_config.is_none());
+        assert!(!chunk.enable_cache);
+        assert!(!chunk.track_memory);
+        assert!(!chunk.enable_parallel);
+        assert!(chunk.execution_facts.is_none());
+    }
+
+    #[test]
+    fn provider_sink_audit_fact_uses_published_digest_not_submitted_digest() {
+        use seaglass_registry_model::{CacheDecision, ExecutionMode, ExecutionReceiptStatus};
+        let mut receipt = seaglass_registry_model::ExecutionReceipt {
+            provider: "host".into(),
+            provider_version: "1".into(),
+            abi_version: "1".into(),
+            operation: "write".into(),
+            mode: ExecutionMode::SinkWrite,
+            product_kind: None,
+            artifact_fingerprint: None,
+            manifest_fingerprint: None,
+            policy_fingerprint: None,
+            runtime_budget_identity: None,
+            adapter_fingerprint: None,
+            params_hash: "params".into(),
+            input_schema_hash: None,
+            input_data_hash: Some("submitted".into()),
+            plan_hash: None,
+            runner_hash: None,
+            output_schema_hash: None,
+            output_data_hash: Some("published".into()),
+            capabilities_used: Vec::new(),
+            cache_decision: CacheDecision::Bypassed,
+            cache_denial_reason: None,
+            endpoint_ref: None,
+            credential_ref_hash: None,
+            idempotency_key: None,
+            transaction_ref: None,
+            status: ExecutionReceiptStatus::Succeeded,
+            diagnostics: Vec::new(),
+            provenance_edges: Vec::new(),
+        };
+        let fact = provider_artifact_fact(&receipt, planner::FileArtifactDirection::Sink);
+        assert_eq!(fact.digest_hex.as_deref(), Some("published"));
+        receipt.params_hash = "another-destination".into();
+        let other = provider_artifact_fact(&receipt, planner::FileArtifactDirection::Sink);
+        assert_ne!(fact.artifact_identity, other.artifact_identity);
+    }
 
     const BLAKE3_HEX_LEN: usize = 64;
     const MAX_INLINE_EXECUTION_PHASE_ERROR_BYTES: usize = std::mem::size_of::<usize>();
@@ -2146,9 +3393,71 @@ mod tests {
         assert!(details.facts.is_none());
     }
 
+    #[test]
+    fn reapply_rejects_failed_primary_branches_without_hiding_missing_branch_errors() {
+        use seaglass_types::pipeline::{Node, NodeExecutionState};
+
+        let source_id: seaglass_kernel::pipeline::NodeId =
+            ("source").try_into().expect("valid source ID");
+        let timestamp = Utc.with_ymd_and_hms(2026, 4, 10, 0, 0, 0).unwrap();
+        for unmatched in [false, true] {
+            let mut source = Node::new(source_id.clone(), "Source");
+            let retained =
+                std::sync::Arc::new(df!("name" => &["stale"]).expect("retained source rows"));
+            let mut consumer = Node::new(
+                ("consumer").try_into().expect("valid consumer ID"),
+                "Consumer",
+            );
+            consumer.input_source = if unmatched {
+                crate::InputSource::NodeUnmatched(source_id.clone())
+            } else {
+                crate::InputSource::Node(source_id.clone())
+            };
+            let mut pipeline = Pipeline::with_nodes(vec![source.clone(), consumer.clone()]);
+
+            // A missing source and a present source without this branch still
+            // report the resolver's original, distinct dependency errors.
+            pipeline.pipeline[1].input_source = if unmatched {
+                crate::InputSource::NodeUnmatched(("absent").try_into().expect("valid absent ID"))
+            } else {
+                crate::InputSource::Node(("absent").try_into().expect("valid absent ID"))
+            };
+            let missing = reapply_node_transformations_at(&mut pipeline, 1, timestamp)
+                .expect_err("missing source must remain an error");
+            assert!(matches!(
+                missing,
+                ExecutorError::NodeDependency(message) if message == "Source node not found"
+            ));
+            pipeline.pipeline[1].input_source = consumer.input_source.clone();
+            let no_branch = reapply_node_transformations_at(&mut pipeline, 1, timestamp)
+                .expect_err("missing branch must remain an error");
+            let expected = if unmatched {
+                "Source node has no split unmatched output"
+            } else {
+                "Source node has no output"
+            };
+            assert!(matches!(
+                no_branch,
+                ExecutorError::NodeDependency(message) if message == expected
+            ));
+
+            source.execution_state = NodeExecutionState::Error("most recent run failed".into());
+            source.output_df = Some(retained.clone());
+            source.split_unmatched_df = Some(retained);
+            pipeline.pipeline[0] = source;
+            let failed = reapply_node_transformations_at(&mut pipeline, 1, timestamp)
+                .expect_err("failed source must not supply retained branch rows");
+            assert!(matches!(
+                failed,
+                ExecutorError::NodeDependency(message) if message.contains("Source node 'source' failed")
+            ));
+            assert!(pipeline.pipeline[1].output_df.is_none());
+        }
+    }
+
     fn sql_now_pipeline() -> Pipeline {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("sql_now", "SQL now");
+        let mut node = Node::new(("sql_now").try_into().expect("valid fixture ID"), "SQL now");
         node.transformations.push(Transformation {
             type_name: TransformationType::SqlQuery,
             enabled: true,
@@ -2200,35 +3509,6 @@ mod tests {
         )
         .expect("pipeline should execute with caller-supplied options")
         .receipt
-    }
-
-    fn cached_sql_now_options(cache_dir: &std::path::Path) -> ExecutionOptions {
-        let mut options = ExecutionOptions::default();
-        let config = crate::cache::CacheConfig {
-            cache_dir: cache_dir.to_path_buf(),
-            max_size_mb: 32,
-            expiration_seconds: 3_600,
-            compress: true,
-        };
-        let adapter = crate::cache::NativeCacheAdapter::new(config)
-            .expect("native SQL cache should initialize");
-        options.enable_cache = true;
-        options.cache = crate::cache::provider::CacheCapability::enabled(adapter);
-        options
-    }
-
-    fn run_cached_sql_now(
-        cache_dir: &std::path::Path,
-        execution_timestamp: DateTime<Utc>,
-    ) -> ExecutionResult {
-        let input = df!("value" => [1i64]).expect("input DataFrame should build");
-        execute_pipeline_with_options_at(
-            &mut sql_now_pipeline(),
-            Some(input),
-            cached_sql_now_options(cache_dir),
-            execution_timestamp,
-        )
-        .expect("cached pipeline should execute with explicit timestamp")
     }
 
     #[test]
@@ -2323,16 +3603,6 @@ mod tests {
         assert!(pipeline.pipeline[0].output_df.is_none());
     }
 
-    fn execution_time_cell(result: &ExecutionResult) -> String {
-        result
-            .output
-            .column("execution_time")
-            .expect("SQL output should contain execution_time")
-            .get(0)
-            .expect("timestamp cell should exist")
-            .to_string()
-    }
-
     #[test]
     fn fixed_execution_timestamp_controls_sql_now() {
         let first_timestamp = Utc
@@ -2361,17 +3631,18 @@ mod tests {
 
         let first = run_sql_now_receipt(execution_timestamp);
         let replay = run_sql_now_receipt(execution_timestamp);
-        let serialized = serde_json::to_string(&first).expect("receipt should serialize");
 
         assert_eq!(first, replay);
-        assert_eq!(first.schema_version, 1);
+        assert_eq!(
+            first.schema_version,
+            audit_receipt::EXECUTION_RECEIPT_SCHEMA_VERSION
+        );
         assert_eq!(
             first.output_digest.algorithm,
             audit_receipt::AUDIT_DIGEST_ALGORITHM
         );
         assert_eq!(first.output_digest.hex.len(), BLAKE3_HEX_LEN);
         assert_eq!(first.nodes.len(), 1);
-        assert!(serialized.contains("output_cache_key_u64"));
     }
 
     #[test]
@@ -2386,7 +3657,6 @@ mod tests {
         let first = run_sql_now_receipt_with_options(execution_timestamp, options.clone());
         let replay = run_sql_now_receipt_with_options(execution_timestamp, options);
         let compatibility = run_sql_now_receipt(execution_timestamp);
-        let serialized = serde_json::to_string(&first).expect("receipt should serialize");
 
         assert_eq!(first.execution_timestamp, replay.execution_timestamp);
         assert_eq!(
@@ -2395,36 +3665,6 @@ mod tests {
         );
         assert!(first.options.require_explicit_execution_timestamp);
         assert!(!compatibility.options.require_explicit_execution_timestamp);
-        assert!(serialized.contains("require_explicit_execution_timestamp"));
-    }
-
-    #[test]
-    fn fixed_replay_with_sql_time_and_warm_cache_has_stable_receipt() {
-        let cache_dir = tempfile::tempdir().expect("cache tempdir should be created");
-        let execution_timestamp = Utc
-            .with_ymd_and_hms(2024, 1, 2, 3, 4, 5)
-            .single()
-            .expect("fixed timestamp should be valid");
-
-        let warmup = run_cached_sql_now(cache_dir.path(), execution_timestamp);
-        let first_replay = run_cached_sql_now(cache_dir.path(), execution_timestamp);
-        let second_replay = run_cached_sql_now(cache_dir.path(), execution_timestamp);
-
-        assert_eq!(warmup.cache_hits, 0);
-        assert_eq!(warmup.cache_misses, 1);
-        assert_eq!(first_replay.cache_hits, 1);
-        assert_eq!(second_replay.cache_hits, 1);
-        assert_eq!(
-            execution_time_cell(&first_replay),
-            execution_time_cell(&second_replay)
-        );
-        assert_eq!(
-            first_replay.receipt.output_digest,
-            second_replay.receipt.output_digest
-        );
-        assert_eq!(first_replay.receipt, second_replay.receipt);
-        assert_eq!(first_replay.receipt.cache_hits, 1);
-        assert_eq!(first_replay.receipt.cache_misses, 0);
     }
 
     #[test]
@@ -2489,7 +3729,9 @@ mod tests {
         std::fs::write(&input_path, b"abcdefghijklmnopqrstuvwxy")
             .expect("input file should be written");
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec![input_path.to_string_lossy().to_string()];
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .to_string()]);
         let options = ExecutionOptions {
             streaming_config: Some(crate::streaming::StreamingConfig {
                 chunk_size: 10,
@@ -2551,15 +3793,22 @@ mod tests {
         let (output_path, relative_output_path) = relative_execution_output(&dir, "output.csv");
         std::fs::write(&input_path, b"value\n1\n2\n").expect("input file should be written");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.input_files = vec![input_path.to_string_lossy().to_string()];
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Csv;
-        pipeline.io.output_file = Some(relative_output_path.clone());
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .to_string()]);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path.clone());
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
 
         let result =
             execute_pipeline_with_options(&mut pipeline, None, ExecutionOptions::default())
                 .expect("file-backed pipeline should execute");
 
+        assert_eq!(
+            result.receipt.plan.csv_formula_policy,
+            Some(CsvFormulaPolicy::Escape)
+        );
         assert!(output_path.exists(), "native sink should publish output");
         assert_eq!(result.receipt.facts.file_artifacts.len(), 2);
         let source = result
@@ -2606,6 +3855,312 @@ mod tests {
     }
 
     #[test]
+    fn csv_export_effect_records_published_policy_with_non_csv_primary_sink() {
+        let dir = execution_sink_temp_dir();
+        let (csv_path, csv_relative) = relative_execution_output(&dir, "effect.csv");
+        let (json_path, json_relative) = relative_execution_output(&dir, "effect.json");
+        let (primary_path, primary_relative) = relative_execution_output(&dir, "primary.parquet");
+        let run = || {
+            let mut pipeline = passthrough_pipeline();
+            pipeline.io.output =
+                seaglass_kernel::pipeline::OutputEndpoint::File(primary_relative.clone());
+            pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+            for (format, relative) in [("csv", &csv_relative), ("json", &json_relative)] {
+                let mut params = HashMap::from([
+                    ("output_path".to_string(), relative.clone()),
+                    ("format".to_string(), format.to_string()),
+                ]);
+                if format == "csv" {
+                    params.insert("csv_delimiter".to_string(), "comma".to_string());
+                }
+                pipeline.pipeline[0].transformations.push(Transformation {
+                    type_name: TransformationType::Export,
+                    enabled: true,
+                    params: Some(params),
+                    ..Default::default()
+                });
+            }
+            execute_pipeline_with_options(
+                &mut pipeline,
+                Some(df!("text" => ["=SUM(1,2)", "-command"], "count" => [-7_i64, 2]).unwrap()),
+                ExecutionOptions {
+                    execution_timestamp: Some(fixed_replay_timestamp()),
+                    ..Default::default()
+                },
+            )
+            .expect("export effects and primary sink should publish")
+            .receipt
+        };
+        let first = run();
+        let rows: Vec<_> = csv::Reader::from_path(&csv_path)
+            .unwrap()
+            .records()
+            .map(|row| row.unwrap())
+            .collect();
+        assert_eq!(rows[0].get(0), Some("'=SUM(1,2)"));
+        assert_eq!(rows[0].get(1), Some("-7"));
+        assert_eq!(rows[1].get(0), Some("'-command"));
+        assert_eq!(first.plan.csv_formula_policy, None);
+        assert_eq!(first.export_effects.len(), 2);
+        assert_eq!(first.export_effects[0].format, "csv");
+        assert_eq!(
+            first.export_effects[0].csv_formula_policy,
+            Some(CsvFormulaPolicy::Escape)
+        );
+        assert_eq!(first.export_effects[0].node_index, 0);
+        assert_eq!(first.export_effects[0].transformation_index, 0);
+        assert_eq!(first.export_effects[1].format, "json");
+        assert_eq!(first.export_effects[1].csv_formula_policy, None);
+        assert_eq!(first.export_effects[1].transformation_index, 1);
+        assert!(json_path.exists());
+        assert!(primary_path.exists());
+        let serialized = serde_json::to_value(&first).expect("receipt JSON");
+        assert_eq!(
+            serialized["export_effects"][0]["csv_formula_policy"],
+            "escape"
+        );
+        std::fs::remove_file(csv_path).unwrap();
+        std::fs::remove_file(json_path).unwrap();
+        std::fs::remove_file(primary_path).unwrap();
+        let replay = run();
+        assert_eq!(first.run_id, replay.run_id);
+        assert_eq!(first, replay);
+    }
+
+    #[test]
+    fn failed_export_does_not_erase_prior_published_effect_or_claim_rollback() {
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_path) =
+            relative_execution_output(&dir, "published-before-error.csv");
+        let mut pipeline = passthrough_pipeline();
+        for _ in 0..2 {
+            pipeline.pipeline[0].transformations.push(Transformation {
+                type_name: TransformationType::Export,
+                enabled: true,
+                params: Some(HashMap::from([
+                    ("output_path".to_string(), relative_path.clone()),
+                    ("format".to_string(), "csv".to_string()),
+                    ("csv_delimiter".to_string(), "comma".to_string()),
+                ])),
+                ..Default::default()
+            });
+        }
+        let failure = execute_pipeline_with_failure_receipt(
+            &mut pipeline,
+            Some(df!("text" => ["=SUM(1,2)"]).unwrap()),
+            ExecutionOptions {
+                execution_timestamp: Some(fixed_replay_timestamp()),
+                ..Default::default()
+            },
+        )
+        .expect_err("second export must reject overwrite");
+        let ExecutionFailureReceiptError::Failure(failure) = failure else {
+            panic!("execution failure should include an audit receipt");
+        };
+        assert!(
+            output_path.exists(),
+            "first export publication cannot be rolled back"
+        );
+        assert_eq!(failure.receipt.failed_phase, "execution");
+        assert_eq!(failure.receipt.export_effects.len(), 1);
+        assert_eq!(failure.receipt.export_effects[0].transformation_index, 0);
+        assert_eq!(
+            failure.receipt.export_effects[0].csv_formula_policy,
+            Some(CsvFormulaPolicy::Escape)
+        );
+    }
+
+    #[test]
+    fn configured_but_disabled_csv_export_is_not_a_published_effect() {
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_path) = relative_execution_output(&dir, "disabled.csv");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.pipeline[0].transformations.push(Transformation {
+            type_name: TransformationType::Export,
+            enabled: false,
+            params: Some(HashMap::from([
+                ("output_path".to_string(), relative_path),
+                ("format".to_string(), "csv".to_string()),
+                ("csv_delimiter".to_string(), "comma".to_string()),
+            ])),
+            ..Default::default()
+        });
+        let result = execute_pipeline_with_options(
+            &mut pipeline,
+            Some(df!("text" => ["=SUM(1,2)"]).unwrap()),
+            ExecutionOptions {
+                execution_timestamp: Some(fixed_replay_timestamp()),
+                ..Default::default()
+            },
+        )
+        .expect("disabled export should not run");
+        assert!(!output_path.exists());
+        assert!(result.receipt.export_effects.is_empty());
+        assert_eq!(result.receipt.plan.csv_formula_policy, None);
+    }
+
+    #[test]
+    fn csv_sink_receipt_policy_and_run_identity_replay_with_fixed_inputs() {
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_output_path) = relative_execution_output(&dir, "replay.csv");
+        let run = || {
+            let mut pipeline = passthrough_pipeline();
+            pipeline.io.output =
+                seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path.clone());
+            pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+            execute_pipeline_with_options(
+                &mut pipeline,
+                Some(df!("value" => ["=SUM(1,2)", "plain"]).expect("input frame")),
+                ExecutionOptions {
+                    execution_timestamp: Some(fixed_replay_timestamp()),
+                    ..ExecutionOptions::default()
+                },
+            )
+            .expect("CSV sink should execute")
+            .receipt
+        };
+        let first = run();
+        let published = std::fs::read_to_string(&output_path).expect("published CSV");
+        let decoded = csv::Reader::from_reader(published.as_bytes())
+            .records()
+            .next()
+            .expect("CSV result row")
+            .expect("decode CSV result");
+        assert_eq!(decoded.get(0), Some("'=SUM(1,2)"));
+        assert_eq!(
+            first.plan.csv_formula_policy,
+            Some(CsvFormulaPolicy::Escape)
+        );
+        let serialized_plan = serde_json::to_value(&first.plan).expect("serialize receipt plan");
+        assert_eq!(serialized_plan["csv_formula_policy"], "escape");
+        let decoded_plan: audit_receipt::ExecutionPlanReceipt =
+            serde_json::from_value(serialized_plan).expect("decode receipt plan");
+        assert_eq!(decoded_plan, first.plan);
+        std::fs::remove_file(&output_path).expect("remove first replay output");
+        let replay = run();
+        assert_eq!(first.run_id, replay.run_id);
+        assert_eq!(first, replay);
+    }
+
+    #[test]
+    fn csv_source_matches_eager_header_and_malformed_boundaries() {
+        for (content, has_header) in [("name,value\n", true), ("1,alice\n2,bob\n", false)] {
+            let eager = data_loading::load_csv_from_bytes(content.as_bytes(), has_header)
+                .expect("supported CSV should parse eagerly");
+            let mut source = SourceBoundedCsvSource::from_reader(
+                std::io::Cursor::new(content.as_bytes()),
+                has_header,
+                b',',
+                1,
+            )
+            .expect("same CSV should open incrementally");
+            let mut rows = 0;
+            while let Some(chunk) = source.next_chunk().expect("bounded CSV chunk should parse") {
+                assert_eq!(chunk.schema(), eager.schema());
+                rows += chunk.height();
+            }
+            assert_eq!(rows, eager.height());
+        }
+        for (content, has_header) in [("", false), ("name,value\nalice,1,unexpected\n", true)] {
+            assert!(
+                data_loading::load_csv_from_bytes(content.as_bytes(), has_header).is_err(),
+                "eager should reject malformed/empty CSV"
+            );
+            let bounded = SourceBoundedCsvSource::from_reader(
+                std::io::Cursor::new(content.as_bytes()),
+                has_header,
+                b',',
+                1,
+            );
+            assert!(
+                bounded.is_err(),
+                "bounded source should reject the same CSV"
+            );
+        }
+    }
+
+    #[test]
+    fn csv_source_reads_input_once_across_many_chunks_with_stable_schema() {
+        struct CountingReader<R> {
+            input: R,
+            bytes_read: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        }
+        impl<R: std::io::Read> std::io::Read for CountingReader<R> {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                let count = self.input.read(buffer)?;
+                self.bytes_read
+                    .fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+                Ok(count)
+            }
+        }
+        let mut input = String::from("value,note\n");
+        for index in 0..2_000 {
+            input.push_str(&format!("{index},row-{index}\n"));
+        }
+        let bytes_read = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut source = SourceBoundedCsvSource::from_reader(
+            CountingReader {
+                input: std::io::Cursor::new(input.as_bytes()),
+                bytes_read: std::sync::Arc::clone(&bytes_read),
+            },
+            true,
+            b',',
+            7,
+        )
+        .expect("bounded CSV source should open");
+        let mut rows = 0;
+        let mut chunks = 0;
+        while let Some(frame) = source.next_chunk().expect("CSV chunk should parse") {
+            assert_eq!(
+                frame.column("value").expect("stable column").dtype(),
+                &polars::prelude::DataType::Int64
+            );
+            rows += frame.height();
+            chunks += 1;
+        }
+        assert_eq!(rows, 2_000);
+        assert!(chunks > 200);
+        assert_eq!(
+            bytes_read.load(std::sync::atomic::Ordering::Relaxed),
+            input.len(),
+            "source must not reopen or reread prefixes per chunk"
+        );
+    }
+
+    #[test]
+    fn csv_source_keeps_crlf_pair_when_read_block_ends_between_them() {
+        const SAMPLE_ROWS: usize = CSV_SOURCE_SCHEMA_SAMPLE_RECORDS;
+        // After the header and the schema sample, one long record's `\r` is
+        // the last byte of the first read block; its `\n` only arrives with
+        // the next refill, while chunking (not schema sampling) is scanning.
+        let mut input = String::from("value\r\n");
+        input.push_str(&"a\r\n".repeat(SAMPLE_ROWS));
+        let long_len = CSV_SOURCE_READ_BLOCK_BYTES - input.len() - 1;
+        input.push_str(&"x".repeat(long_len));
+        input.push_str("\r\nz\r\n");
+        assert_eq!(input.as_bytes()[CSV_SOURCE_READ_BLOCK_BYTES - 1], b'\r');
+        let mut source = SourceBoundedCsvSource::from_reader(
+            std::io::Cursor::new(input.into_bytes()),
+            true,
+            b',',
+            1,
+        )
+        .expect("bounded CSV source should open");
+        let mut lengths = Vec::new();
+        while let Some(frame) = source.next_chunk().expect("CSV chunk should parse") {
+            let column = frame.column("value").expect("value column");
+            let values = column.str().expect("string column");
+            lengths.extend(values.iter().map(|value| value.map(str::len)));
+        }
+        assert_eq!(
+            lengths.len(),
+            SAMPLE_ROWS + 2,
+            "a split CRLF must not add an empty row"
+        );
+        assert_eq!(lengths[SAMPLE_ROWS..], [Some(long_len), Some(1)]);
+    }
+
+    #[test]
     fn source_bounded_accumulator_summarizes_preview_without_retaining_chunks() {
         const PREVIEW_ROW_LIMIT: usize = 1;
         const EXPECTED_ROW_COUNT: u64 = 3;
@@ -2645,6 +4200,489 @@ mod tests {
     }
 
     #[test]
+    fn prepared_csv_stage_preserves_new_destination_on_receipt_failure() {
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_output_path) = relative_execution_output(&dir, "sentinel.csv");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.delimiter = ",".to_string();
+        let mut writer = streaming_writer_for_pipeline(&pipeline, Default::default())
+            .expect("CSV writer should open");
+        let chunk = df!("value" => [1_i64]).expect("chunk fixture");
+        writer.write_chunk(&chunk).expect("CSV chunk should stage");
+        let prepared = writer
+            .prepare_source_bounded()
+            .expect("CSV stage should flush without publishing");
+        let stage_path = prepared
+            .staged_path()
+            .expect("prepared CSV retains its stage")
+            .to_path_buf();
+        assert!(stage_path.exists());
+        assert!(!output_path.exists(), "preparation must not publish output");
+        std::fs::write(&output_path, b"sentinel\n").expect("seed destination after preparation");
+
+        let options = ExecutionOptions::default();
+        let facts = planner::ExecutionFacts::default();
+        let plan = planner::build_execution_plan(&pipeline, &options, &facts)
+            .expect("receipt planning should succeed");
+        let receipt_error =
+            audit_receipt::build_execution_receipt(audit_receipt::ExecutionReceiptInput {
+                pipeline: &pipeline,
+                final_output: &SharedDataFrame::from(DataFrame::empty()),
+                options: &options,
+                facts: &facts,
+                plan: &plan,
+                cache: audit_receipt::CacheAuditSummary { hits: 0, misses: 0 },
+                diagnostics: &[],
+                digest_memo: &frame_digest::FrameDigestMemo::new(),
+                streamed_output_digest: None,
+                export_effects: &[],
+                rejected_rows: &[],
+            })
+            .expect_err("missing semantic timestamp must reject receipt before commit");
+        assert!(matches!(
+            receipt_error,
+            audit_receipt::AuditReceiptError::MissingExecutionTimestamp
+        ));
+        drop(prepared);
+        assert_eq!(
+            std::fs::read(&output_path).expect("sentinel stays readable"),
+            b"sentinel\n"
+        );
+        assert!(!stage_path.exists(), "receipt failure left a CSV stage");
+    }
+
+    #[test]
+    fn prepared_csv_commit_rejects_new_destination_without_clobbering_it() {
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_output_path) = relative_execution_output(&dir, "race.csv");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.delimiter = ",".to_string();
+        let mut writer = streaming_writer_for_pipeline(&pipeline, Default::default())
+            .expect("CSV writer should open");
+        writer
+            .write_chunk(&df!("value" => [1_i64]).expect("chunk fixture"))
+            .expect("CSV chunk should stage");
+        let prepared = writer
+            .prepare_source_bounded()
+            .expect("CSV stage should flush without publishing");
+        let stage_path = prepared
+            .staged_path()
+            .expect("prepared CSV retains its stage")
+            .to_path_buf();
+        std::fs::write(&output_path, b"sentinel\n").expect("simulate concurrent sink creation");
+        let error = prepared
+            .commit()
+            .expect_err("commit must not replace a destination created after preparation");
+        assert!(matches!(error, ExecutorError::OutputPathRejected { .. }));
+        assert_eq!(
+            std::fs::read(&output_path).expect("sentinel stays readable"),
+            b"sentinel\n"
+        );
+        assert!(!stage_path.exists(), "failed commit left a CSV stage");
+    }
+
+    #[test]
+    fn prepared_parquet_commit_rejects_new_destination_without_clobbering_it() {
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_output) = relative_execution_output(&dir, "race.parquet");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        let mut writer =
+            streaming_writer_for_source_bounded_pipeline(&pipeline, Default::default())
+                .expect("Parquet writer");
+        writer
+            .write_chunk(&df!("value" => [1_i64]).unwrap())
+            .expect("stage Parquet row group");
+        let prepared = writer
+            .prepare_source_bounded()
+            .expect("finish and sync Parquet footer");
+        let stage_path = prepared.staged_path().expect("stage path").to_path_buf();
+        assert!(!output_path.exists(), "preparation must not publish");
+        std::fs::write(&output_path, b"sentinel\n").expect("simulate concurrent destination");
+        assert!(matches!(
+            prepared.commit(),
+            Err(ExecutorError::OutputPathRejected { .. })
+        ));
+        assert_eq!(std::fs::read(&output_path).unwrap(), b"sentinel\n");
+        assert!(
+            !stage_path.exists(),
+            "failed commit must clean the staged Parquet file"
+        );
+    }
+
+    #[test]
+    fn source_bounded_parquet_schema_mismatch_cleans_staged_output() {
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_output) = relative_execution_output(&dir, "schema.parquet");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        let mut writer =
+            streaming_writer_for_source_bounded_pipeline(&pipeline, Default::default())
+                .expect("Parquet writer");
+        writer
+            .write_chunk(&df!("value" => [1_i64]).unwrap())
+            .expect("first schema");
+        let error = writer
+            .write_chunk(&df!("other" => [2_i64]).unwrap())
+            .expect_err("inconsistent chunk schema must reject");
+        assert!(error.to_string().contains("same schema"));
+        drop(writer);
+        assert!(!output_path.exists());
+        assert!(std::fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("streaming-tmp")
+        }));
+    }
+
+    fn write_parquet_groups(path: &Path, groups: &[DataFrame]) {
+        use polars::prelude::{ParquetCompression, ParquetWriter};
+        let file = std::fs::File::create(path).expect("create Parquet input");
+        let mut writer = ParquetWriter::new(file)
+            .with_compression(ParquetCompression::Snappy)
+            .batched(groups.first().expect("Parquet groups").schema())
+            .expect("begin Parquet fixture");
+        for group in groups {
+            writer.write_batch(group).expect("append Parquet row group");
+        }
+        writer.finish().expect("write Parquet footer");
+    }
+
+    #[test]
+    fn source_bounded_parquet_empty_input_preserves_schema_and_footer() {
+        use polars::prelude::{ParquetCompression, ParquetReader, ParquetWriter, SerReader};
+        let dir = execution_sink_temp_dir();
+        let input_path = dir.path().join("empty.parquet");
+        let file = std::fs::File::create(&input_path).unwrap();
+        let writer = ParquetWriter::new(file)
+            .with_compression(ParquetCompression::Snappy)
+            .batched(df!("age" => Vec::<i64>::new()).unwrap().schema())
+            .unwrap();
+        writer.finish().expect("empty source footer");
+        let (output_path, relative_output) =
+            relative_execution_output(&dir, "empty-output.parquet");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .into_owned()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        let result = execute_pipeline_with_options(
+            &mut pipeline,
+            None,
+            ExecutionOptions {
+                enable_streaming: true,
+                streaming_config: Some(crate::streaming::StreamingConfig::default()),
+                ..Default::default()
+            },
+        )
+        .expect("empty group list should preserve a usable schema");
+        assert_eq!(result.receipt.plan.csv_formula_policy, None);
+        let output = ParquetReader::new(std::fs::File::open(&output_path).unwrap())
+            .finish()
+            .expect("published empty Parquet footer");
+        assert_eq!(output.height(), 0);
+        assert_eq!(
+            output.column("age").unwrap().dtype(),
+            &polars::prelude::DataType::Int64
+        );
+        let ExecutionOutputContract::SourceBoundedFileSink(summary) = result.output_contract else {
+            panic!("empty Parquet must retain bounded result contract");
+        };
+        assert_eq!(summary.row_count, 0);
+    }
+
+    #[test]
+    fn source_bounded_parquet_publishes_all_groups_with_exact_receipt() {
+        use polars::prelude::{ParquetReader, SerReader};
+        let dir = execution_sink_temp_dir();
+        let input_path = dir.path().join("source.parquet");
+        let groups = [
+            df!("age" => [1_i64, 2], "label" => ["one", "two"]).unwrap(),
+            df!("age" => [3_i64, 4], "label" => ["three", "four"]).unwrap(),
+            df!("age" => [5_i64, 6], "label" => ["five", "six"]).unwrap(),
+        ];
+        write_parquet_groups(&input_path, &groups);
+        let (output_path, relative_output) = relative_execution_output(&dir, "bounded.parquet");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.pipeline[0]
+            .validations
+            .push(seaglass_types::pipeline::Validation::new(
+                "age threshold",
+                "age > 2",
+                "age below threshold",
+            ));
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .into_owned()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        pipeline.io.parquet_options = Some(seaglass_types::pipeline::config::ParquetOptions {
+            compression: seaglass_kernel::pipeline::config::ParquetCompression::Uncompressed,
+        });
+        let options = ExecutionOptions {
+            enable_streaming: true,
+            streaming_config: Some(crate::streaming::StreamingConfig {
+                chunk_size: 2,
+                ..Default::default()
+            }),
+            input_load_policy: Some(data_loading::FileLoadPolicy::new(
+                vec![dir.path().to_path_buf()],
+                1,
+            )),
+            ..Default::default()
+        };
+        let result = execute_pipeline_with_options(&mut pipeline, None, options)
+            .expect("Parquet groups should stream without whole-file byte admission");
+        let mut published = ParquetReader::new(std::fs::File::open(&output_path).unwrap());
+        let metadata = published.get_metadata().expect("finished Parquet footer");
+        assert_eq!(metadata.row_groups.len(), 3);
+        for group in &metadata.row_groups {
+            for column in group.parquet_columns() {
+                assert_eq!(
+                    column.compression(),
+                    polars_parquet::parquet::compression::Compression::Uncompressed
+                );
+            }
+        }
+        let output = published.finish().expect("published Parquet should decode");
+        assert_eq!(output.height(), 6);
+        assert_eq!(
+            output
+                .column("age")
+                .unwrap()
+                .i64()
+                .unwrap()
+                .into_no_null_iter()
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5, 6]
+        );
+        assert_eq!(
+            (0..output.height())
+                .map(|index| output.column("label").unwrap().str().unwrap().get(index))
+                .collect::<Vec<_>>(),
+            vec![
+                Some("one"),
+                Some("two"),
+                Some("three"),
+                Some("four"),
+                Some("five"),
+                Some("six")
+            ]
+        );
+        assert_eq!(output.schema(), groups[0].schema());
+        assert_eq!(result.output.height(), 0);
+        let ExecutionOutputContract::SourceBoundedFileSink(summary) = &result.output_contract
+        else {
+            panic!("Parquet sink should return bounded artifact summary");
+        };
+        assert_eq!((summary.row_count, summary.chunk_count), (6, 3));
+        assert_eq!(result.receipt.plan.streaming_mode, "source_bounded");
+        assert_eq!(
+            result.decision_report.plan.streaming_mode.mode,
+            StreamingModeCode::SourceBounded
+        );
+        assert_eq!(result.receipt.nodes[0].validation_warning_count, 2);
+        assert_eq!(
+            pipeline.pipeline[0]
+                .validation_report
+                .as_ref()
+                .unwrap()
+                .issue_counts()
+                .warnings,
+            2
+        );
+        let sink = result
+            .receipt
+            .facts
+            .file_artifacts
+            .iter()
+            .find(|artifact| artifact.direction == "sink")
+            .expect("sink receipt");
+        assert_eq!(sink.format, "parquet");
+        assert_eq!(
+            sink.digest.as_ref().map(|digest| digest.hex.as_str()),
+            Some(
+                blake3::hash(&std::fs::read(&output_path).unwrap())
+                    .to_hex()
+                    .as_str()
+            )
+        );
+    }
+
+    #[test]
+    fn source_bounded_parquet_rejects_late_validation_and_discards_stage() {
+        let dir = execution_sink_temp_dir();
+        let input_path = dir.path().join("validation.parquet");
+        write_parquet_groups(
+            &input_path,
+            &[
+                df!("age" => [1_i64, 2]).unwrap(),
+                df!("age" => [3_i64, -1]).unwrap(),
+            ],
+        );
+        let (output_path, relative_output) = relative_execution_output(&dir, "rejected.parquet");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.pipeline[0].validations.push(
+            seaglass_types::pipeline::Validation::new(
+                "positive",
+                "age > 0",
+                "age must be positive",
+            )
+            .with_mode(seaglass_types::validation::ValidationMode::Fail),
+        );
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .into_owned()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        let failure = execute_pipeline_with_failure_receipt(
+            &mut pipeline,
+            None,
+            ExecutionOptions {
+                enable_streaming: true,
+                streaming_config: Some(crate::streaming::StreamingConfig {
+                    chunk_size: 2,
+                    ..Default::default()
+                }),
+                execution_timestamp: Some(fixed_replay_timestamp()),
+                ..Default::default()
+            },
+        )
+        .expect_err("later group must fail validation before publication");
+        let (failure, report) = match failure {
+            ExecutionFailureReceiptError::FailureWithValidationReport(failure, report) => {
+                (failure, report)
+            }
+            other => panic!("validation should produce a failure receipt with findings: {other:?}"),
+        };
+        assert_eq!(failure.receipt.failed_phase, "validation");
+        assert_eq!(report.issue_counts().errors, 1);
+        assert!(!output_path.exists());
+        assert!(std::fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("streaming-tmp")
+        }));
+    }
+
+    #[test]
+    fn source_bounded_parquet_rejects_oversized_later_group_before_decode() {
+        let dir = execution_sink_temp_dir();
+        let input_path = dir.path().join("too-many-rows.parquet");
+        write_parquet_groups(
+            &input_path,
+            &[
+                df!("age" => [1_i64]).unwrap(),
+                df!("age" => [2_i64, 3]).unwrap(),
+            ],
+        );
+        let (output_path, relative_output) =
+            relative_execution_output(&dir, "not-published.parquet");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .into_owned()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        let failure = execute_pipeline_with_failure_receipt(
+            &mut pipeline,
+            None,
+            ExecutionOptions {
+                enable_streaming: true,
+                streaming_config: Some(crate::streaming::StreamingConfig {
+                    chunk_size: 1,
+                    ..Default::default()
+                }),
+                execution_timestamp: Some(fixed_replay_timestamp()),
+                ..Default::default()
+            },
+        )
+        .expect_err("row-group admission must reject oversized second group");
+        let ExecutionFailureReceiptError::Failure(failure) = failure else {
+            panic!("row-group admission should produce failure receipt");
+        };
+        assert_eq!(failure.receipt.failed_phase, "streaming_source");
+        assert!(!output_path.exists());
+        assert!(std::fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("streaming-tmp")
+        }));
+    }
+
+    #[test]
+    fn source_bounded_parquet_rejects_uncompressed_group_before_decode() {
+        let dir = execution_sink_temp_dir();
+        let input_path = dir.path().join("expanded.parquet");
+        let large = "x".repeat(1_100_000);
+        write_parquet_groups(
+            &input_path,
+            &[
+                df!("payload" => ["small"]).unwrap(),
+                df!("payload" => [large.as_str()]).unwrap(),
+            ],
+        );
+        let (output_path, relative_output) =
+            relative_execution_output(&dir, "not-published.parquet");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .into_owned()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Parquet;
+        let failure = execute_pipeline_with_failure_receipt(
+            &mut pipeline,
+            None,
+            ExecutionOptions {
+                enable_streaming: true,
+                streaming_config: Some(crate::streaming::StreamingConfig {
+                    chunk_size: 1,
+                    max_chunk_memory_mb: 1,
+                    ..Default::default()
+                }),
+                execution_timestamp: Some(fixed_replay_timestamp()),
+                ..Default::default()
+            },
+        )
+        .expect_err("compressed small but expanded oversized group must fail before decoding");
+        let ExecutionFailureReceiptError::Failure(failure) = failure else {
+            panic!("byte admission should return a failure receipt");
+        };
+        assert_eq!(failure.receipt.failed_phase, "streaming_source");
+        assert!(
+            failure.error.contains("limit 1048576 bytes"),
+            "{}",
+            failure.error
+        );
+        assert!(!output_path.exists());
+        assert!(std::fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("streaming-tmp")
+        }));
+    }
+
+    #[test]
     fn source_bounded_streaming_csv_avoids_eager_whole_file_loader() {
         const SOURCE_BOUNDED_CHUNK_SIZE: u32 = 2;
         const EAGER_READ_LIMIT_BYTES: u64 = 1;
@@ -2652,13 +4690,16 @@ mod tests {
         const EXPECTED_CHUNK_COUNT: u64 = 2;
         let dir = execution_sink_temp_dir();
         let input_path = dir.path().join("input.csv");
-        std::fs::write(&input_path, "value\na\nb\nc\nd\n").expect("seed source csv");
+        std::fs::write(&input_path, "value\nok\n\"=SUM(1,2)\"\n+calc\nsafe\n")
+            .expect("seed source csv");
         let (output_path, relative_output_path) = relative_execution_output(&dir, "bounded.csv");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.input_files = vec![input_path.to_string_lossy().to_string()];
-        pipeline.io.output_file = Some(relative_output_path);
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Csv;
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .to_string()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         pipeline.io.has_header = true;
         let options = ExecutionOptions {
             enable_streaming: true,
@@ -2679,6 +4720,21 @@ mod tests {
         assert!(
             output_path.exists(),
             "source-bounded sink should publish output"
+        );
+        let csv_values = csv::Reader::from_path(&output_path)
+            .expect("read published CSV")
+            .records()
+            .map(|row| {
+                row.expect("decode CSV row")
+                    .get(0)
+                    .expect("value cell")
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(csv_values, ["ok", "'=SUM(1,2)", "'+calc", "safe"]);
+        assert_eq!(
+            result.receipt.plan.csv_formula_policy,
+            Some(CsvFormulaPolicy::Escape)
         );
         assert_eq!(result.output.height(), 0);
         let ExecutionOutputContract::SourceBoundedFileSink(summary) = &result.output_contract
@@ -2722,10 +4778,12 @@ mod tests {
         .expect("seed quoted source csv");
         let (output_path, relative_output_path) = relative_execution_output(&dir, "quoted-out.csv");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.input_files = vec![input_path.to_string_lossy().to_string()];
-        pipeline.io.output_file = Some(relative_output_path);
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Csv;
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input = seaglass_kernel::pipeline::InputEndpoint::Files(vec![input_path
+            .to_string_lossy()
+            .to_string()]);
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         pipeline.io.has_header = true;
         let options = ExecutionOptions {
             enable_streaming: true,
@@ -2762,8 +4820,9 @@ mod tests {
         let dir = execution_sink_temp_dir();
         let (output_path, relative_output_path) = relative_execution_output(&dir, "streaming.csv");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.output_file = Some(relative_output_path.clone());
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path.clone());
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         let options = ExecutionOptions {
             enable_streaming: true,
             streaming_config: Some(crate::streaming::StreamingConfig::default()),
@@ -2775,6 +4834,10 @@ mod tests {
             .expect("streaming sink should publish output");
 
         assert!(output_path.exists(), "streaming sink should publish output");
+        assert_eq!(
+            result.receipt.plan.csv_formula_policy,
+            Some(CsvFormulaPolicy::Escape)
+        );
         assert_eq!(
             result.receipt.plan.streaming_mode,
             "chunked_output_compatibility"
@@ -2806,8 +4869,8 @@ mod tests {
         let (output_path, relative_output_path) = relative_execution_output(&dir, "existing.csv");
         std::fs::write(&output_path, "previous\n").expect("seed existing output");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.output_file = Some(relative_output_path);
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         let options = ExecutionOptions {
             execution_timestamp: Some(fixed_replay_timestamp()),
             ..ExecutionOptions::default()
@@ -2844,8 +4907,8 @@ mod tests {
         let (output_path, relative_output_path) = relative_execution_output(&dir, "existing.csv");
         std::fs::write(&output_path, "previous\n").expect("seed existing streaming output");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.output_file = Some(relative_output_path);
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         let options = ExecutionOptions {
             enable_streaming: true,
             streaming_config: Some(crate::streaming::StreamingConfig::default()),
@@ -2881,7 +4944,10 @@ mod tests {
     #[test]
     fn unavailable_file_metadata_is_recorded_as_unknown_fact() {
         let mut pipeline = Pipeline::new();
-        pipeline.io.input_files = vec!["/does/not/exist.csv".to_string()];
+        pipeline.io.input =
+            seaglass_kernel::pipeline::InputEndpoint::Files(
+                vec!["/does/not/exist.csv".to_string()],
+            );
         let options = ExecutionOptions {
             streaming_config: Some(crate::streaming::StreamingConfig::default()),
             ..Default::default()
@@ -3019,8 +5085,9 @@ mod tests {
             ..ExecutionOptions::default()
         };
 
-        let result = preflight_pipeline_with_options_and_facts(&mut pipeline, options, facts)
-            .expect("preflight should plan without execution");
+        let result =
+            preflight_pipeline_with_options_and_facts(&mut pipeline, false, options, facts)
+                .expect("preflight should plan without execution");
 
         assert_eq!(result.decision_report.mode, DecisionReportMode::Preflight);
         assert_eq!(result.decision_report.nodes.len(), 1);
@@ -3040,9 +5107,10 @@ mod tests {
         const DENIED_OUTPUT_PATH: &str = "/private/output.csv";
 
         let mut pipeline = sql_now_pipeline();
-        pipeline.io.input_format = seaglass_types::parsed::ParsedFileFormat::Csv;
-        pipeline.io.output_file = Some(DENIED_OUTPUT_PATH.to_string());
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+        pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File(DENIED_OUTPUT_PATH.to_string());
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
         let options = ExecutionOptions {
             enable_streaming: true,
             streaming_config: Some(crate::streaming::StreamingConfig::default()),
@@ -3084,9 +5152,35 @@ mod tests {
         assert_eq!(identity.len(), "blake3:".len() + BLAKE3_HEX_LEN);
     }
 
+    #[test]
+    fn url_file_artifact_identity_is_hash_only() {
+        // `https://host/data.csv` parses as a relative path, so it was published verbatim and
+        // the receipt's redaction guard then failed the run with
+        // "audit receipt contains non-redacted material: raw URL is present".
+        let identity = receipt_safe_file_artifact_identity("https://example.invalid/data.csv");
+
+        assert!(identity.starts_with("blake3:"), "{identity}");
+        assert!(!identity.contains("://"), "{identity}");
+        assert_eq!(identity.len(), "blake3:".len() + BLAKE3_HEX_LEN);
+    }
+
+    #[test]
+    fn windows_style_file_artifact_identity_is_hash_only() {
+        // A Linux file literally named `C:/x.csv` is relative but the receipt guard reads the
+        // drive-letter prefix as an absolute private path.
+        let identity = receipt_safe_file_artifact_identity("C:/x.csv");
+
+        assert!(identity.starts_with("blake3:"), "{identity}");
+        assert!(!identity.contains("C:"), "{identity}");
+        assert_eq!(identity.len(), "blake3:".len() + BLAKE3_HEX_LEN);
+    }
+
     fn passthrough_pipeline() -> Pipeline {
         let mut pipeline = Pipeline::new();
-        pipeline.pipeline = vec![Node::new("passthrough", "Passthrough")];
+        pipeline.pipeline = vec![Node::new(
+            "passthrough".try_into().expect("valid fixture ID"),
+            "Passthrough",
+        )];
         pipeline
     }
 
@@ -3167,14 +5261,15 @@ mod tests {
         )
         .expect("memory execution should produce a publishable result");
         let mut configured_pipeline = passthrough_pipeline();
-        configured_pipeline.io.output_file = Some(relative_output_path);
-        configured_pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        configured_pipeline.io.output =
+            seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        configured_pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
 
         publish_execution_sink_output(
             &configured_pipeline,
             &result,
-            planner::SinkPolicy::Memory,
-            false,
+            &planner::memory_sink_plan(),
+            &ExecutionOptions::default(),
         )
         .expect("memory publication should be a no-op");
 
@@ -3201,22 +5296,29 @@ mod tests {
     }
 
     #[test]
-    fn default_memory_sink_limit_accepts_stress_rail_output_shape() {
-        const STRESS_RAIL_ROW_COUNT: usize = 500_000;
-        const STRESS_RAIL_COLUMN_COUNT: usize = 7;
-        const STRESS_RAIL_ESTIMATED_BYTES: usize = STRESS_RAIL_ROW_COUNT
-            .saturating_mul(STRESS_RAIL_COLUMN_COUNT)
-            .saturating_mul(DEFAULT_EXECUTION_SINK_BYTES_PER_CELL);
+    fn default_memory_sink_limit_accepts_half_million_row_numeric_output() {
+        const ROW_COUNT: usize = 500_000;
+        const ROW_COUNT_I64: i64 = 500_000;
+        const COLUMN_COUNT: usize = 10;
+        let columns = (0..COLUMN_COUNT)
+            .map(|index| {
+                let values = (0..ROW_COUNT_I64).collect::<Vec<i64>>();
+                Column::new(format!("c{index}").into(), values)
+            })
+            .collect::<Vec<_>>();
+        let frame = DataFrame::new(ROW_COUNT, columns).expect("numeric frame should build");
+        let shared_output: SharedDataFrame = frame.into();
 
-        let estimated_bytes =
-            estimate_execution_sink_byte_count(STRESS_RAIL_ROW_COUNT, STRESS_RAIL_COLUMN_COUNT);
-
-        assert_eq!(estimated_bytes, STRESS_RAIL_ESTIMATED_BYTES);
-        assert!(estimated_bytes <= DEFAULT_EXECUTION_SINK_MAX_ESTIMATED_BYTES);
+        validate_execution_sink_result(ExecutionSinkResultRequest {
+            sink: planner::SinkPolicy::Memory,
+            output: &shared_output,
+            limits: ExecutionSinkLimits::default(),
+        })
+        .expect("500k x 10 numeric output fits the default memory sink budget");
     }
 
     #[test]
-    fn memory_sink_result_rejects_oversize_output() {
+    fn memory_sink_result_rejects_output_above_row_limit() {
         let shared_output: SharedDataFrame = replay_input().into();
         let error = validate_execution_sink_result(ExecutionSinkResultRequest {
             sink: planner::SinkPolicy::Memory,
@@ -3229,8 +5331,8 @@ mod tests {
         assert!(
             message
                 .to_ascii_lowercase()
-                .contains("memory budget exceeded"),
-            "expected memory budget error, got: {message}"
+                .contains("output row limit exceeded"),
+            "expected row limit error, got: {message}"
         );
     }
 
@@ -3265,8 +5367,8 @@ mod tests {
             relative_execution_output(&dir, "native-existing.csv");
         std::fs::write(&output_path, "existing\n").expect("seed existing output");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.output_file = Some(relative_output_path);
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
 
         let denied = validate_native_file_sink_policy(&pipeline, false)
             .expect_err("existing native output must deny by default");
@@ -3283,29 +5385,54 @@ mod tests {
     fn streaming_file_sink_policy_rejects_unsupported_format_before_output() {
         let dir = execution_sink_temp_dir();
         let (output_path, relative_output_path) =
-            relative_execution_output(&dir, "unsupported.xlsx");
+            relative_execution_output(&dir, "unsupported.xls");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.output_file = Some(relative_output_path);
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Excel;
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Excel;
 
         let plan =
             planner::build_execution_sink_plan(&pipeline, planner::SinkPolicy::StreamingFile)
                 .expect("streaming sink plan should build");
+        assert_eq!(
+            seaglass_registry_model::evaluate_shared_sink_policy(&plan.shared_policy_facts())
+                .denial_class,
+            Some(seaglass_registry_model::SharedSinkDenialClass::UnsupportedFormat),
+        );
         let error = validate_execution_sink_policy(ExecutionSinkPolicyRequest {
             pipeline: &pipeline,
             plan: &plan,
             limits: ExecutionSinkLimits::default(),
         })
-        .expect_err("unsupported streaming sink format should fail before output effects");
-        let message = error.to_string();
-
+        .expect_err("legacy .xls must be rejected by the streaming sink before output effects");
         assert!(
-            message.contains("UnsupportedFormat"),
-            "expected shared streaming Excel rejection, got: {message}"
+            matches!(&error, ExecutorError::UnsupportedFormat(_)),
+            "unexpected streaming sink error: {error}"
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("Legacy .xls streaming sinks are not supported; use .xlsx"),
+            "the rejection must name the replacement: {error}"
         );
         assert!(
             !output_path.exists(),
             "unsupported streaming sink format must not create output artifact"
+        );
+
+        let (xlsx_path, relative_xlsx_path) = relative_execution_output(&dir, "supported.xlsx");
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_xlsx_path);
+        let xlsx_plan =
+            planner::build_execution_sink_plan(&pipeline, planner::SinkPolicy::StreamingFile)
+                .expect("XLSX streaming sink plan should build");
+        validate_execution_sink_policy(ExecutionSinkPolicyRequest {
+            pipeline: &pipeline,
+            plan: &xlsx_plan,
+            limits: ExecutionSinkLimits::default(),
+        })
+        .expect("native XLSX streaming output must remain supported");
+        assert!(
+            !xlsx_path.exists(),
+            "preflight must not create an XLSX artifact"
         );
     }
 
@@ -3315,8 +5442,8 @@ mod tests {
         let (output_path, relative_output_path) = relative_execution_output(&dir, "existing.csv");
         std::fs::write(&output_path, "existing\n").expect("seed existing output");
         let mut pipeline = passthrough_pipeline();
-        pipeline.io.output_file = Some(relative_output_path);
-        pipeline.io.output_format = seaglass_types::parsed::ParsedFileFormat::Csv;
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
 
         let plan =
             planner::build_execution_sink_plan(&pipeline, planner::SinkPolicy::StreamingFile)
@@ -3330,11 +5457,87 @@ mod tests {
         let message = error.to_string();
 
         assert!(
-            message.contains("existing output requires explicit overwrite policy"),
-            "expected overwrite policy error, got: {message}"
+            message.contains("streaming sink cannot replace an existing output"),
+            "a streaming refusal must not suggest --overwrite, got: {message}"
         );
         let contents = std::fs::read_to_string(&output_path).expect("existing output remains");
         assert_eq!(contents, "existing\n");
+    }
+
+    #[test]
+    fn a_dry_run_may_plan_a_streaming_sink_over_an_existing_output() {
+        // A dry run publishes nothing, so an existing destination must not block planning;
+        // only a real streaming run (which cannot replace a file) is refused.
+        let dir = execution_sink_temp_dir();
+        let (output_path, relative_output_path) = relative_execution_output(&dir, "existing.csv");
+        std::fs::write(&output_path, "existing\n").expect("seed existing output");
+        let mut pipeline = passthrough_pipeline();
+        pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path);
+        pipeline.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Csv;
+
+        let plan = planner::build_execution_sink_plan_with_overwrite(
+            &pipeline,
+            planner::SinkPolicy::StreamingFile,
+            true,
+            true,
+        )
+        .expect("a dry-run streaming sink plan should build");
+        assert!(plan.allow_overwrite, "a dry run carries replace authority");
+        validate_execution_sink_policy(ExecutionSinkPolicyRequest {
+            pipeline: &pipeline,
+            plan: &plan,
+            limits: ExecutionSinkLimits::default(),
+        })
+        .expect("a dry run must plan over an existing streaming output");
+        assert_eq!(
+            std::fs::read_to_string(&output_path).expect("existing output remains"),
+            "existing\n",
+            "planning a dry run must not touch the file"
+        );
+    }
+
+    #[test]
+    fn chunk_merge_keeps_one_execution_error_warning() {
+        // A rule that cannot run reports the same execution error in every chunk; an in-memory
+        // run reports it once, and a streamed run used to report it once per chunk.
+        let warning = "Validation 'r': Validation execution error: not found: unable to find \
+                       column \"nope\". Available columns: [\"id\", \"n\"]"
+            .to_string();
+        let mut chunk_report = crate::validation::ValidationReport::new();
+        chunk_report.warnings.push(warning.clone());
+        chunk_report
+            .warnings
+            .push("Validation 'r' failed at row 3".to_string());
+        let mut node = Node::new("a".try_into().expect("valid fixture ID"), "A");
+        node.validation_report = Some(chunk_report);
+        let mut chunk_pipeline = passthrough_pipeline();
+        chunk_pipeline.pipeline = vec![node];
+        let mut accumulated = vec![crate::validation::ValidationReport::new()];
+
+        for _ in 0..3 {
+            let mut chunk_report = crate::validation::ValidationReport::new();
+            chunk_report.warnings.push(warning.clone());
+            chunk_report
+                .warnings
+                .push("Validation 'r' failed at row 3".to_string());
+            chunk_pipeline.pipeline[0].validation_report = Some(chunk_report);
+            merge_chunk_validation_reports(&mut accumulated, &mut chunk_pipeline);
+        }
+
+        let warnings = &accumulated[0].warnings;
+        assert_eq!(
+            warnings.iter().filter(|entry| *entry == &warning).count(),
+            1,
+            "{warnings:?}"
+        );
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|entry| entry.as_str() == "Validation 'r' failed at row 3")
+                .count(),
+            3,
+            "{warnings:?}"
+        );
     }
 
     fn fixed_replay_timestamp() -> DateTime<Utc> {
@@ -3661,8 +5864,12 @@ mod tests {
     #[test]
     fn validation_failure_receipt_preserves_no_mutation_state() {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("bad", "Invalid dependency");
-        node.input_source = crate::InputSource::Node("missing".to_string());
+        let mut node = Node::new(
+            ("bad").try_into().expect("valid fixture ID"),
+            "Invalid dependency",
+        );
+        node.input_source =
+            crate::InputSource::Node("missing".try_into().expect("valid fixture ID"));
         node.apply_runtime_cache_state(NodeRuntimeCacheState::dirty(None, None))
             .expect("test node should accept dirty runtime cache state");
         pipeline.pipeline = vec![node];
@@ -3692,5 +5899,40 @@ mod tests {
             before_runtime_cache_state
         );
         assert!(pipeline.pipeline[0].output_df.is_none());
+    }
+
+    #[test]
+    fn validation_failure_receipt_redacts_sensitive_dependency_name() {
+        let secret = "violet-anvil";
+        let mut pipeline = Pipeline::new();
+        let mut node = Node::new(
+            ("bad").try_into().expect("valid fixture ID"),
+            "Invalid dependency",
+        );
+        node.input_source = crate::InputSource::Node(
+            format!("X-API-Key={secret}")
+                .try_into()
+                .expect("valid fixture ID"),
+        );
+        pipeline.pipeline.push(node);
+
+        let error = execute_pipeline_with_failure_receipt_at(
+            &mut pipeline,
+            Some(replay_input()),
+            ExecutionOptions::default(),
+            ExecutionFacts::default(),
+            fixed_replay_timestamp(),
+        )
+        .expect_err("missing dependency should return a failure receipt");
+        let ExecutionFailureReceiptError::Failure(failure) = error else {
+            panic!("validation should produce a failure receipt");
+        };
+        assert_eq!(failure.receipt.failed_phase, "validation");
+        let public_json = serde_json::to_string(&failure).expect("failure should serialize");
+        assert!(
+            !public_json.contains(secret),
+            "failure receipt exposed the dependency value"
+        );
+        assert!(failure.error.contains("redacted"), "{failure:?}");
     }
 }

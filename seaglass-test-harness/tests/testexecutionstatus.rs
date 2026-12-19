@@ -11,7 +11,7 @@
 mod common;
 
 /// Run the pipeline and verify the execution status bar appears with a
-/// success message after importing caller-owned test data.
+/// success message (sample data is loaded by default).
 #[test]
 #[ignore = "requires OMP Eval browser rail"]
 fn interaction_execution_status_shows_success() {
@@ -22,7 +22,6 @@ fn interaction_execution_status_shows_success() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("switch to Flow View");
                         ctx.harness.click_by_test_id("flow-view-tab").await?;
                         ctx.harness

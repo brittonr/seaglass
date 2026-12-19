@@ -21,6 +21,8 @@ use dioxus::prelude::*;
 use met_core::{Size as MeteoriteSize, Variant as MeteoriteVariant};
 use met_widgets::Button as MeteoriteButton;
 
+/// Closed terminal button palette mapped to Meteorite variants.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
     Primary,
@@ -34,6 +36,8 @@ pub enum ButtonVariant {
     Link,
 }
 
+/// Closed terminal button scales mapped to Meteorite sizes.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonSize {
     Small,
@@ -67,7 +71,7 @@ pub struct TerminalButtonProps {
 
 #[component]
 pub fn TerminalButton(props: TerminalButtonProps) -> Element {
-    use crate::components::spinner::Spinner;
+    use crate::components::spinners::Spinner;
 
     let variant = button_variant_to_meteorite(props.variant);
     let size = button_size_to_meteorite(props.scale);
@@ -227,18 +231,18 @@ fn button_size_class(size: ButtonSize) -> &'static str {
     }
 }
 
-fn spinner_size(size: ButtonSize) -> crate::components::spinner::SpinnerSize {
+fn spinner_size(size: ButtonSize) -> crate::components::spinners::SpinnerSize {
     match size {
-        ButtonSize::Small | ButtonSize::Medium => crate::components::spinner::SpinnerSize::Small,
-        ButtonSize::Large => crate::components::spinner::SpinnerSize::Medium,
+        ButtonSize::Small | ButtonSize::Medium => crate::components::spinners::SpinnerSize::Small,
+        ButtonSize::Large => crate::components::spinners::SpinnerSize::Medium,
     }
 }
 
-fn spinner_variant(variant: ButtonVariant) -> crate::components::spinner::SpinnerVariant {
+fn spinner_variant(variant: ButtonVariant) -> crate::components::spinners::SpinnerVariant {
     if variant == ButtonVariant::Primary {
-        crate::components::spinner::SpinnerVariant::Light
+        crate::components::spinners::SpinnerVariant::Light
     } else {
-        crate::components::spinner::SpinnerVariant::Primary
+        crate::components::spinners::SpinnerVariant::Primary
     }
 }
 

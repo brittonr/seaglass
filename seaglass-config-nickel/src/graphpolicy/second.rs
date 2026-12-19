@@ -1,8 +1,32 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceGraphFact {
+    Original,
+    File,
+    Node(String),
+    NodeUnmatched(String),
+}
+
+impl SourceGraphFact {
+    const fn node_reference(&self) -> Option<&str> {
+        match self {
+            Self::Node(id) | Self::NodeUnmatched(id) => Some(id.as_str()),
+            Self::Original | Self::File => None,
+        }
+    }
+
+    const fn unmatched_reference(&self) -> Option<&str> {
+        match self {
+            Self::NodeUnmatched(id) => Some(id.as_str()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeGraphFact {
     pub id: String,
-    pub input_source: Option<String>,
-    pub join_source: Option<String>,
+    pub input_source: Option<SourceGraphFact>,
+    pub join_source: Option<SourceGraphFact>,
     pub transformation_indices: Vec<OrderingIndexFact>,
     pub validation_indices: Vec<OrderingIndexFact>,
     pub transformations: Vec<TransformationSemanticFact>,
@@ -42,6 +66,7 @@ pub struct TransformationSemanticFact {
     pub split_condition_fields: SplitConditionFields,
     pub filter_predicate: Option<TextFact>,
     pub filter_predicate_fields: FilterPredicateFields,
+    pub top_level_where_clause: Option<TextFact>,
     pub join_params: JoinParamsFact,
 }
 
@@ -151,8 +176,6 @@ pub enum PipelineGraphViolationKind {
     EmptyNodeId,
     InvalidNodeId,
     DuplicateNodeId,
-    ReservedNodeId,
-    AmbiguousUnmatchedNodeId,
     DanglingReference,
     SelfReference,
     UnsupportedCycle,
@@ -169,6 +192,7 @@ pub enum PipelineGraphViolationKind {
     MissingFilterPredicate,
     AmbiguousFilterPredicate,
     InvalidFilterPredicate,
+    IgnoredTransformationWhereClause,
     InvalidUnmatchedReference,
     MissingJoinSource,
     UnexpectedJoinSource,

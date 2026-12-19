@@ -37,3 +37,8 @@ pub const DEFAULT_CSV_DELIMITER: &str = ",";
 /// Default log level
 pub const DEFAULT_LOG_LEVEL: &str = "info";
 
+/// Row indices used for debug/sample data inspection
+pub const DEBUG_SAMPLE_ROW_INDICES: &[usize] = &[0, 1, 42, 47, 48, 49];
+
+/// Row indices used for sample data validation (rows with known invalid values)
+pub const SAMPLE_DATA_ROW_INDICES: &[usize] = &[42, 47, 48];

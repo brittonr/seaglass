@@ -5,8 +5,9 @@
 )]
 //! Test fixture contract validation.
 //!
-//! Validates retained negative fixtures, product presets, and configuration
-//! contracts so schema drift is caught before runtime.
+//! Globs all example .ncl files and validates authored pipeline examples with
+//! PipelineStrict, while MappingDocument fixtures use MappingStrict. Catches
+//! schema drift at test time instead of runtime.
 
 // Executable fixture contracts preserve the local export behavior and no-fit decisions.
 // r[verify nickel-stdlib.nickel-export-reassessment]
@@ -28,9 +29,9 @@
 // r[verify nickel-stdlib.shared-nickel-export-core.source.scenario.accepted]
 // r[verify nickel-stdlib.shared-nickel-export-core.source.scenario.shell-rejected]
 
-use seaglass_nickel::evaluator::{
-    evaluate_file, evaluate_mapping_file, evaluate_pipeline_strict_file,
-    evaluate_pipeline_strict_str,
+use seaglass_config_nickel::evaluator::{
+    evaluate_file, evaluate_mapping_strict_file,
+    evaluate_pipeline_strict_file, evaluate_pipeline_strict_str,
 };
 use serde::Deserialize;
 use std::fmt::Display;
@@ -46,6 +47,34 @@ fn must_ok<T, E: Display>(result: Result<T, E>, context: &str) -> T {
     }
 }
 
+fn must_some<T>(option: Option<T>, context: &str) -> T {
+    match option {
+        Some(value) => value,
+        None => {
+            assert!(false, "{context}");
+            std::process::abort();
+        }
+    }
+}
+
+/// Collect all .ncl files from a directory (non-recursive).
+fn ncl_files_in(dir: &Path) -> Vec<PathBuf> {
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    let read_dir_context = format!("read {}", dir.display());
+    let entries = must_ok(std::fs::read_dir(dir), &read_dir_context);
+    let mut files = Vec::new();
+    for entry_result in entries {
+        let entry = must_ok(entry_result, "read fixture directory entry");
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext == "ncl") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
 
 /// Find the project root (contains Cargo.toml workspace).
 fn project_root() -> PathBuf {
@@ -62,6 +91,7 @@ const NEGATIVE_FIXTURE_MANIFEST: &str = "seaglass-nickel/tests/fixtures/negative
 const NEGATIVE_EVALUATOR_PIPELINE: &str = "pipeline";
 const NEGATIVE_EVALUATOR_MAPPING: &str = "mapping";
 const NEGATIVE_EVALUATOR_NICKEL: &str = "nickel";
+const NEGATIVE_EVALUATOR_SOURCE: &str = "source";
 const STALE_EXCEPTION_OWNER_MARKERS: &[&str] = &[".cairn/changes/", ".cairn/archive/"];
 const DEV_RAIL_CONTROL_PLANE_CATALOG: &str = "docs/dev-rail-control-plane.ncl";
 const DEV_RAIL_CONTROL_PLANE_NEGATIVE_FIXTURES: &[&str] = &[
@@ -308,9 +338,18 @@ fn evaluate_negative_fixture(
     fixture: &NegativeFixtureCase,
 ) -> NegativeEvaluationResult {
     let path = root.join(&fixture.path);
+    if fixture.evaluator == NEGATIVE_EVALUATOR_SOURCE {
+        return match std::fs::read_to_string(&path) {
+            Ok(message) => NegativeEvaluationResult::ExpectedFailure { message },
+            Err(error) => NegativeEvaluationResult::ExpectedFailure {
+                message: format!("failed to read {}: {error}", path.display()),
+            },
+        };
+    }
+
     let result: Result<serde_json::Value, _> = match fixture.evaluator.as_str() {
         NEGATIVE_EVALUATOR_PIPELINE => evaluate_pipeline_strict_file(&path),
-        NEGATIVE_EVALUATOR_MAPPING => evaluate_mapping_file(&path),
+        NEGATIVE_EVALUATOR_MAPPING => evaluate_mapping_strict_file(&path),
         NEGATIVE_EVALUATOR_NICKEL => evaluate_file(&path),
         evaluator => {
             return NegativeEvaluationResult::UnsupportedEvaluator {
@@ -520,6 +559,121 @@ fn negative_nickel_fixtures_fail_with_expected_diagnostics() {
 }
 
 // ---------------------------------------------------------------------------
+// Pipeline fixtures
+// ---------------------------------------------------------------------------
+
+/// Files known to NOT be Pipeline documents (mapping files, schema files, etc.)
+/// or files that use an alternative schema (`nodes` instead of `pipeline` array).
+/// These are validated separately or have their own contracts.
+const EXAMPLE_PIPELINE_DIRECTORY_COUNT: usize = 3;
+const NON_PIPELINE_FILES: &[&str] = &[
+    "customer_mapping.ncl",
+    "customer_mapping_v2.ncl",
+    "customer_status.ncl",
+    "data_quality_mappings.ncl",
+    "geographic_mappings.ncl",
+    "multi_column_mappings.ncl",
+    "filter_sql_autocomplete_demo.ncl",
+    "gl_balance_validation_pipeline.ncl",
+    "gl_transformation_pipeline.ncl",
+    "validations.ncl",
+];
+
+fn is_pipeline_file(path: &Path) -> bool {
+    let file_name = must_some(path.file_name(), "pipeline fixture should have a file name");
+    let name = must_some(
+        file_name.to_str(),
+        "pipeline fixture file name should be UTF-8",
+    );
+    !NON_PIPELINE_FILES.contains(&name)
+}
+
+#[test]
+fn all_example_pipeline_fixtures_pass_contract() {
+    let root = project_root();
+
+    let mut all_files = Vec::with_capacity(EXAMPLE_PIPELINE_DIRECTORY_COUNT);
+    all_files.extend(ncl_files_in(&root.join("examples")));
+    all_files.extend(ncl_files_in(&root.join("examples/pipelines")));
+    all_files.extend(ncl_files_in(&root.join("examples/true-e2e-demo")));
+
+    let pipeline_files: Vec<_> = all_files
+        .into_iter()
+        .filter(|path| is_pipeline_file(path))
+        .collect();
+
+    assert!(
+        !pipeline_files.is_empty(),
+        "should find at least one pipeline fixture"
+    );
+
+    let mut failures = Vec::with_capacity(pipeline_files.len());
+    for path in &pipeline_files {
+        let result: Result<serde_json::Value, _> = evaluate_pipeline_strict_file(path);
+        if let Err(error) = result {
+            failures.push(format!("{}: {error}", path.display()));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Pipeline contract failures:\n{}",
+        failures.join("\n")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Mapping fixtures
+// ---------------------------------------------------------------------------
+
+/// Mapping files that conform to the strict authored MappingStrict contract
+/// (metadata, source, target, and FieldMapping-shaped mappings).
+const STRICT_MAPPING_FILES: &[&str] = &["customer_mapping.ncl", "customer_mapping_v2.ncl"];
+
+/// Expression-mapping cookbooks use an inventory-only DSL, not MappingDocument.
+const EXPRESSION_MAPPING_COOKBOOKS: &[&str] = &[
+    "customer_status.ncl",
+    "data_quality_mappings.ncl",
+    "geographic_mappings.ncl",
+    "multi_column_mappings.ncl",
+];
+
+#[test]
+fn strict_mapping_fixtures_pass_contract() {
+    let root = project_root();
+    let mapping_dir = root.join("examples/mappings");
+
+    let mut failures = Vec::with_capacity(STRICT_MAPPING_FILES.len());
+    for name in STRICT_MAPPING_FILES {
+        let path = mapping_dir.join(name);
+        assert!(path.exists(), "mapping fixture missing: {}", path.display());
+        let result: Result<serde_json::Value, _> = evaluate_mapping_strict_file(&path);
+        if let Err(error) = result {
+            failures.push(format!("{}: {error}", path.display()));
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Strict mapping contract failures:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn expression_mapping_cookbooks_evaluate_as_nickel_inventory() {
+    let root = project_root();
+    let mapping_dir = root.join("examples/mappings");
+    for name in EXPRESSION_MAPPING_COOKBOOKS {
+        let path = mapping_dir.join(name);
+        assert!(path.exists(), "mapping fixture missing: {}", path.display());
+        let value: serde_json::Value = evaluate_file(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert!(value["mappings"].is_array(), "{} is not an expression mapping inventory", path.display());
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Preset instantiation
 // ---------------------------------------------------------------------------
 
@@ -536,8 +690,48 @@ fn preset_data_cleaning_instantiation_passes_contract() {
             pipeline = preset.pipeline,
         }
     "#;
-    let result: Result<serde_json::Value, _> = evaluate_pipeline_strict_str(source);
-    assert!(result.is_ok(), "data_cleaning preset: {:?}", result.err());
+    let evaluated: serde_json::Value = must_ok(
+        evaluate_pipeline_strict_str(source),
+        "evaluate data_cleaning preset",
+    );
+    let pipeline = must_some(evaluated["pipeline"].as_array(), "data cleaning pipeline");
+    assert_eq!(pipeline.len(), 1);
+    let clean = &pipeline[0];
+    let transformations = must_some(
+        clean["transformations"].as_array(),
+        "cleaning transformations",
+    );
+    assert_eq!(transformations.len(), 9);
+    for (index, (column, kind)) in [
+        ("name", "Trim"),
+        ("name", "NormalizeWhitespace"),
+        ("name", "UpperCase"),
+        ("email", "Trim"),
+        ("email", "NormalizeWhitespace"),
+        ("email", "UpperCase"),
+        ("phone", "Trim"),
+        ("phone", "NormalizeWhitespace"),
+        ("phone", "UpperCase"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(transformations[index]["column"].as_str(), Some(column));
+        assert_eq!(transformations[index]["type"].as_str(), Some(kind));
+    }
+    let validations = must_some(clean["validations"].as_array(), "cleaning validations");
+    assert_eq!(validations.len(), 3);
+    for (index, (column, name)) in [
+        ("name", "not_null_name"),
+        ("email", "not_null_email"),
+        ("phone", "not_null_phone"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(validations[index]["column"].as_str(), Some(column));
+        assert_eq!(validations[index]["name"].as_str(), Some(name));
+    }
 }
 
 #[test]
@@ -555,8 +749,24 @@ fn preset_csv_to_parquet_instantiation_passes_contract() {
             pipeline = preset.pipeline,
         }
     "#;
-    let result: Result<serde_json::Value, _> = evaluate_pipeline_strict_str(source);
-    assert!(result.is_ok(), "csv_to_parquet preset: {:?}", result.err());
+    let evaluated: serde_json::Value = must_ok(
+        evaluate_pipeline_strict_str(source),
+        "evaluate csv_to_parquet preset",
+    );
+    assert_eq!(evaluated["io"]["input_files"][0].as_str(), Some("data.csv"));
+    assert_eq!(
+        evaluated["io"]["output_file"].as_str(),
+        Some("data.parquet")
+    );
+    assert_eq!(evaluated["io"]["input_format"].as_str(), Some("csv"));
+    assert_eq!(evaluated["io"]["output_format"].as_str(), Some("parquet"));
+    assert_eq!(
+        evaluated["execution"]["enable_type_inference"].as_bool(),
+        Some(true)
+    );
+    let pipeline = must_some(evaluated["pipeline"].as_array(), "conversion pipeline");
+    assert_eq!(pipeline.len(), 1);
+    assert_eq!(pipeline[0]["id"].as_str(), Some("convert"));
 }
 
 #[test]
@@ -575,6 +785,23 @@ fn preset_field_mapping_instantiation_passes_contract() {
             pipeline = preset.pipeline,
         }
     "#;
-    let result: Result<serde_json::Value, _> = evaluate_pipeline_strict_str(source);
-    assert!(result.is_ok(), "field_mapping preset: {:?}", result.err());
+    let evaluated: serde_json::Value = must_ok(
+        evaluate_pipeline_strict_str(source),
+        "evaluate field_mapping preset",
+    );
+    let pipeline = must_some(evaluated["pipeline"].as_array(), "field mapping pipeline");
+    assert_eq!(pipeline.len(), 1);
+    let mappings = must_some(
+        pipeline[0]["transformations"].as_array(),
+        "field mapping transformations",
+    );
+    assert_eq!(mappings.len(), 2);
+    for (index, (from, to)) in [("fname", "first_name"), ("lname", "last_name")]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(mappings[index]["type"].as_str(), Some("RenameColumn"));
+        assert_eq!(mappings[index]["column"].as_str(), Some(from));
+        assert_eq!(mappings[index]["params"]["new_name"].as_str(), Some(to));
+    }
 }

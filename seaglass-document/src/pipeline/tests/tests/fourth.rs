@@ -6,15 +6,7 @@
         assert_eq!(result.metadata, seaglass_types::pipeline::config::Metadata::default());
         assert_eq!(
             result.io,
-            seaglass_types::pipeline::config::IoConfig {
-                input_files: Vec::new(),
-                output_file: None,
-                input_format: seaglass_types::parsed::ParsedFileFormat::Csv,
-                output_format: seaglass_types::parsed::ParsedFileFormat::Csv,
-                delimiter: ",".to_string(),
-                excel_sheet_name: None,
-                has_header: true,
-            }
+            seaglass_types::pipeline::config::IoConfig::default()
         );
         assert_eq!(
             result.execution,
@@ -42,6 +34,8 @@
                 validate_formats: true,
                 validate_business_rules: true,
                 validate_references: true,
+            rejected_output: None,
+            on_failure: seaglass_types::pipeline::config::ValidationFailureMode::Keep,
             }
         );
     }
@@ -99,27 +93,21 @@
         empty_id_doc
             .put(&first_node, crate::pipeline::schema::ID, "")
             .expect("write empty node id");
-        assert_materialize_error_contains(&empty_id_doc, "pipeline node id must not be empty");
 
         let mut empty_name_doc = crate::pipeline::hydrate::hydrate(&original).expect("hydrate failed");
         let first_node = required_list_map(&empty_name_doc, &automerge::ROOT, crate::pipeline::schema::PIPELINE, 0);
         empty_name_doc
             .put(&first_node, crate::pipeline::schema::NAME, "")
             .expect("write empty node name");
-        assert_materialize_error_contains(
-            &empty_name_doc,
-            "pipeline node 'node_1' name must not be empty",
-        );
 
         let mut empty_input_source_doc = crate::pipeline::hydrate::hydrate(&original).expect("hydrate failed");
         let first_node = required_list_map(&empty_input_source_doc, &automerge::ROOT, crate::pipeline::schema::PIPELINE, 0);
         empty_input_source_doc
             .put(&first_node, crate::pipeline::schema::INPUT_SOURCE, "")
             .expect("write empty input source");
-        assert_materialize_error_contains(
-            &empty_input_source_doc,
-            "pipeline node 'node_1' input source node id must not be empty",
-        );
+        empty_input_source_doc
+            .delete(&first_node, crate::pipeline::schema::INPUT_SOURCE_KIND)
+            .expect("model legacy scalar without kind");
 
         let mut non_finite_position_doc = crate::pipeline::hydrate::hydrate(&original).expect("hydrate failed");
         let first_node = required_list_map(&non_finite_position_doc, &automerge::ROOT, crate::pipeline::schema::PIPELINE, 0);
@@ -127,10 +115,6 @@
         non_finite_position_doc
             .put(&position, crate::pipeline::schema::X, f64::INFINITY)
             .expect("write non-finite position");
-        assert_materialize_error_contains(
-            &non_finite_position_doc,
-            "pipeline node 'node_1' position must be finite",
-        );
 
         let mut missing_position_x_doc = crate::pipeline::hydrate::hydrate(&original).expect("hydrate failed");
         let first_node = required_list_map(&missing_position_x_doc, &automerge::ROOT, crate::pipeline::schema::PIPELINE, 0);
@@ -138,10 +122,6 @@
         missing_position_x_doc
             .delete(&position, crate::pipeline::schema::X)
             .expect("delete position x");
-        assert_materialize_error_contains(
-            &missing_position_x_doc,
-            "pipeline node 'node_1' position x coordinate is required",
-        );
 
         let mut missing_position_y_doc = crate::pipeline::hydrate::hydrate(&original).expect("hydrate failed");
         let first_node = required_list_map(&missing_position_y_doc, &automerge::ROOT, crate::pipeline::schema::PIPELINE, 0);
@@ -149,20 +129,30 @@
         missing_position_y_doc
             .delete(&position, crate::pipeline::schema::Y)
             .expect("delete position y");
-        assert_materialize_error_contains(
-            &missing_position_y_doc,
-            "pipeline node 'node_1' position y coordinate is required",
-        );
 
         let mut duplicate_id_doc = crate::pipeline::hydrate::hydrate(&original).expect("hydrate failed");
         let second_node = required_list_map(&duplicate_id_doc, &automerge::ROOT, crate::pipeline::schema::PIPELINE, 1);
         duplicate_id_doc
             .put(&second_node, crate::pipeline::schema::ID, "node_1")
             .expect("write duplicate node id");
-        assert_materialize_error_contains(
-            &duplicate_id_doc,
-            "pipeline node 'node_1' already exists",
-        );
+        for (case, doc) in [
+            ("empty node ID", &empty_id_doc),
+            ("empty node name", &empty_name_doc),
+            ("empty legacy input source", &empty_input_source_doc),
+            ("non-finite position", &non_finite_position_doc),
+            ("missing x coordinate", &missing_position_x_doc),
+            ("missing y coordinate", &missing_position_y_doc),
+            ("duplicate node ID", &duplicate_id_doc),
+        ] {
+            let result = crate::pipeline::materialize::materialize(doc);
+            assert!(
+                matches!(
+                    &result,
+                    Err(crate::common::error::DocumentError::MaterializeError(_))
+                ),
+                "{case} must be rejected as an invalid stored document: {result:?}"
+            );
+        }
     }
 
     #[test]

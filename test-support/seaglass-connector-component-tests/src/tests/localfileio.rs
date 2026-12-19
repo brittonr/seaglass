@@ -17,7 +17,7 @@ fn local_file_provider_round_trips_bounded_artifacts() {
             provider: LOCAL_FILE_PROVIDER_NAME.to_string(),
             endpoint: LOCAL_FILE_SINK_ENDPOINT.to_string(),
             params: params.clone(),
-            input: data_payload(b"abc".to_vec()),
+            input: local_file_payload(b"abc".to_vec()),
             limits: abi_limits(),
             allowed_capabilities: local_file_capabilities(),
         })
@@ -52,6 +52,34 @@ fn local_file_provider_round_trips_bounded_artifacts() {
             ProviderCapability::FilesystemRead
         ]
     );
+    let _cleanup_after = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(feature = "local-file-adapter")]
+#[test]
+fn local_file_provider_denies_tampered_payload_hash_before_publishing() {
+    let root = local_file_test_root("tampered-payload-hash");
+    let _cleanup_before = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("create local provider root");
+    let provider = LocalFileIoProvider::new(root.clone(), abi_limits(), local_file_capabilities());
+    let mut input = local_file_payload(b"abc".to_vec());
+    input.data_hash = "forged-hash".to_string();
+
+    let result = provider.sink(&SinkRequest {
+        provider: LOCAL_FILE_PROVIDER_NAME.to_string(),
+        endpoint: LOCAL_FILE_SINK_ENDPOINT.to_string(),
+        params: local_file_params("blocked.arrow"),
+        input,
+        limits: abi_limits(),
+        allowed_capabilities: local_file_capabilities(),
+    });
+
+    assert!(matches!(
+        result,
+        Err(TransformRegistryError::LocalEndpointDenied { function, reason })
+            if function == "sink" && reason.contains("data hash")
+    ));
+    assert!(!root.join("blocked.arrow").exists());
     let _cleanup_after = std::fs::remove_dir_all(&root);
 }
 

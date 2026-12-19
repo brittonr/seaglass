@@ -13,6 +13,12 @@ A unified expression language for data validation and transformation in Seaglass
 - **Case expressions** - SQL-style CASE WHEN ... THEN ... ELSE ... END
 - **Validation functions** - Built-in functions for common validation patterns (email, phone, etc.)
 
+For `SELECT` statements, the shared engine supports equality-key joins with
+`ON` and `USING`. `RIGHT JOIN` preserves unmatched rows from the right-hand
+relation, null-extending the left-hand columns; qualified `ON` keys remain
+addressable through table aliases. The TPC-H correctness rail documents the
+separately verified query subset in `tests/tpch/SUPPORT_MATRIX.md`.
+
 ## Usage
 
 ```rust
@@ -154,9 +160,13 @@ This section lists functions currently exercised by the shared Polars-backed `Wa
 - `AVG(column)` - Average of values
 - `MIN(column)` - Minimum value
 - `MAX(column)` - Maximum value
-- `STDDEV(column)` / `STDDEV_POP(column)` - Standard deviation
-- `VARIANCE(column)` / `VAR_POP(column)` - Variance
+- `STDDEV(column)` / `STDDEV_POP(column)` - Sample / population standard deviation
+- `VARIANCE(column)` / `VAR_POP(column)` - Sample / population variance
 - `MEDIAN(column)` - Median value
+
+`DISTINCT` works inside every aggregate (`COUNT(DISTINCT x)`, `SUM(DISTINCT x)`, ...)
+and skips NULLs and repeated values. `HAVING` keeps the groups whose own aggregates
+pass, including aggregates the SELECT list does not name.
 
 ### String Functions
 
@@ -197,6 +207,14 @@ This section lists functions currently exercised by the shared Polars-backed `Wa
 ### Type Conversion Functions
 
 Use SQL `CAST(value AS TYPE)` for currently supported scalar casts. `TO_INT`, `TO_FLOAT`, `TO_STRING`, `TO_DATE`, `TO_DATETIME`, `TO_BOOLEAN`, and related helper spellings are registry-only/planned.
+
+### Value-Format Checks
+
+- `IS_DATE(value)` - True when the value reads as a `%Y-%m-%d` date (the `ToDate` default); `2024-02-30` and `abc` are false
+- `IS_DATETIME(value)` - True when the value reads as a `%Y-%m-%d %H:%M:%S` datetime (the `ToDateTime` default)
+- `IS_BOOLEAN(value)` - True when the value, lowercased and trimmed, is one of `true`, `yes`, `1`, `y`, `t`, `false`, `no`, `0`, `n`, `f` (the `ToBoolean` defaults)
+
+A value that does not read as the type, and a null, answers false instead of failing the query the way a strict `CAST` to a date does. The stdlib `V.is_type` helper uses them for its `date`, `datetime`, and `boolean` types.
 
 ### Conditional Functions
 

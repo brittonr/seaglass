@@ -12,6 +12,8 @@ const POLICY_DECLARATIONS: &[&str] = &[
     "SyntheticGenerationRequest",
     "SyntheticGenerationResult",
     "generate_synthetic_dataset",
+    "generate_synthetic_dataset_from_pipeline_adapter",
+    "infer_synthetic_dataset_spec_from_facts",
     "synthetic_dataset_to_csv",
 ];
 

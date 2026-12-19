@@ -129,7 +129,7 @@ pub fn put_list(doc: &mut automerge::AutoCommit, obj: &automerge::ObjId, key: &s
 
 /// Insert an empty map into a list, returning its ObjId.
 ///
-/// Tiger Style: `index` remains `usize` because this is a direct Automerge list
+/// `index` remains `usize` because this is a direct Automerge list
 /// indexing boundary, not business-logic state.
 pub(crate) fn insert_map_in_list(
     doc: &mut automerge::AutoCommit,
@@ -142,7 +142,7 @@ pub(crate) fn insert_map_in_list(
 
 /// Insert a string into a list.
 ///
-/// Tiger Style: `index` remains `usize` because this is a direct Automerge list
+/// `index` remains `usize` because this is a direct Automerge list
 /// indexing boundary, not business-logic state.
 pub(crate) fn insert_string_in_list(
     doc: &mut automerge::AutoCommit,
@@ -160,7 +160,7 @@ pub(crate) fn insert_string_in_list(
 
 /// Read a map item from a list by index.
 ///
-/// Tiger Style: `index` remains `usize` because this is a direct Automerge list
+/// `index` remains `usize` because this is a direct Automerge list
 /// indexing boundary, not business-logic state.
 pub(crate) fn get_list_map(
     doc: &automerge::AutoCommit,
@@ -183,7 +183,7 @@ pub(crate) fn get_list_map(
 
 /// Read a string item from a list by index.
 ///
-/// Tiger Style: `index` remains `usize` because this is a direct Automerge list
+/// `index` remains `usize` because this is a direct Automerge list
 /// indexing boundary, not business-logic state.
 pub(crate) fn get_list_string(
     doc: &automerge::AutoCommit,

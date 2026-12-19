@@ -8,6 +8,10 @@ use polars::prelude::*;
 type SchemaError = seaglass_types::errors::SchemaError;
 type HashMap<K, V> = std::collections::HashMap<K, V>;
 
+/// Largest `Round.decimals`: matches the metadata constraint and the documented 0 through 10
+/// range, past which f64 rounding adds representation noise.
+const MAX_DECIMALS: u32 = 10;
+
 // ============================================================================
 // ROUND TRANSFORMATION
 // ============================================================================
@@ -56,14 +60,12 @@ impl TransformationDefinition for RoundTransformation {
             "Round",
         )?;
 
-        // Tiger Style: Validate bounds to prevent overflow/infinity from large exponents
-        // Max decimal places aligns with metadata constraint and f64 precision limits
-        const MAX_DECIMALS: u32 = 15;
+        // Validate bounds to prevent overflow/infinity from large exponents.
         if decimals > MAX_DECIMALS {
             return Err(SchemaError::InvalidParameterValue {
                 parameter: super::common::PARAM_DECIMALS.to_string(),
                 value: decimals.to_string(),
-                reason: format!("decimals must be <= {MAX_DECIMALS} to maintain precision"),
+                reason: format!("must be an integer from 0 through {MAX_DECIMALS}"),
             });
         }
         debug_assert!(
@@ -71,11 +73,11 @@ impl TransformationDefinition for RoundTransformation {
             "decimals bounds should be validated"
         );
 
-        Ok(col(&args.column).cast(DataType::Float64).map(
+        Ok(col(&args.column).strict_cast(DataType::Float64).map(
             move |s| {
                 let chunked_array = s.f64()?;
                 let factor = 10_f64.powi(decimals as i32);
-                let result = chunked_array.apply(|v| v.map(|x| (x * factor).round() / factor));
+                let result = chunked_array.apply_values(move |x| (x * factor).round() / factor);
                 Ok(result.into_column())
             },
             |_, _| Ok(Field::new("".into(), DataType::Float64)),
@@ -86,10 +88,25 @@ impl TransformationDefinition for RoundTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        crate::parameters::validate_required_positive_integer_param(
+        if let Some(key) = params
+            .keys()
+            .find(|key| key.as_str() != super::common::PARAM_DECIMALS)
+        {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: key.clone(),
+                message: "unknown parameter".to_string(),
+            });
+        }
+        let decimals = crate::parameters::validate_required_positive_integer_param(
             params,
             super::common::PARAM_DECIMALS,
         )?;
+        if decimals > MAX_DECIMALS {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: super::common::PARAM_DECIMALS.to_string(),
+                message: format!("must be an integer from 0 through {MAX_DECIMALS}"),
+            });
+        }
         Ok(())
     }
 }
@@ -168,20 +185,16 @@ impl TransformationDefinition for FloorTransformation {
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
         // Floor using map with closure
         Ok(col(&args.column).map(
-            |s| {
-                Ok(s.f64()?
-                    .apply(|opt_val| opt_val.map(|v| v.floor()))
-                    .into_column())
-            },
+            |s| Ok(s.f64()?.apply_values(f64::floor).into_column()),
             |_, _| Ok(Field::new("".into(), DataType::Float64)),
         ))
     }
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -216,19 +229,45 @@ impl TransformationDefinition for CeilTransformation {
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
         // Ceiling using map with closure
         Ok(col(&args.column).map(
-            |s| {
-                Ok(s.f64()?
-                    .apply(|opt_val| opt_val.map(|v| v.ceil()))
-                    .into_column())
-            },
+            |s| Ok(s.f64()?.apply_values(f64::ceil).into_column()),
             |_, _| Ok(Field::new("".into(), DataType::Float64)),
         ))
     }
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        crate::parameters::validate_no_params(params)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_decimals(value: &str) -> HashMap<String, String> {
+        let name = super::super::common::PARAM_DECIMALS;
+        HashMap::from([(name.to_string(), value.to_string())])
+    }
+
+    #[test]
+    fn round_validate_params_refuses_unparseable_decimals() {
+        for value in ["two", "-1", "2.5", ""] {
+            let error = RoundTransformation
+                .validate_params(&round_decimals(value))
+                .expect_err("a decimals value that does not parse must not read as absent");
+            assert!(error.to_string().contains("decimals"), "{value:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn round_validate_params_accepts_the_documented_range() {
+        for value in ["0", "10"] {
+            let outcome = RoundTransformation.validate_params(&round_decimals(value));
+            assert!(outcome.is_ok(), "{value}: {outcome:?}");
+        }
+        let outcome = RoundTransformation.validate_params(&round_decimals("11"));
+        assert!(outcome.is_err(), "{outcome:?}");
     }
 }

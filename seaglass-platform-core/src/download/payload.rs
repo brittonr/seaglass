@@ -4,12 +4,70 @@
 //! decisions. Native and browser crates receive a `DownloadPayloadPlan` and own
 //! only their platform effects.
 
-use crate::{download::filename, FileInfo, PlatformError};
+use crate::{FileInfo, PlatformError, download::filename};
 use serde::Serialize;
 use std::borrow::Cow;
 
-const CSV_LINE_ENDING: &str = "\r\n";
+#[path = "payload/dialect.rs"]
+mod dialect;
+
+pub use dialect::{csv_escaped_header_collision, csv_escaped_header_collision_names};
+
+#[path = "payload/record.rs"]
+mod record;
+
 const CSV_FORMULA_PREFIXES: &[char] = &['=', '+', '-', '@'];
+
+/// Selected policy for spreadsheet formula-leading CSV text cells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CsvFormulaPolicy {
+    #[default]
+    Escape,
+    Reject,
+    Preserve,
+}
+
+impl CsvFormulaPolicy {
+    #[cfg_attr(
+        any(dylint, dylint_lib = "tigerstyle"),
+        allow(
+            tigerstyle::fragile_exhaustive_enum_match,
+            reason = "new CSV formula policies must define a wire name rather than inherit a permissive default"
+        )
+    )]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Escape => "escape",
+            Self::Reject => "reject",
+            Self::Preserve => "preserve",
+        }
+    }
+}
+
+/// Export content together with the selected CSV policy, if the format is CSV.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exported<T> {
+    pub content: T,
+    pub csv_formula_policy: Option<CsvFormulaPolicy>,
+}
+
+impl<T> Exported<T> {
+    pub fn csv(content: T, policy: CsvFormulaPolicy) -> Self {
+        Self {
+            content,
+            csv_formula_policy: Some(policy),
+        }
+    }
+
+    pub fn other(content: T) -> Self {
+        Self {
+            content,
+            csv_formula_policy: None,
+        }
+    }
+}
+
 const DEFAULT_DOWNLOAD_MIME_TYPE: &str = "application/octet-stream";
 
 /// Backend-neutral request for planning a download payload.
@@ -38,6 +96,7 @@ pub struct DownloadPayloadPlan {
     pub safe_filename: String,
     pub bytes: Vec<u8>,
     pub mime_type: String,
+    pub csv_formula_policy: Option<CsvFormulaPolicy>,
 }
 
 /// Pure payload-planning failures.
@@ -70,14 +129,15 @@ impl From<DownloadPayloadError> for PlatformError {
 pub fn plan_download_payload(
     request: DownloadPayloadRequest<'_>,
 ) -> Result<DownloadPayloadPlan, DownloadPayloadError> {
-    let bytes = render_payload_content(request.content)?;
+    let exported = render_payload_content(request.content)?;
     let safe_filename = sanitize_payload_filename(request.filename)?;
     let mime_type = resolve_download_mime_type(request.filename, request.explicit_mime_type);
 
     Ok(DownloadPayloadPlan {
         safe_filename,
-        bytes,
+        bytes: exported.content,
         mime_type,
+        csv_formula_policy: exported.csv_formula_policy,
     })
 }
 
@@ -106,7 +166,7 @@ pub fn resolve_download_mime_type(filename: &str, explicit_mime_type: Option<&st
 pub fn serialize_csv_download(
     headers: &[String],
     rows: &[Vec<String>],
-) -> Result<String, DownloadPayloadError> {
+) -> Result<Exported<String>, DownloadPayloadError> {
     for row in rows {
         if row.len() != headers.len() {
             return Err(DownloadPayloadError::Serialization(format!(
@@ -115,14 +175,22 @@ pub fn serialize_csv_download(
                 headers.len()
             )));
         }
+        debug_assert_eq!(row.len(), headers.len());
+    }
+
+    if let Some(index) = csv_escaped_header_collision(headers.iter().map(String::as_str)) {
+        return Err(DownloadPayloadError::Serialization(format!(
+            "escaped header collision at column index {index}"
+        )));
     }
 
     let mut csv_content = String::new();
-    push_csv_record(&mut csv_content, headers);
+    record::append(&mut csv_content, headers);
     for row in rows {
-        push_csv_record(&mut csv_content, row);
+        record::append(&mut csv_content, row);
     }
-    Ok(csv_content)
+    debug_assert!(csv_content.ends_with("\r\n"));
+    Ok(Exported::csv(csv_content, CsvFormulaPolicy::Escape))
 }
 
 fn build_payload_plan(
@@ -137,6 +205,7 @@ fn build_payload_plan(
         safe_filename,
         bytes,
         mime_type,
+        csv_formula_policy: None,
     })
 }
 
@@ -167,13 +236,19 @@ fn map_filename_error(error: PlatformError) -> DownloadPayloadError {
 )]
 fn render_payload_content(
     content: DownloadPayloadContent<'_>,
-) -> Result<Vec<u8>, DownloadPayloadError> {
+) -> Result<Exported<Vec<u8>>, DownloadPayloadError> {
     match content {
-        DownloadPayloadContent::Bytes(bytes) => Ok(bytes.to_vec()),
-        DownloadPayloadContent::Text(text) => Ok(text.as_bytes().to_vec()),
-        DownloadPayloadContent::JsonValue(value) => Ok(serialize_json_pretty(value)?.into_bytes()),
+        DownloadPayloadContent::Bytes(bytes) => Ok(Exported::other(bytes.to_vec())),
+        DownloadPayloadContent::Text(text) => Ok(Exported::other(text.as_bytes().to_vec())),
+        DownloadPayloadContent::JsonValue(value) => {
+            Ok(Exported::other(serialize_json_pretty(value)?.into_bytes()))
+        }
         DownloadPayloadContent::Csv { headers, rows } => {
-            Ok(serialize_csv_download(headers, rows)?.into_bytes())
+            let exported = serialize_csv_download(headers, rows)?;
+            Ok(Exported {
+                content: exported.content.into_bytes(),
+                csv_formula_policy: exported.csv_formula_policy,
+            })
         }
     }
 }
@@ -183,57 +258,23 @@ fn serialize_json_pretty<T: Serialize + ?Sized>(data: &T) -> Result<String, Down
         .map_err(|error| DownloadPayloadError::Serialization(error.to_string()))
 }
 
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::borrowed_argument_types,
-        reason = "CSV planner appends in place to one owned buffer and consumes the existing owned-field schema"
-    )
-)]
-fn push_csv_record(csv_content: &mut String, fields: &[String]) {
-    for (index, field) in fields.iter().enumerate() {
-        if index > 0 {
-            csv_content.push(',');
-        }
-        push_csv_field(csv_content, field);
-    }
-    csv_content.push_str(CSV_LINE_ENDING);
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::borrowed_argument_types,
-        reason = "CSV planner mutates one owned output buffer to avoid per-field intermediate allocations"
-    )
-)]
-fn push_csv_field(csv_content: &mut String, field: &str) {
-    let hardened = harden_spreadsheet_formula(field);
-    let needs_quotes = hardened
-        .chars()
-        .any(|character| matches!(character, ',' | '"' | '\r' | '\n'));
-
-    if needs_quotes {
-        csv_content.push('"');
-    }
-    for character in hardened.chars() {
-        if character == '"' {
-            csv_content.push('"');
-        }
-        csv_content.push(character);
-    }
-    if needs_quotes {
-        csv_content.push('"');
-    }
-}
-
-fn harden_spreadsheet_formula(field: &str) -> Cow<'_, str> {
-    let candidate = field.trim_start_matches([' ', '\t']);
-    if candidate
+/// Classify formula-leading text without allocating or changing the original cell.
+pub fn csv_formula_leading(field: &str) -> bool {
+    let candidate = field.trim_start_matches(|character: char| {
+        character.is_ascii_whitespace() || character.is_ascii_control()
+    });
+    candidate
         .chars()
         .next()
         .is_some_and(|character| CSV_FORMULA_PREFIXES.contains(&character))
-    {
+}
+
+/// Escape a CSV text field before encoding it, leaving benign fields borrowed.
+///
+/// Shared by download, report, and generated-data CSV outputs; numeric columns
+/// must be identified by their caller and must not be passed through this policy.
+pub fn escape_csv_formula_field(field: &str) -> Cow<'_, str> {
+    if csv_formula_leading(field) {
         let mut hardened = String::new();
         hardened.push('\'');
         hardened.push_str(field);

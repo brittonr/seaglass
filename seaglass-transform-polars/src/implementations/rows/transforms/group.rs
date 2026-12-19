@@ -20,10 +20,9 @@ impl TransformationDefinition for GroupByTransformation {
                     name: "aggregations".to_string(),
                     param_type: ParameterType::String,
                     required: true,
-                    default_value: Some(
-                        r#"[{"column":"*","function":"count","alias":"count"}]"#.to_string(),
-                    ),
-                    description: "Configure aggregations to apply".to_string(),
+                    default_value: None,
+                    description: "Configure aggregations to apply (JSON array, e.g. [{\"column\":\"*\",\"function\":\"count\",\"alias\":\"count\"}])"
+                        .to_string(),
                     validation: None,
                     ui_hint: UiHint::AggregationBuilder,
                 },
@@ -57,6 +56,7 @@ impl TransformationDefinition for GroupByTransformation {
     ) -> Result<(), ParamValidationError> {
         debug_assert!(params.len() <= 20, "reasonable parameter count limit");
         debug_assert!(!params.is_empty(), "should have at least one parameter");
+        reject_unknown_row_params(params, &["columns", "aggregations"])?;
         crate::contracts::parse_group_by_params(params)
             .map(|_| ())
             .map_err(validation_param_error)

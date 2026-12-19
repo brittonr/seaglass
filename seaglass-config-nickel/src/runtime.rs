@@ -10,3 +10,6 @@ include!("runtime/second.rs");
 include!("runtime/third.rs");
 include!("runtime/fourth.rs");
 include!("runtime/fifth.rs");
+include!("runtime/seventh.rs");
+include!("runtime/sixth.rs");
+include!("runtime/eighth.rs");

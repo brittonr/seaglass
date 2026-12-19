@@ -161,7 +161,6 @@ impl DataFrameDisplayService {
             .map(|s| s.to_string())
             .collect();
 
-        // Tiger Style: Pre-allocate with known capacity to avoid reallocations
         let mut rows = Vec::with_capacity(plan.end_row.saturating_sub(plan.start_row));
         let column_count = df.width();
         for row_index in plan.start_row..plan.end_row {
@@ -219,7 +218,6 @@ impl DataFrameDisplayService {
             .map(|col| col.name().to_string())
             .collect();
 
-        // Tiger Style: Pre-allocate with known capacity to avoid reallocations
         let mut rows = Vec::with_capacity(plan.end_row.saturating_sub(plan.start_row));
         let col_count = plan.end_col.saturating_sub(plan.start_col);
         for row_index in plan.start_row..plan.end_row {

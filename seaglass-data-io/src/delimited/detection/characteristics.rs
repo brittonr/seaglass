@@ -2,61 +2,45 @@ const SMALL_FILE_THRESHOLD_ROWS: usize = 100;
 const MEDIUM_FILE_THRESHOLD_ROWS: usize = 10_000;
 const LARGE_FILE_THRESHOLD_ROWS: usize = 100_000;
 
-pub(super) fn summarize(
-    lines: &[&str],
-    separator_byte: u8,
-) -> crate::csv::config::CsvCharacteristics {
-    debug_assert!(
-        !lines.is_empty(),
-        "characteristics analysis needs sample lines"
-    );
-    debug_assert!(separator_byte.is_ascii(), "CSV delimiter should be ASCII");
+/// File characteristics accumulated over the chosen dialect's nonblank records.
+#[derive(Debug, Default)]
+pub(super) struct Tally {
+    records: usize,
+    first_width: Option<usize>,
+    inconsistent_columns: bool,
+    has_escape_chars: bool,
+}
 
-    let mut is_consistent_columns = true;
-    let mut has_empty_lines = false;
-    let mut has_escape_chars = false;
-
-    let separator_char = separator_byte as char;
-    let mut column_counts = Vec::with_capacity(lines.len());
-
-    for line in lines.iter() {
-        if line.trim().is_empty() {
-            has_empty_lines = true;
-            continue;
-        }
-
-        let parts: Vec<&str> = line.split(separator_char).collect();
-        column_counts.push(parts.len());
-
-        if line.contains('\\') {
-            has_escape_chars = true;
-        }
+impl Tally {
+    pub(super) fn observe(&mut self, record: super::dialect::RecordSpan<'_>) {
+        debug_assert!(!record.is_blank(), "blank records are not rows");
+        self.records = self.records.saturating_add(1);
+        let first_width = *self.first_width.get_or_insert(record.width);
+        self.inconsistent_columns |= record.width != first_width;
+        self.has_escape_chars |= record.raw.contains('\\');
     }
 
-    if let Some(&first_count) = column_counts.first() {
-        is_consistent_columns = column_counts.iter().all(|&count| count == first_count);
+    pub(super) const fn records(&self) -> usize {
+        self.records
     }
 
-    let file_category = match lines.len() {
-        0..=SMALL_FILE_THRESHOLD_ROWS => crate::csv::config::FileSizeCategory::Small,
-        _ if lines.len() <= MEDIUM_FILE_THRESHOLD_ROWS => {
-            crate::csv::config::FileSizeCategory::Medium
-        }
-        _ if lines.len() <= LARGE_FILE_THRESHOLD_ROWS => {
-            crate::csv::config::FileSizeCategory::Large
-        }
-        _ => crate::csv::config::FileSizeCategory::VeryLarge,
-    };
+    pub(super) fn finish(self, has_empty_lines: bool) -> crate::csv::config::CsvCharacteristics {
+        let size_category = match self.records {
+            0..=SMALL_FILE_THRESHOLD_ROWS => crate::csv::config::FileSizeCategory::Small,
+            records if records <= MEDIUM_FILE_THRESHOLD_ROWS => {
+                crate::csv::config::FileSizeCategory::Medium
+            }
+            records if records <= LARGE_FILE_THRESHOLD_ROWS => {
+                crate::csv::config::FileSizeCategory::Large
+            }
+            _ => crate::csv::config::FileSizeCategory::VeryLarge,
+        };
 
-    debug_assert!(
-        column_counts.len() <= lines.len(),
-        "column counts cannot exceed analyzed lines"
-    );
-
-    crate::csv::config::CsvCharacteristics {
-        consistent_columns: is_consistent_columns,
-        has_empty_lines,
-        uses_escape_chars: has_escape_chars,
-        size_category: file_category,
+        crate::csv::config::CsvCharacteristics {
+            consistent_columns: !self.inconsistent_columns,
+            has_empty_lines,
+            uses_escape_chars: self.has_escape_chars,
+            size_category,
+        }
     }
 }

@@ -14,17 +14,17 @@
 #![allow(unknown_lints)]
 
 use polars::prelude::*;
-use seaglass_pipeline::executor::data_format::{write_dataframe_to_file, DataFrameWriteTarget};
-use seaglass_pipeline::executor::data_loading::{load_data_from_file, DataFormat, DataLoadConfig};
+use seaglass_pipeline::executor::data_format::{DataFrameWriteTarget, write_dataframe_to_file};
+use seaglass_pipeline::executor::data_loading::{DataFormat, DataLoadConfig, load_data_from_file};
 use seaglass_pipeline::executor::{
     self, ExecutionOptions, ExecutionOutputContract, ExecutionResult, ExecutorError,
     RelativeOutputPath,
 };
 use seaglass_pipeline::streaming::StreamingConfig;
 use seaglass_sample_data_provider::synthetic_data::{
-    generate_synthetic_dataset, infer_synthetic_dataset_spec_from_pipeline_adapter,
-    synthetic_dataset_to_csv, SyntheticColumnSpec, SyntheticDatasetSpec, SyntheticGenerationMode,
-    SyntheticGenerationRequest, SyntheticIntegerRange, SyntheticPrimitiveType,
+    SyntheticColumnSpec, SyntheticDatasetSpec, SyntheticGenerationMode, SyntheticGenerationRequest,
+    SyntheticIntegerRange, SyntheticPrimitiveType, generate_synthetic_dataset,
+    infer_synthetic_dataset_spec_from_pipeline_adapter, synthetic_dataset_to_csv,
 };
 use seaglass_types::parsed::ParsedFileFormat;
 use seaglass_types::parsed::TransformationType;
@@ -188,8 +188,8 @@ const MATRIX_ROWS: &[MatrixRow] = &[
         format: EXCEL,
         policy: ExecutionPolicy::Streaming,
         source: MatrixStatus::Unsupported,
-        sink: MatrixStatus::Unsupported,
-        oracle: "pipeline_io_matrix_streaming_unsupported_rows_are_explicit",
+        sink: MatrixStatus::Supported,
+        oracle: "pipeline_io_matrix_streaming_xlsx_sink_uses_semantic_oracle",
     },
     MatrixRow {
         format: XML,
@@ -333,6 +333,7 @@ fn synthetic_fixture_spec() -> SyntheticDatasetSpec {
                 float_range: None,
                 enum_values: vec![ALICE.to_string(), BOB.to_string()],
                 date_range: None,
+                numeric_enum: false,
             },
             SyntheticColumnSpec {
                 name: VALUE_COLUMN.to_string(),
@@ -345,6 +346,7 @@ fn synthetic_fixture_spec() -> SyntheticDatasetSpec {
                 float_range: None,
                 enum_values: Vec::new(),
                 date_range: None,
+                numeric_enum: false,
             },
         ],
     )
@@ -373,7 +375,10 @@ fn write_generated_csv_from_spec(
         synthetic_dataset_to_csv(spec, &generated.rows),
         &format!("{context} should serialize as csv"),
     )?;
-    ok_or_return(fs::write(path, csv), &format!("{context} csv should write"))?;
+    ok_or_return(
+        fs::write(path, csv.content),
+        &format!("{context} csv should write"),
+    )?;
     Some(())
 }
 
@@ -381,7 +386,12 @@ fn data_load_config(format: DataFormat) -> DataLoadConfig {
     DataLoadConfig {
         format,
         has_header: true,
+        csv_delimiter: b',',
         excel_sheet_name: None,
+        json_row_pointer: None,
+        json_column_paths: None,
+        xml_row_path: None,
+        xml_column_paths: None,
     }
 }
 
@@ -406,15 +416,17 @@ fn passthrough_pipeline(
 ) -> Pipeline {
     let mut pipeline = Pipeline::new();
     pipeline.io = IoConfig {
-        input_files: vec![path_string(input_path)],
-        output_file: Some(relative_output_path(output_path)),
+        input: seaglass_kernel::pipeline::InputEndpoint::Files(vec![path_string(input_path)]),
+        output: seaglass_kernel::pipeline::OutputEndpoint::File(relative_output_path(output_path)),
         input_format: format.clone(),
         output_format: format,
         delimiter: ",".to_string(),
         excel_sheet_name: None,
         has_header: true,
+        parquet_options: None,
+        ..Default::default()
     };
-    let mut node = Node::new(PASSTHROUGH_NODE_ID, PASSTHROUGH_NODE_ID);
+    let mut node = Node::new((PASSTHROUGH_NODE_ID).try_into().expect("valid fixture ID"), PASSTHROUGH_NODE_ID);
     node.input_source = InputSource::File;
     node.transformations.push(uppercase_transformation());
     pipeline.pipeline = vec![node];
@@ -457,11 +469,12 @@ fn infer_pipeline_synthetic_spec(pipeline: &Pipeline) -> Option<SyntheticDataset
 fn assert_source_bounded_rows(result: &ExecutionResult, expected_row_count: usize) {
     assert_eq!(result.output.height(), 0);
     let ExecutionOutputContract::SourceBoundedFileSink(summary) = &result.output_contract else {
-        panic!("streaming CSV execution should return a bounded artifact summary");
+        panic!("source-bounded execution should return a bounded artifact summary");
     };
     let expected_row_count =
         u64::try_from(expected_row_count).expect("expected row count should fit in u64");
     assert_eq!(summary.row_count, expected_row_count);
+    assert_eq!(result.receipt.plan.streaming_mode, "source_bounded");
 }
 
 fn execute_eager_round_trip(case: FormatCase, dir: &TempDir) -> Option<DataFrame> {
@@ -511,6 +524,7 @@ fn eager_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -544,6 +558,7 @@ fn streaming_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -561,7 +576,7 @@ fn execute_streaming_round_trip(case: FormatCase, dir: &TempDir) -> Option<DataF
         executor::execute_pipeline_with_options(&mut pipeline, None, streaming_options()),
         "matrix streaming pipeline should execute",
     )?;
-    if case.name == CSV {
+    if matches!(case.name, CSV | PARQUET) {
         assert_source_bounded_rows(&result, EXPECTED_ROW_COUNT);
     } else {
         assert_transformed_sample(result.output.as_ref());
@@ -869,51 +884,45 @@ fn pipeline_io_matrix_csv_and_native_parquet_sources_and_sinks_are_locked() {
 }
 
 #[test]
-fn pipeline_io_matrix_legacy_excel_xls_rejects_before_target_side_effects() {
-    let Some(dir) = temp_dir_or_return("tabular negative Excel tempdir should build") else {
+fn pipeline_io_matrix_legacy_excel_xls_round_trips_through_independent_reader() {
+    use calamine::{Data, Reader, Xls};
+    let Some(dir) = temp_dir_or_return("BIFF8 pipeline tempdir should build") else {
         return;
     };
-
-    let legacy_input_path = dir.path().join("legacy-source.xls");
-    let csv_output_path = dir.path().join("legacy-excel-source-output.csv");
-    let write_result = fs::write(&legacy_input_path, "legacy-workbook-placeholder");
-    assert!(write_result.is_ok(), "legacy Excel fixture should write");
-    let mut source_pipeline = passthrough_pipeline(
-        &legacy_input_path,
-        &csv_output_path,
-        ParsedFileFormat::Excel,
-    );
-    source_pipeline.io.output_format = ParsedFileFormat::Csv;
-
-    let source_result =
-        executor::execute_pipeline_with_options(&mut source_pipeline, None, eager_options());
-
-    assert!(
-        matches!(source_result, Err(ExecutorError::UnsupportedFormat(ref message)) if message.contains("only native .xlsx Excel sources are supported")),
-        "legacy .xls source should fail closed before output target creation: {source_result:?}"
-    );
-    assert!(
-        !csv_output_path.exists(),
-        "legacy .xls source must not create a CSV output target"
-    );
-
     let csv_input_path = dir.path().join("legacy-excel-sink-input.csv");
     let xls_output_path = dir.path().join("legacy-excel-sink-output.xls");
+    let csv_readback_path = dir.path().join("legacy-excel-source-output.csv");
     write_dataframe_fixture(&csv_input_path, CSV);
     let mut sink_pipeline =
         passthrough_pipeline(&csv_input_path, &xls_output_path, ParsedFileFormat::Csv);
     sink_pipeline.io.output_format = ParsedFileFormat::Excel;
-    let sink_result =
-        executor::execute_pipeline_with_options(&mut sink_pipeline, None, eager_options());
+    executor::execute_pipeline_with_options(&mut sink_pipeline, None, eager_options())
+        .expect("CSV to native BIFF8 pipeline should succeed");
 
-    assert!(
-        matches!(sink_result, Err(ExecutorError::UnsupportedFormat(ref message)) if message.contains("only native .xlsx Excel sinks are supported")),
-        "legacy .xls sink should fail closed before output target creation: {sink_result:?}"
+    let bytes = fs::read(&xls_output_path).unwrap();
+    assert!(bytes.starts_with(&seaglass_data_io::spreadsheet::XLS_COMPOUND_FILE_SIGNATURE));
+    let mut workbook = Xls::new(std::io::Cursor::new(bytes)).unwrap();
+    let rows = workbook.worksheet_range("Data").unwrap();
+    assert_eq!(
+        rows.get((1, 0)),
+        Some(&Data::String(ALICE_UPPER.to_string()))
     );
-    assert!(
-        !xls_output_path.exists(),
-        "legacy .xls sink must not create an XLS output target"
+    assert_eq!(rows.get((2, 0)), Some(&Data::String(BOB_UPPER.to_string())));
+
+    let mut source_pipeline = passthrough_pipeline(
+        &xls_output_path,
+        &csv_readback_path,
+        ParsedFileFormat::Excel,
     );
+    source_pipeline.io.output_format = ParsedFileFormat::Csv;
+    executor::execute_pipeline_with_options(&mut source_pipeline, None, eager_options())
+        .expect("native BIFF8 source should load exported workbook");
+    let frame = load_data_from_file(
+        &path_string(&csv_readback_path),
+        &data_load_config(DataFormat::Csv),
+    )
+    .expect("BIFF8 source readback should parse CSV");
+    assert_transformed_sample(&frame);
 }
 
 #[test]
@@ -1089,11 +1098,10 @@ fn pipeline_io_matrix_unsupported_and_semantic_sink_rows_are_explicit() {
         &path_string(&legacy_excel_input),
         &legacy_excel_input_config,
     );
-    assert!(matches!(
-        legacy_excel_load,
-        Err(ExecutorError::UnsupportedFormat(ref message))
-            if message.contains("only native .xlsx Excel sources are supported")
-    ));
+    assert!(
+        legacy_excel_load.is_err(),
+        "spoofed BIFF8 content must reject"
+    );
 
     let xml_input_config = data_load_config(DataFormat::Xml);
     let xml_input = dir.path().join("input.xml");
@@ -1159,7 +1167,7 @@ fn pipeline_io_matrix_streaming_xml_sink_uses_semantic_oracle() {
     let Some(result) = result else {
         return;
     };
-    assert_transformed_sample(result.output.as_ref());
+    assert_source_bounded_rows(&result, EXPECTED_ROW_COUNT);
 
     let xml_content = ok_or_return(
         fs::read_to_string(&output_path),
@@ -1169,6 +1177,39 @@ fn pipeline_io_matrix_streaming_xml_sink_uses_semantic_oracle() {
         return;
     };
     assert_xml_semantics(&xml_content);
+}
+
+#[test]
+fn pipeline_io_matrix_streaming_xlsx_sink_uses_semantic_oracle() {
+    let Some(dir) = temp_dir_or_return("pipeline I/O matrix streaming XLSX tempdir should build")
+    else {
+        return;
+    };
+    let input_path = dir.path().join("streaming-excel-input.csv");
+    let output_path = dir.path().join("streaming-output.xlsx");
+    write_dataframe_fixture(&input_path, CSV);
+
+    let mut pipeline = passthrough_pipeline(&input_path, &output_path, ParsedFileFormat::Csv);
+    pipeline.io.output_format = ParsedFileFormat::Excel;
+    let result = ok_or_return(
+        executor::execute_pipeline_with_options(&mut pipeline, None, streaming_options()),
+        "matrix source-bounded XLSX sink should execute",
+    );
+    let Some(result) = result else {
+        return;
+    };
+    assert_source_bounded_rows(&result, EXPECTED_ROW_COUNT);
+    let readback = ok_or_return(
+        load_data_from_file(
+            &path_string(&output_path),
+            &data_load_config(DataFormat::Excel),
+        ),
+        "matrix XLSX output should parse",
+    );
+    let Some(readback) = readback else {
+        return;
+    };
+    assert_transformed_sample(&readback);
 }
 
 #[test]

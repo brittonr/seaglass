@@ -161,6 +161,7 @@ fn provider_registry_resolves_operation_for_receipt_material() {
         operations: vec![operation],
         source_endpoints: Vec::new(),
         sink_endpoints: Vec::new(),
+        transform_endpoints: Vec::new(),
     };
 
     let register_result = registry.register_manifest(manifest);
@@ -195,6 +196,7 @@ fn provider_registry_resolves_operation_for_receipt_material() {
         transaction_ref: None,
         status: crate::ExecutionReceiptStatus::Succeeded,
         diagnostics: Vec::new(),
+        provenance_edges: Vec::new(),
     };
 
     assert!(register_result.is_ok());

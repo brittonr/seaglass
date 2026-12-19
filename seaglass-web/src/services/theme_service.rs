@@ -3,7 +3,7 @@
 //! Centralizes reading/writing the `data-theme` attribute and `preferred-theme`
 //! localStorage key. Components call these functions instead of using web_sys directly.
 
-use seaglass_ui::components::theme_switcher::Theme;
+use seaglass_ui::components::themes::Theme;
 
 /// Read the current theme from the body's `data-theme` attribute.
 pub fn get_current_theme() -> Theme {

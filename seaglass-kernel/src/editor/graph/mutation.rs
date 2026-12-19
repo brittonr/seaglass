@@ -1,7 +1,7 @@
 use alloc::string::ToString;
 
-const MAX_NODES: usize = 1_000;
-const MAX_EDGES: usize = 10_000;
+pub(super) const MAX_NODES: usize = 1_000;
+pub(super) const MAX_EDGES: usize = 10_000;
 
 impl super::state::EditorGraph {
     pub fn add_node(
@@ -11,14 +11,22 @@ impl super::state::EditorGraph {
         inputs: &[crate::editor::ports::PortSpec],
         outputs: &[crate::editor::ports::PortSpec],
     ) -> Result<alloc::string::String, super::error::GraphError> {
-        if self.nodes.len() >= MAX_NODES {
+        let node_id = node_id.into();
+        if node_id.trim().is_empty() {
+            return Err(super::error::GraphError::InvalidGraph("node ID must not be empty"));
+        }
+        let is_replacing = self.nodes.contains_key(&node_id);
+        if self.nodes.len() >= MAX_NODES && !is_replacing {
             return Err(super::error::GraphError::CapacityExceeded(
                 "maximum nodes reached",
             ));
         }
+        let port_count = inputs.len().checked_add(outputs.len()).and_then(|count| u64::try_from(count).ok());
+        if port_count.and_then(|count| self.next_port_id.checked_add(count)).is_none() {
+            return Err(super::error::GraphError::CapacityExceeded("port IDs exhausted"));
+        }
 
-        let node_id = node_id.into();
-        if self.nodes.contains_key(&node_id) {
+        if is_replacing {
             self.remove_node(&node_id)?;
         }
         let input_connectors =
@@ -60,6 +68,15 @@ impl super::state::EditorGraph {
         source: crate::editor::ports::PortId,
         target: crate::editor::ports::PortId,
     ) -> Result<(), super::error::GraphError> {
+        if let Some(edge) = self.edges.iter().find(|edge| edge.target == target) {
+            if edge.source == source {
+                return Err(super::error::GraphError::DuplicateEdge { source, target });
+            }
+            return Err(super::error::GraphError::OccupiedTarget {
+                target,
+                existing_source: edge.source,
+            });
+        }
         if self.edges.len() >= MAX_EDGES {
             return Err(super::error::GraphError::CapacityExceeded(
                 "maximum edges reached",
@@ -104,6 +121,27 @@ impl super::state::EditorGraph {
         Ok(())
     }
 
+    /// Atomically replace the edge connected to `target`, or connect it if vacant.
+    pub fn replace_edge(
+        &mut self,
+        source: crate::editor::ports::PortId,
+        target: crate::editor::ports::PortId,
+    ) -> Result<(), super::error::GraphError> {
+        let Some(position) = self.edges.iter().position(|edge| edge.target == target) else {
+            return self.add_edge(source, target);
+        };
+        if self.edges[position].source == source {
+            return Err(super::error::GraphError::DuplicateEdge { source, target });
+        }
+        let previous = self.edges.remove(position);
+        if let Err(error) = self.add_edge(source, target) {
+            self.edges.insert(position, previous);
+            return Err(error);
+        }
+        self.edges[position..].rotate_right(1);
+        Ok(())
+    }
+
     pub fn remove_edge(
         &mut self,
         source: crate::editor::ports::PortId,
@@ -118,21 +156,14 @@ impl super::state::EditorGraph {
         Ok(())
     }
 
-    #[cfg_attr(
-        any(dylint, dylint_lib = "tigerstyle"),
-        allow(
-            tigerstyle::missing_const_fn,
-            reason = "compatibility policy can dispatch through a runtime function pointer"
-        )
-    )]
     fn check_compatibility(
         &self,
         compatibility: crate::editor::ports::CompatibilityCheck<'_>,
     ) -> bool {
-        match &self.compat_fn {
-            Some(check_ports_compatible) => check_ports_compatible(compatibility),
-            None => crate::editor::ports::default_compatibility(compatibility),
+        if let Some(check_ports_compatible) = &self.compat_fn {
+            return check_ports_compatible(compatibility);
         }
+        self.compatibility_policy.check(compatibility)
     }
 
     fn create_ports(
@@ -148,9 +179,7 @@ impl super::state::EditorGraph {
                 type_tag: spec.type_tag.clone(),
                 direction,
             });
-            self.next_port_id = self
-                .next_port_id
-                .saturating_add(super::state::EditorGraph::next_port_id_step());
+            self.next_port_id += super::state::EditorGraph::next_port_id_step();
         }
         connectors
     }

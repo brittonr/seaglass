@@ -1,18 +1,6 @@
-impl super::state::EditorGraph {
-    /// Compatibility projection for callers that cannot return graph errors yet.
-    ///
-    /// New callers must use [`Self::try_from_pipeline_spec`] so unsupported role
-    /// combinations remain structured and fail before graph mutation escapes.
-    pub fn from_pipeline_spec(pipeline: &crate::pipeline::PipelineSpec) -> Self {
-        match Self::try_from_pipeline_spec(pipeline) {
-            Ok(graph) => graph,
-            Err(error) => {
-                debug_assert!(false, "pipeline graph projection failed: {error}");
-                Self::new()
-            }
-        }
-    }
+use alloc::string::ToString;
 
+impl super::state::EditorGraph {
     /// Project durable pipeline roles into a typed editor graph.
     pub fn try_from_pipeline_spec(
         pipeline: &crate::pipeline::PipelineSpec,
@@ -32,17 +20,24 @@ fn add_node_from_spec(
     graph: &mut super::state::EditorGraph,
     node: &crate::pipeline::NodeSpec,
 ) -> Result<(), super::error::GraphError> {
+    if graph.node(&node.id).is_some() {
+        return Err(super::error::GraphError::DuplicateNodeId(node.id.to_string()));
+    }
+
+    if node.position.is_some_and(|position| !position.x.is_finite() || !position.y.is_finite()) {
+        return Err(super::error::GraphError::InvalidGraph("node position must be finite"));
+    }
     let topology = crate::editor::ports::node_port_topology(node).map_err(|error| {
         super::error::GraphError::UnsupportedPortTopology {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
             reason: alloc::format!("{error}"),
         }
     })?;
-    graph.add_node(&node.id, &node.name, &topology.inputs, &topology.outputs)?;
+    graph.add_node(node.id.as_str(), &node.name, &topology.inputs, &topology.outputs)?;
     if let Some(position) = node.position {
         let editor_node = graph
             .node_mut(&node.id)
-            .ok_or_else(|| super::error::GraphError::NodeNotFound(node.id.clone()))?;
+            .ok_or_else(|| super::error::GraphError::NodeNotFound(node.id.to_string()))?;
         editor_node.x = position.x;
         editor_node.y = position.y;
     }

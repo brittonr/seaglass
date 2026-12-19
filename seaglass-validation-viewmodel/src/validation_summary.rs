@@ -11,6 +11,27 @@ use seaglass_types::pipeline::validation_report::{
 use std::fmt::{self, Write};
 
 const SUMMARY_BUFFER_CAPACITY: usize = 512;
+
+/// Render user-authored text (node names, conditions, messages) on one line.
+///
+/// The formatter's own line breaks are structural; a newline inside a pipeline-authored name
+/// or expression must not add one, or it forges a summary line in the console and `--log-file`.
+fn escape_line_text(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.chars().any(|character| {
+        character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
+    }) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_control() || matches!(character, '\u{2028}' | '\u{2029}') {
+            escaped.extend(character.escape_default());
+        } else {
+            escaped.push(character);
+        }
+    }
+    std::borrow::Cow::Owned(escaped)
+}
 const FIELD_VALIDATION_SUMMARY: &str = "validation_summary";
 const REASON_FORMATTER_WRITE_FAILED: &str = "formatter write failed";
 
@@ -86,31 +107,65 @@ fn write_summary(writer: &mut impl Write, nodes: &[ValidationSummaryNodeFacts]) 
     let mut total_warnings = 0usize;
 
     for node in nodes {
-        append_line(writer, format_args!("  Node \"{}\":\n", node.node_name))?;
+        // An empty name marks findings the caller cannot attribute to one node (a merged report's
+        // warnings); they still count as violations, but not as a node, and they get their own
+        // block so they do not read as part of the node above.
+        let unattributed = node.node_name.is_empty();
+        if !unattributed {
+            append_line(
+                writer,
+                format_args!("  Node \"{}\":\n", escape_line_text(&node.node_name)),
+            )?;
+        }
 
         for (condition, count) in &node.facts.error_conditions {
             append_line(
                 writer,
-                format_args!("    ✗ {condition}: {count} violation(s)\n"),
+                format_args!(
+                    "    ✗ {}: {count} violation(s)\n",
+                    escape_line_text(condition)
+                ),
             )?;
         }
 
+        // An unnamed entry's error conditions belong to no node; its warnings get their own
+        // header so they do not read as conditions (the header used to print before them).
+        if unattributed && !node.facts.warnings.is_empty() {
+            append_line(writer, format_args!("  Warnings:\n"))?;
+        }
+
         for warning in &node.facts.warnings {
-            append_line(writer, format_args!("    ⚠ {warning}\n"))?;
+            append_line(
+                writer,
+                format_args!("    ⚠ {}\n", escape_line_text(warning)),
+            )?;
         }
 
         total_errors = total_errors.saturating_add(node.facts.issue_counts.errors);
         total_warnings = total_warnings.saturating_add(node.facts.issue_counts.warnings);
     }
 
-    let node_count = nodes.len();
+    let node_count = nodes
+        .iter()
+        .filter(|node| !node.node_name.is_empty())
+        .count();
     let total_violations = total_errors.saturating_add(total_warnings);
-    append_line(
-        writer,
-        format_args!(
-            "\n  {total_violations} violation(s) across {node_count} node(s) ({total_errors} error(s), {total_warnings} warning(s))\n",
-        ),
-    )?;
+    if node_count == 0 {
+        // Warnings carry no node, so a warn-only summary has no node count to claim.
+        append_line(
+            writer,
+            format_args!(
+                "\n  {total_violations} violation(s) ({total_errors} error(s), {total_warnings} warning(s))\n",
+            ),
+        )?;
+    } else {
+        append_line(
+            writer,
+            format_args!(
+                "\n  {total_violations} violation(s) across {node_count} node(s) ({total_errors} error(s), {total_warnings} warning(s))\n",
+            ),
+        )?;
+    }
 
     Ok(())
 }
@@ -162,6 +217,66 @@ mod tests {
         assert!(summary.contains("Node \"Validate\""));
         assert!(summary.contains("1 violation(s)"));
         assert!(summary.contains("1 error(s)"));
+    }
+
+    #[test]
+    fn unnamed_entries_print_without_a_node_header_or_node_count() {
+        let mut errors = ValidationReport::new();
+        errors.add_error("test error".to_string());
+        let mut warnings = ValidationReport::new();
+        warnings.add_warning("some warning".to_string());
+        let nodes = vec![
+            ("A".to_string(), &errors),
+            (String::new(), &warnings),
+        ];
+
+        let summary = expect_formatted_summary(&nodes);
+
+        assert!(summary.contains("Node \"A\""), "{summary}");
+        assert!(!summary.contains("Node \"\""), "{summary}");
+        assert!(summary.contains("  Warnings:"), "{summary}");
+        assert!(summary.contains("2 violation(s) across 1 node(s)"), "{summary}");
+        assert!(summary.contains("1 warning(s)"), "{summary}");
+        let warnings_at = summary.find("  Warnings:").unwrap_or_default();
+        let condition_at = summary.find("✗ test error").unwrap_or_default();
+        assert!(
+            condition_at < warnings_at,
+            "error conditions print before the warnings header: {summary}"
+        );
+    }
+
+    #[test]
+    fn warn_only_summary_claims_no_node_count() {
+        let mut warnings = ValidationReport::new();
+        warnings.add_warning("some warning".to_string());
+        let nodes = vec![(String::new(), &warnings)];
+
+        let summary = expect_formatted_summary(&nodes);
+
+        assert!(summary.contains("  Warnings:"), "{summary}");
+        assert!(summary.contains("1 violation(s) (0 error(s), 1 warning(s))"), "{summary}");
+        assert!(!summary.contains("node(s)"), "{summary}");
+    }
+
+    #[test]
+    fn control_characters_in_names_and_messages_stay_on_one_line() {
+        // A JSON/`.sg` pipeline can put a newline in a node name or a rule expression. The
+        // summary's own line breaks are structural; an embedded one must be escaped or it
+        // forges a summary/log line.
+        let mut report = ValidationReport::new();
+        report.add_warning("r\nFORGED_WARNING".to_string());
+        let nodes = vec![("N\nFORGED_NODE".to_string(), &report)];
+
+        let summary = expect_formatted_summary(&nodes);
+
+        assert!(summary.contains("Node \"N\\nFORGED_NODE\":"), "{summary}");
+        assert!(summary.contains("⚠ r\\nFORGED_WARNING"), "{summary}");
+        assert!(
+            !summary
+                .lines()
+                .any(|line| line.trim_start().starts_with("FORGED_")),
+            "no embedded newline starts a summary line: {summary}"
+        );
     }
 
     #[test]

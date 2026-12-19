@@ -7,7 +7,7 @@
 
 use seaglass_data_io::file_formats::FileFormat;
 use seaglass_data_io::services::file_operations::csv_config::DelimiterMode;
-use seaglass_data_io::services::file_operations::{content_parser, CsvProcessingConfig};
+use seaglass_data_io::services::file_operations::{CsvProcessingConfig, content_parser};
 use seaglass_dataframe_model::shared_df::{IntoSharedDataFrame, SharedDataFrame};
 
 /// Explicit facts supplied by the browser/file-import shell.
@@ -54,6 +54,9 @@ pub enum FileImportIntentError {
     #[error("empty custom delimiter")]
     EmptyCustomDelimiter,
 
+    #[error("custom delimiter must be exactly one ASCII byte")]
+    InvalidCustomDelimiter,
+
     #[error("unsupported format: {0:?}")]
     UnsupportedFormat(FileFormat),
 
@@ -68,6 +71,9 @@ impl From<content_parser::ContentParseError> for FileImportIntentError {
                 Self::MaterializationFailed(message)
             }
             content_parser::ContentParseError::EmptyCustomDelimiter => Self::EmptyCustomDelimiter,
+            content_parser::ContentParseError::InvalidCustomDelimiter => {
+                Self::InvalidCustomDelimiter
+            }
             content_parser::ContentParseError::UnsupportedFormat(format) => {
                 Self::UnsupportedFormat(format)
             }
@@ -88,7 +94,10 @@ pub fn validate_file_import_facts(facts: FileImportFacts<'_>) -> Result<(), File
         return Err(FileImportIntentError::EmptyEncoding);
     }
 
-    validate_custom_delimiter(facts.config)
+    if matches!(facts.config.delimiter_mode, DelimiterMode::Custom) {
+        content_parser::parse_custom_delimiter(facts.config.custom_delimiter.as_deref())?;
+    }
+    Ok(())
 }
 
 /// Pure planning step from owner materialization metadata to command-ready facts.
@@ -127,17 +136,6 @@ pub fn materialize_file_load_intent(
         dataframe,
         metadata: plan.metadata,
     })
-}
-
-fn validate_custom_delimiter(config: &CsvProcessingConfig) -> Result<(), FileImportIntentError> {
-    if !matches!(config.delimiter_mode, DelimiterMode::Custom) {
-        return Ok(());
-    }
-
-    match config.custom_delimiter.as_deref() {
-        Some(delimiter) if !delimiter.is_empty() => Ok(()),
-        _ => Err(FileImportIntentError::EmptyCustomDelimiter),
-    }
 }
 
 fn metadata_from_parsed_content(parsed: &content_parser::ParsedContent) -> FileImportMetadata {
@@ -229,6 +227,19 @@ mod tests {
     }
 
     #[test]
+    fn file_import_plan_rejects_multibyte_custom_delimiter() {
+        let config = CsvProcessingConfig {
+            delimiter_mode: DelimiterMode::Custom,
+            custom_delimiter: Some("é".to_string()),
+            ..Default::default()
+        };
+        let error = plan_file_load_intent(valid_facts(&config), Ok(valid_metadata()))
+            .expect_err("import planning must reject delimiters the byte parser cannot represent");
+
+        assert_eq!(error, FileImportIntentError::InvalidCustomDelimiter);
+    }
+
+    #[test]
     fn file_import_plan_maps_owner_adapter_error() {
         let config = CsvProcessingConfig::default();
         let error = plan_file_load_intent(
@@ -258,12 +269,16 @@ mod tests {
                 assert_eq!(intent.dataframe.height(), EXPECTED_PEOPLE_ROWS);
                 assert_eq!(intent.dataframe.width(), EXPECTED_PEOPLE_COLUMNS);
                 let columns = intent.dataframe.get_column_names();
-                assert!(columns
-                    .iter()
-                    .any(|name| name.as_str() == EXPECTED_NAME_COLUMN));
-                assert!(columns
-                    .iter()
-                    .any(|name| name.as_str() == EXPECTED_AGE_COLUMN));
+                assert!(
+                    columns
+                        .iter()
+                        .any(|name| name.as_str() == EXPECTED_NAME_COLUMN)
+                );
+                assert!(
+                    columns
+                        .iter()
+                        .any(|name| name.as_str() == EXPECTED_AGE_COLUMN)
+                );
             }
             Err(error) => panic!("valid CSV should materialize: {error}"),
         }

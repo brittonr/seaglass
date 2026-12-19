@@ -10,15 +10,18 @@ pub enum Family {
     JoinOperandSwap,
     SortInvariance,
     ProjectionCommutation,
+    /// EET expression rewrites (Jiang and Su, OSDI 2024); see `eet.rs`.
+    ExpressionEquivalence,
 }
 
 impl Family {
-    pub const ALL: [Family; 5] = [
+    pub const ALL: [Family; 6] = [
         Family::ConjunctReorder,
         Family::TautologyIntroduction,
         Family::JoinOperandSwap,
         Family::SortInvariance,
         Family::ProjectionCommutation,
+        Family::ExpressionEquivalence,
     ];
 
     pub fn name(self) -> &'static str {
@@ -28,6 +31,7 @@ impl Family {
             Family::JoinOperandSwap => "join-operand-swap",
             Family::SortInvariance => "sort-invariance",
             Family::ProjectionCommutation => "projection-commutation",
+            Family::ExpressionEquivalence => "expression-equivalence",
         }
     }
 
@@ -45,6 +49,9 @@ impl Family {
             }
             Family::SortInvariance => {
                 "ORDER BY changes row order only; multiset comparison ignores order"
+            }
+            Family::ExpressionEquivalence => {
+                "true_expr(p) is TRUE and false_expr(p) is FALSE under three-valued logic, so conjoining or disjoining them, or using them as a CASE WHEN condition, selects the original expression; a CASE WHEN whose branches are copies of one expression equals that expression for any condition"
             }
             Family::ProjectionCommutation => {
                 "swapping projected columns permutes each row's cells; the comparator un-permutes before comparing"
@@ -70,6 +77,9 @@ impl RewriteEntry {
             Family::JoinOperandSwap => join_operand_swap(sql),
             Family::SortInvariance => remove_order_by(sql),
             Family::ProjectionCommutation => swap_first_two_projections(sql),
+            // EET rewrites typed expression trees, so the driver composes
+            // it from the structured plan, like the join operand swap.
+            Family::ExpressionEquivalence => None,
         }
     }
 
@@ -82,6 +92,7 @@ impl RewriteEntry {
             Family::JoinOperandSwap => left_join_operand_swap(sql),
             Family::SortInvariance => append_limit_one(sql),
             Family::ProjectionCommutation => drop_second_projection(sql),
+            Family::ExpressionEquivalence => None,
         }
     }
 

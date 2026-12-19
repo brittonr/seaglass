@@ -38,7 +38,13 @@ const fn def(name: &'static str, fields: &'static [ContractField]) -> ContractDe
     ContractDef { name, fields }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
 fn push_record_contract(output: &mut String, definition: &ContractDef, closed: bool, indent: &str) {
     assert!(
         !definition.name.is_empty(),
@@ -81,10 +87,47 @@ fn push_record_contract(output: &mut String, definition: &ContractDef, closed: b
     output.push('}');
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
+const MAX_NULLABLE_CONTRACT_DEPTH: usize = 8;
+
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
 fn push_field_contract(output: &mut String, contract: &FieldContract) {
-    match contract {
+    let mut nullable_depth = 0usize;
+    let mut current = contract;
+    for _ in 0..MAX_NULLABLE_CONTRACT_DEPTH {
+        let FieldContract::Nullable(inner) = current else {
+            break;
+        };
+        // A Rust `Option` without `skip_serializing_if` serializes as `null`, which
+        // `| optional` alone does not accept (that only allows an absent field).
+        output.push_str(
+            "(std.contract.custom (fun label value => if value == null then 'Ok value else std.contract.check (",
+        );
+        nullable_depth = nullable_depth.saturating_add(1);
+        current = inner;
+    }
+    debug_assert!(
+        nullable_depth <= MAX_NULLABLE_CONTRACT_DEPTH,
+        "nullable wrapper depth must remain bounded"
+    );
+    debug_assert!(
+        !matches!(current, FieldContract::Nullable(_)),
+        "nullable nesting depth exceeded static contract bound"
+    );
+
+    match current {
         FieldContract::String => output.push_str("String"),
         FieldContract::NonEmptyString => output.push_str("(fun label value => if std.is_string value && std.string.length (std.string.trim value) > 0 then value else std.contract.blame_with_message \"expected a non-empty string\" label)"),
         FieldContract::Bool => output.push_str("Bool"),
@@ -112,10 +155,21 @@ fn push_field_contract(output: &mut String, contract: &FieldContract) {
         }
         FieldContract::Named(name) => push_named_contract(output, name),
         FieldContract::Enum(values) => push_enum_contract(output, values),
+        FieldContract::Nullable(_) => output.push_str("Dyn"),
+    }
+
+    for _ in 0..nullable_depth {
+        output.push_str(") label value))");
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
 fn push_named_contract(output: &mut String, name: &str) {
     if matches!(name, "String" | "Bool" | "Number" | "Dyn") {
         output.push_str(name);
@@ -125,7 +179,13 @@ fn push_named_contract(output: &mut String, name: &str) {
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "renderer appends output and requires String growth authority"
+    )
+)]
 fn push_enum_contract(output: &mut String, values: &[&str]) {
     output.push_str("(fun label value => if std.is_string value && std.array.elem value [");
     for (index, value) in values.iter().enumerate() {

@@ -4,7 +4,7 @@
 # workspace-specific thresholds and allowlists live here when Seaglass needs
 # measured rollout tuning.
 #
-# For every non-default value, record three things in docs/tigerstyle-rollout.md:
+# For every non-default value, record three things in a comment beside it:
 #   1. why Seaglass differs from the default
 #   2. which crates currently need the override
 #   3. what cleanup would let us remove it later

@@ -24,7 +24,6 @@ fn interaction_scroll_table_down() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
                             .wait_for_text("customer_id", std::time::Duration::from_secs(5))
@@ -58,7 +57,6 @@ fn interaction_scroll_to_bottom_and_back() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
                             .wait_for_text("customer_id", std::time::Duration::from_secs(5))

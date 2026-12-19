@@ -1,5 +1,11 @@
 /// Look up a transformation type in the spec table.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
 fn find_spec(type_name: &str) -> Option<(&'static str, &'static str, &'static [ParamExtract])> {
     TRANSFORM_TABLE
         .iter()
@@ -8,13 +14,16 @@ fn find_spec(type_name: &str) -> Option<(&'static str, &'static str, &'static [P
 }
 
 /// Extract parameter values from a JSON params object according to a spec.
-fn extract_params(params: &serde_json::Value, spec: &[ParamExtract]) -> Option<Vec<StdlibArg>> {
+fn extract_params<'a>(
+    params: &'a serde_json::Value,
+    spec: &[ParamExtract],
+) -> Option<Vec<StdlibArg<'a>>> {
     let mut args = Vec::with_capacity(spec.len());
     for extract in spec {
         match extract {
             ParamExtract::Str(key) => {
                 let val = params.get(*key).and_then(|v| v.as_str())?;
-                args.push(StdlibArg::Str(val.to_string()));
+                args.push(StdlibArg::Str(val));
             }
             ParamExtract::Int(key) => {
                 let val = params.get(*key)?;
@@ -28,52 +37,125 @@ fn extract_params(params: &serde_json::Value, spec: &[ParamExtract]) -> Option<V
     Some(args)
 }
 
-/// Classify a pipeline transformation for stdlib emission.
-///
-/// Returns `None` if the type is unknown, params don't match, or the
-/// transform has fields that prevent stdlib usage (where_clause, validate,
-/// output_mode, enabled=false).
-fn classify_pipeline(transform: &serde_json::Value) -> Option<TransformCall> {
-    debug_assert!(transform.is_object(), "transform should be a JSON object");
-    let typ = transform.get("type").and_then(|t| t.as_str())?;
-    let column = transform.get("column").and_then(|c| c.as_str())?;
+/// Compare helper defaults without formatting a new String for every transform.
+fn description_matches_segments(mut description: &str, segments: &[&str]) -> bool {
+    for &segment in segments {
+        let Some(rest) = description.strip_prefix(segment) else {
+            return false;
+        };
+        description = rest;
+    }
+    description.is_empty()
+}
 
-    // Transforms with extra fields can't use stdlib.
-    let has_where_clause = transform.get("where_clause").is_some();
-    let has_validation = transform.get("validate").is_some();
-    let has_output_mode = transform.get("output_mode").is_some();
-    let is_disabled = transform.get("enabled").and_then(|e| e.as_bool()) == Some(false);
-    if has_where_clause {
-        return None;
-    }
-    if has_validation {
-        return None;
-    }
-    if has_output_mode {
-        return None;
-    }
-    if is_disabled {
-        return None;
-    }
+struct PipelineDescriptionCheck<'a> {
+    type_name: &'a str,
+    column: &'a str,
+    args: &'a [StdlibArg<'a>],
+    description: &'a str,
+}
 
+/// Check the full value emitted by a T call, not just the extracted arguments.
+/// Node constructors supply the explicit array-order index separately.
+fn pipeline_description_matches(check: PipelineDescriptionCheck<'_>) -> bool {
+    debug_assert!(
+        !check.type_name.is_empty(),
+        "transform type should not be empty"
+    );
+    debug_assert!(
+        find_spec(check.type_name).is_some(),
+        "only known transforms should be checked"
+    );
+    let column = check.column;
+    let description = check.description;
+    let matches = |segments: &[&str]| description_matches_segments(description, segments);
+    match (check.type_name, check.args) {
+        ("UpperCase", []) => matches(&["Convert ", column, " to uppercase"]),
+        ("LowerCase", []) => matches(&["Convert ", column, " to lowercase"]),
+        ("Trim", []) => matches(&["Trim whitespace from ", column]),
+        ("Length", []) => matches(&["Length of ", column]),
+        ("Capitalize", []) => matches(&["Capitalize ", column]),
+        ("NormalizeWhitespace", []) => matches(&["Normalize whitespace in ", column]),
+        ("RemoveNonAlphanumeric", []) => matches(&["Remove non-alphanumeric from ", column]),
+        ("Substring", [StdlibArg::Int(_), StdlibArg::Int(_)]) => {
+            matches(&["Substring of ", column])
+        }
+        ("RegexReplace", [StdlibArg::Str(pattern), StdlibArg::Str(_)]) => {
+            matches(&["Replace ", pattern, " in ", column])
+        }
+        ("Split", [StdlibArg::Str(_), StdlibArg::Int(_)]) => matches(&["Split ", column]),
+        ("Round", [StdlibArg::Int(places)]) => {
+            (0..=10).contains(places) && description == format!("Round {column} to {places} places")
+        }
+        ("Ceil", []) => matches(&["Ceil ", column]),
+        ("Floor", []) => matches(&["Floor ", column]),
+        ("Abs", []) => matches(&["Absolute value of ", column]),
+        ("ParseDate", [StdlibArg::Str(_)]) => matches(&["Parse date in ", column]),
+        ("FormatDate", [StdlibArg::Str(_)]) => matches(&["Format date in ", column]),
+        ("AddDays", [StdlibArg::Int(days)]) => {
+            description == format!("Add {days} days to {column}")
+        }
+        ("ExtractYear", []) => matches(&["Extract year from ", column]),
+        ("ExtractMonth", []) => matches(&["Extract month from ", column]),
+        ("ExtractDay", []) => matches(&["Extract day from ", column]),
+        ("RenameColumn", [StdlibArg::Str(target)]) => matches(&["Rename ", column, " to ", target]),
+        ("FillNull", [StdlibArg::Str(_)]) => matches(&["Fill nulls in ", column]),
+        ("ToString", []) => matches(&["Convert ", column, " to string"]),
+        ("ToInt", []) => matches(&["Convert ", column, " to integer"]),
+        ("ToFloat", []) => matches(&["Convert ", column, " to float"]),
+        ("ComputedColumn", [StdlibArg::Str(expr), StdlibArg::Str(output)]) => {
+            column == *output && matches(&["Computed: ", expr])
+        }
+        ("ConditionalSplit", [StdlibArg::Str(predicate)]) => {
+            column == "*" && matches(&["Split on ", predicate])
+        }
+        _ => false,
+    }
+}
+
+/// Classify only records identical to the chosen helper's output.
+/// Other records must be rendered whole to preserve authored fields.
+fn classify_pipeline(transform: &serde_json::Value) -> Option<TransformCall<'_>> {
+    let fields = transform.as_object()?;
+    let typ = transform.get("type")?.as_str()?;
+    let column = transform.get("column")?.as_str()?;
+    let description = transform.get("description")?.as_str()?;
+    if transform.get("enabled")?.as_bool() != Some(true)
+        || !transform.get("index")?.is_number()
+        || !fields.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "type" | "column" | "description" | "enabled" | "index" | "params"
+            )
+        })
+    {
+        return None;
+    }
     let (pipeline_fn, _, param_spec) = find_spec(typ)?;
     if pipeline_fn.is_empty() {
         return None;
     }
-
+    debug_assert!(!typ.is_empty(), "matched transform type must be non-empty");
+    debug_assert!(
+        !pipeline_fn.is_empty(),
+        "matched pipeline helper must be non-empty"
+    );
     let params = transform.get("params");
-    let args = if param_spec.is_empty() {
-        // No-param pipeline transforms require params to be absent
-        if params.is_some() {
-            return None;
-        }
-        vec![]
-    } else {
-        extract_params(params?, param_spec)?
+    let pipeline_param_spec = match typ {
+        "FillNull" => &[ParamExtract::Str("value")][..],
+        _ => param_spec,
     };
-
+    let args = extract_pipeline_args(params, pipeline_param_spec)?;
+    if !pipeline_description_matches(PipelineDescriptionCheck {
+        type_name: typ,
+        column,
+        args: &args,
+        description,
+    }) {
+        return None;
+    }
     Some(TransformCall {
-        column: column.to_string(),
+        column,
         call: StdlibCall {
             fn_name: pipeline_fn,
             args,
@@ -81,108 +163,40 @@ fn classify_pipeline(transform: &serde_json::Value) -> Option<TransformCall> {
     })
 }
 
-/// Classify a mapping transformation function for stdlib emission.
-///
-/// Mapping transforms are more lenient than pipeline: no-param transforms
-/// don't require params to be absent. RenameColumn/Rename skip param
-/// extraction because the mapping helper derives new_name from the target field.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
-fn classify_mapping_call(
-    type_str: &str,
-    params: Option<&serde_json::Value>,
-) -> Result<StdlibCall, MappingFallbackReason> {
-    let Some((_, mapping_fn, param_spec)) = find_spec(type_str) else {
-        return Err(MappingFallbackReason::UnknownTransformation);
-    };
-    if mapping_fn.is_empty() {
-        return Err(MappingFallbackReason::UnsupportedMappingFunction);
+fn extract_pipeline_args<'a>(
+    params: Option<&'a serde_json::Value>,
+    pipeline_param_spec: &[ParamExtract],
+) -> Option<Vec<StdlibArg<'a>>> {
+    if pipeline_param_spec.is_empty() {
+        return params.is_none().then(Vec::new);
     }
-
-    let args = if param_spec.is_empty() || is_mapping_rename_alias(type_str) {
-        vec![]
-    } else {
-        let Some(params) = params else {
-            return Err(MappingFallbackReason::MissingOrInvalidArgument);
-        };
-        let Some(args) = extract_params(params, param_spec) else {
-            return Err(MappingFallbackReason::MissingOrInvalidArgument);
-        };
-        args
-    };
-
-    Ok(StdlibCall {
-        fn_name: mapping_fn,
-        args,
-    })
-}
-
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn is_mapping_rename_alias(type_str: &str) -> bool {
-    type_str == RENAME_COLUMN_TRANSFORM || type_str == RENAME_MAPPING_ALIAS
-}
-
-/// Classify a mapping record before any Nickel text emission.
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn classify_mapping_record(mapping: &serde_json::Value) -> MappingClassification {
-    let Some(src) = mapping.get("source_field").and_then(|s| s.as_str()) else {
-        return MappingClassification::Fallback(MappingFallbackReason::MissingSourceField);
-    };
-    let Some(tgt) = mapping.get("target_field").and_then(|t| t.as_str()) else {
-        return MappingClassification::Fallback(MappingFallbackReason::MissingTargetField);
-    };
-    let Some(typ) = mapping.get("transformation_type").and_then(|t| t.as_str()) else {
-        return MappingClassification::Fallback(MappingFallbackReason::MissingTransformationType);
-    };
-
-    if mapping.get("where_clause").is_some() {
-        return MappingClassification::Fallback(MappingFallbackReason::ConditionalField);
+    let params_value = params?;
+    let params = params_value.as_object()?;
+    if params.len() != pipeline_param_spec.len() {
+        return None;
     }
-    if mapping.get("output_mode").is_some() {
-        return MappingClassification::Fallback(MappingFallbackReason::OutputMode);
-    }
-
-    match classify_mapping_call(typ, mapping.get("params")) {
-        Ok(call) => MappingClassification::Stdlib(MappingCall {
-            source_field: src.to_string(),
-            target_field: tgt.to_string(),
-            call,
-        }),
-        Err(reason) => MappingClassification::Fallback(reason),
-    }
-}
-
-/// Emit a stdlib call: `{prefix}.{fn_name} "fixed1" "fixed2" arg1 arg2 ...`
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "renderer appends output and requires String growth authority"))]
-fn emit_stdlib_call(out: &mut String, prefix: &str, call: &StdlibCall, fixed_args: &[&str]) {
-    debug_assert!(!prefix.is_empty(), "stdlib prefix should not be empty");
-    debug_assert!(
-        !call.fn_name.is_empty(),
-        "stdlib function should not be empty"
+    let args = extract_params(params_value, pipeline_param_spec)?;
+    debug_assert_eq!(
+        args.len(),
+        pipeline_param_spec.len(),
+        "extracted args must match param spec length"
     );
-    out.push_str(prefix);
-    out.push('.');
-    out.push_str(call.fn_name);
-    for arg in fixed_args {
-        out.push_str(" \"");
-        out.push_str(&seaglass_nickel_eval::nickel_utils::escape_nickel_string(arg));
-        out.push('"');
-    }
-    for arg in &call.args {
-        match arg {
-            StdlibArg::Str(s) => {
-                out.push_str(" \"");
-                out.push_str(&seaglass_nickel_eval::nickel_utils::escape_nickel_string(s));
-                out.push('"');
+    debug_assert!(
+        !pipeline_param_spec.is_empty(),
+        "non-empty pipeline param spec expected"
+    );
+    for (spec, arg) in pipeline_param_spec.iter().zip(&args) {
+        match (spec, arg) {
+            (ParamExtract::Int(key), StdlibArg::Int(value))
+                if params.get(*key).and_then(serde_json::Value::as_str)
+                    != Some(value.to_string().as_str()) =>
+            {
+                return None;
             }
-            StdlibArg::Int(n) => {
-                out.push(' ');
-                out.push_str(&n.to_string());
-            }
+            (ParamExtract::Str(_), StdlibArg::Str(_))
+            | (ParamExtract::Int(_), StdlibArg::Int(_)) => {}
+            _ => return None,
         }
     }
+    Some(args)
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Pipeline analysis
-// ═══════════════════════════════════════════════════════════════════════════

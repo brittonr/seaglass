@@ -93,7 +93,19 @@ fn base64_decode(encoded: &str) -> Result<Vec<u8>, PlatformError> {
     let decoded_str = window.atob(encoded).map_err(|error| {
         PlatformError::WebApi(format!("atob failed: {}", js_error_string(&error)))
     })?;
-    Ok(decoded_str.bytes().collect())
+    Ok(latin1_binary_bytes(&decoded_str))
+}
+
+/// `atob` returns one Latin-1 code point per byte; UTF-8 `str::bytes` expands
+/// values above 127 and corrupts the Automerge document header.
+#[cfg(any(target_arch = "wasm32", test))]
+fn latin1_binary_bytes(decoded: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(decoded.len());
+    for character in decoded.chars() {
+        debug_assert!(character <= '\u{00ff}');
+        bytes.push(character as u8);
+    }
+    bytes
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -201,8 +213,8 @@ fn get_document_dir() -> std::path::PathBuf {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::{
-        document_file_path, remove_document, retrieve_document, store_document,
-        validate_document_storage_key,
+        document_file_path, latin1_binary_bytes, remove_document, retrieve_document,
+        store_document, validate_document_storage_key,
     };
     use crate::PlatformError;
     use std::sync::{Mutex, MutexGuard};
@@ -274,6 +286,14 @@ mod tests {
                 "unexpected error for {key:?}: {error}"
             );
         }
+    }
+
+    #[test]
+    fn browser_binary_string_restores_automerge_magic_and_high_bytes() {
+        assert_eq!(
+            latin1_binary_bytes("\u{85}oJ\u{83}\u{00}\u{ff}"),
+            [0x85, 0x6f, 0x4a, 0x83, 0x00, 0xff],
+        );
     }
 
     #[test]

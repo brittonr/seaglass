@@ -1,27 +1,11 @@
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional document core returns typed errors while caller-owned tests assert outcomes"))]
 fn validate_materialized_node(node: &seaglass_types::pipeline::node::Node) -> Result<(), crate::common::error::DocumentError> {
-    if node.id.is_empty() {
-        return Err(crate::common::error::DocumentError::MaterializeError(
-            "pipeline node id must not be empty".to_string(),
-        ));
-    }
     if node.name.is_empty() {
         return Err(crate::common::error::DocumentError::MaterializeError(format!(
             "pipeline node '{}' name must not be empty",
             node.id
         )));
-    }
-    match &node.input_source {
-        seaglass_types::pipeline::input_source::InputSource::Node(source_id) | seaglass_types::pipeline::input_source::InputSource::NodeUnmatched(source_id)
-            if source_id.is_empty() =>
-        {
-            return Err(crate::common::error::DocumentError::MaterializeError(format!(
-                "pipeline node '{}' input source node id must not be empty",
-                node.id
-            )));
-        }
-        _ => {}
     }
     if let Some(position) = &node.position {
         if !position.x.is_finite() || !position.y.is_finite() {
@@ -117,10 +101,14 @@ fn materialize_transformation(
     };
 
     let output_mode_str = require_transformation_string(doc, obj, super::schema::OUTPUT_MODE)?;
-    let output_mode = match output_mode_str.as_str() {
-        "replace" => seaglass_types::pipeline::transformation::OutputMode::Replace,
-        "newcolumn" => seaglass_types::pipeline::transformation::OutputMode::NewColumn,
-        other => seaglass_types::pipeline::transformation::OutputMode::CustomColumn(other.to_string()),
+    let output_kind = get_string(doc, obj, super::schema::OUTPUT_MODE_KIND)?;
+    let output_mode = match output_kind.as_deref() {
+        None if output_mode_str == "replace" => seaglass_types::pipeline::transformation::OutputMode::Replace,
+        None if output_mode_str == "newcolumn" => seaglass_types::pipeline::transformation::OutputMode::NewColumn,
+        None | Some("customcolumn") => seaglass_types::pipeline::transformation::OutputMode::CustomColumn(output_mode_str),
+        Some(kind) => return Err(crate::common::error::DocumentError::MaterializeError(format!(
+            "pipeline transformation output_mode_kind '{kind}' is unsupported"
+        ))),
     };
 
     let transform = seaglass_types::pipeline::transformation::Transformation {

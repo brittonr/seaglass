@@ -13,7 +13,7 @@ fn detect_input_source_changed() {
         name: "A",
     });
     node.input_source =
-        seaglass_types::pipeline::input_source::InputSource::Node("other_node".to_string());
+        seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("other_node").expect("valid fixture ID"));
     after.pipeline = vec![node];
 
     let changes = seaglass_document::common::diff::compute_diff(&before, &after);

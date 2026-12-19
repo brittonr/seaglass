@@ -1,7 +1,6 @@
 //! Pure business logic for file picker components.
 //!
 //! Functional core: testable logic extracted from file picker UI components.
-//! Tiger Style: Keep UI logic separate from rendering.
 
 use seaglass_data_io::services::file_operations::csv_config::DelimiterMode;
 

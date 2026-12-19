@@ -24,7 +24,7 @@ pub struct LogicalPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogicalNode {
     /// Node id.
-    pub id: String,
+    pub id: seaglass_kernel::pipeline::NodeId,
     /// Primary input source.
     pub input: LogicalInput,
     /// Optional join input source.
@@ -43,9 +43,9 @@ pub enum LogicalInput {
     /// File input selected by pipeline I/O config.
     File,
     /// Output of another node.
-    Node(String),
+    Node(seaglass_kernel::pipeline::NodeId),
     /// Unmatched branch of a conditional split.
-    NodeUnmatched(String),
+    NodeUnmatched(seaglass_kernel::pipeline::NodeId),
 }
 
 /// Backend-neutral logical operation.
@@ -235,10 +235,6 @@ where
     S: TransformationSemantics,
 {
     debug_assert!(
-        !node.id.trim().is_empty(),
-        "logical node id cannot be empty"
-    );
-    debug_assert!(
         !node.name.trim().is_empty(),
         "logical node name cannot be empty"
     );
@@ -259,7 +255,11 @@ where
     LogicalNode {
         id: node.id.clone(),
         input: logical_input_from_source(&node.input_source),
-        join_input: node.join_source.as_ref().map(logical_input_from_source),
+        join_input: node
+            .join_source
+            .as_ref()
+            .filter(|_| node.has_enabled_join())
+            .map(logical_input_from_source),
         operations,
         validations,
     }
@@ -286,7 +286,6 @@ where
         transformation.enabled,
         "disabled transformations are filtered first"
     );
-    debug_assert!(!node.id.trim().is_empty(), "node id cannot be empty");
     let params = sorted_params(transformation);
     match semantics.logical_kind(&transformation.type_name) {
         LogicalSemanticKind::Filter => LogicalOperation::Filter(LogicalPredicate {
@@ -352,10 +351,6 @@ fn sorted_params(transformation: &Transformation) -> BTreeMap<String, String> {
 }
 
 fn record_node_features(node: &LogicalNode, features: &mut BTreeSet<LogicalFeature>) {
-    debug_assert!(
-        !node.id.trim().is_empty(),
-        "logical node id cannot be empty"
-    );
     debug_assert!(features.len() <= LOGICAL_FEATURE_COUNT);
     for operation in &node.operations {
         match operation {
@@ -392,7 +387,7 @@ mod tests {
     #[test]
     fn logical_plan_records_supported_operation_features() {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("node_1", "Node 1");
+        let mut node = Node::new("node_1".try_into().expect("valid fixture ID"), "Node 1");
         node.transformations.push(Transformation {
             type_name: TransformationType::Filter,
             enabled: true,
@@ -450,7 +445,7 @@ mod tests {
         assert!(pipeline.pipeline.is_empty());
         assert!(!BackendCapabilities::new("empty", std::iter::empty())
             .supports(LogicalFeature::Expression));
-        let mut node = Node::new("node_1", "Node 1");
+        let mut node = Node::new("node_1".try_into().expect("valid fixture ID"), "Node 1");
         node.transformations.push(Transformation {
             type_name: TransformationType::Join,
             enabled: true,
@@ -507,7 +502,7 @@ mod tests {
 
     fn pipeline_with_transformations<const N: usize>(types: [TransformationType; N]) -> Pipeline {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("node_1", "Node 1");
+        let mut node = Node::new("node_1".try_into().expect("valid fixture ID"), "Node 1");
         for type_name in types {
             node.transformations.push(Transformation {
                 type_name,

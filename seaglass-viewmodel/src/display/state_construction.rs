@@ -13,17 +13,17 @@ pub struct NewNodePosition {
     pub y: f32,
 }
 
-pub struct NewNodeInput<'a> {
-    pub node_id: &'a str,
+pub struct NewNodeInput {
+    pub node_id: seaglass_kernel::pipeline::NodeId,
     pub file_loaded: bool,
     pub position: NewNodePosition,
 }
 
 /// Build a new default node with the given parameters.
 /// Pure function: constructs a Node struct with sensible defaults.
-pub fn build_new_node(input: NewNodeInput<'_>) -> Node {
+pub fn build_new_node(input: NewNodeInput) -> Node {
     Node {
-        id: input.node_id.to_string(),
+        id: input.node_id,
         name: "New Node".to_string(),
         input_source: if input.file_loaded {
             InputSource::File
@@ -42,6 +42,8 @@ pub fn build_new_node(input: NewNodeInput<'_>) -> Node {
         last_input_hash: None,
         last_output_hash: None,
         execution_state: NodeExecutionState::Idle,
+        last_run: None,
+        role: None,
     }
 }
 

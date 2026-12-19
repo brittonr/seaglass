@@ -59,14 +59,35 @@ fn node_fact_from_value(node: &serde_json::Value) -> NodeGraphFact {
         id: string_field(node, FIELD_ID)
             .unwrap_or(NODE_ID_UNKNOWN)
             .to_string(),
-        input_source: string_field(node, FIELD_INPUT_SOURCE).map(str::to_string),
-        join_source: string_field(node, FIELD_JOIN_SOURCE).map(str::to_string),
+        input_source: source_fact_from_value(node.get(FIELD_INPUT_SOURCE)),
+        join_source: source_fact_from_value(node.get(FIELD_JOIN_SOURCE)),
         transformation_indices: ordering_indices_from_records(node, FIELD_TRANSFORMATIONS),
         validation_indices: ordering_indices_from_records(node, FIELD_VALIDATIONS),
         transformations: transformation_semantics_from_records(node),
         validations: validation_semantics_from_records(node),
     }
 }
+fn source_fact_from_value(value: Option<&serde_json::Value>) -> Option<SourceGraphFact> {
+    match value? {
+        serde_json::Value::String(source) => Some(match source.as_str() {
+            BUILTIN_INPUT_ORIGINAL | "Original" => SourceGraphFact::Original,
+            BUILTIN_INPUT_FILE | "File" => SourceGraphFact::File,
+            other => match other.strip_suffix(UNMATCHED_SUFFIX) {
+                Some(id) => SourceGraphFact::NodeUnmatched(id.to_string()),
+                None => SourceGraphFact::Node(other.to_string()),
+            },
+        }),
+        serde_json::Value::Object(record) if record.len() == 1 => match record.iter().next()? {
+            (key, serde_json::Value::String(id)) if key == "Node" => Some(SourceGraphFact::Node(id.clone())),
+            (key, serde_json::Value::String(id)) if key == "NodeUnmatched" => Some(SourceGraphFact::NodeUnmatched(id.clone())),
+            (key, _) if key == "Original" => Some(SourceGraphFact::Original),
+            (key, _) if key == "File" => Some(SourceGraphFact::File),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 
 fn string_field<'a>(value: &'a serde_json::Value, field: &str) -> Option<&'a str> {
     value.get(field).and_then(serde_json::Value::as_str)
@@ -163,6 +184,7 @@ fn transformation_semantic_fact_from_record(
         split_condition_fields: split_condition_fields_from_record(record),
         filter_predicate: filter_predicate_fact_from_record(record),
         filter_predicate_fields: filter_predicate_fields_from_record(record),
+        top_level_where_clause: record.get(FIELD_WHERE_CLAUSE).map(text_fact_from_value),
         join_params: join_params_fact_from_record(record),
     }
 }

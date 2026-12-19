@@ -94,13 +94,16 @@ where
         transaction_ref: None,
         status: ExecutionReceiptStatus::Succeeded,
         diagnostics: Vec::new(),
+        provenance_edges: Vec::new(),
     }
 }
 
 pub fn product_kind_for_execution_mode(mode: ExecutionMode) -> ProductKind {
     match mode {
         ExecutionMode::PlanLowered => ProductKind::DeclarativeTransformPlanProvider,
-        ExecutionMode::MaterializedRun => ProductKind::MaterializedDataProvider,
+        ExecutionMode::MaterializedRun | ExecutionMode::TransformExecute => {
+            ProductKind::MaterializedDataProvider
+        }
         ExecutionMode::SourceRead => ProductKind::SourceProvider,
         ExecutionMode::SinkWrite => ProductKind::SinkProvider,
     }

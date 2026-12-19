@@ -135,7 +135,7 @@ fn column_reference(
                             let on_change_clone = on_change;
                             let column_str = column.clone();
                             rsx! {
-                                seaglass_ui::components::tooltip::Tooltip {
+                                seaglass_ui::components::tooltips::Tooltip {
                                     key: "{column_str}",
                                     tooltip: "Click to insert column name".to_string(),
                                     div {
@@ -149,8 +149,8 @@ fn column_reference(
                                             };
                                             on_change_clone.call(format!("{current}{insert}"));
                                         },
-                                        seaglass_ui::components::badge::Badge {
-                                            variant: seaglass_ui::components::badge::BadgeVariant::Default,
+                                        seaglass_ui::components::badges::Badge {
+                                            variant: seaglass_ui::components::badges::BadgeVariant::Default,
                                             "{column}"
                                         }
                                     }
@@ -191,9 +191,9 @@ pub fn SqlWhereEditor(props: SqlWhereEditorProps) -> Element {
                 h3 {
                     class: "text-lg font-semibold",
                     "WHERE Clause "
-                    seaglass_ui::components::badge::Badge {
-                        variant: seaglass_ui::components::badge::BadgeVariant::Default,
-                        text: "Optional",
+                    seaglass_ui::components::badges::Badge {
+                        variant: seaglass_ui::components::badges::BadgeVariant::Default,
+                        "Optional"
                     }
                 }
                 button {

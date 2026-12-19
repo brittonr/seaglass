@@ -202,7 +202,7 @@ fn validate_contracts(
         Ok(request) => request,
         Err(error) => return vec![error.to_string()],
     };
-    let warnings: Vec<String> = seaglass_nickel::contract_validation::validate_pipeline_contracts(
+    let warnings: Vec<String> = seaglass_config_nickel::contract_validation::validate_pipeline_contracts(
         &request.pipeline_json,
         &request.metadata,
     )

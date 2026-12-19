@@ -81,6 +81,7 @@ pkgs.testers.runNixOSTest {
         "cat > /run/systemd/system/dx-serve.service <<'UNIT'\n"
         "[Service]\n"
         "WorkingDirectory=/tmp/seaglass\n"
+        "Environment=SEAGLASS_SAMPLE_DATA=false\n"
         "ExecStart=${pkgs.bash}/bin/bash -lc 'dx serve --package seaglass-web --port 9876 --open false'\n"
         "StandardOutput=append:/tmp/dx-serve.log\n"
         "StandardError=append:/tmp/dx-serve.log\n"
@@ -103,12 +104,28 @@ pkgs.testers.runNixOSTest {
 
     # Verify the root document is served successfully after the dev build has
     # launched the app, not just while dx is serving its pre-build 404 shell.
-    server.wait_until_succeeds(
-        "curl -fsS http://localhost:9876/ > /tmp/app-root.html && "
-        "grep -Eiq 'wasm|dioxus|seaglass' /tmp/app-root.html && "
-        "! grep -Eiq 'Err 404|not currently serving a web app' /tmp/app-root.html",
-        timeout=app_ready_timeout_seconds,
-    )
+    try:
+        server.wait_until_succeeds(
+            "curl -fsS http://localhost:9876/ > /tmp/app-root.html && "
+            "grep -Eiq 'wasm|dioxus|seaglass' /tmp/app-root.html && "
+            "! grep -Eiq 'Err 404|not currently serving a web app' /tmp/app-root.html",
+            timeout=app_ready_timeout_seconds,
+        )
+    except Exception:
+        for label, command in [
+            ("service status", "systemctl --no-pager --plain status dx-serve.service"),
+            ("port 9876 listener", "${pkgs.iproute2}/bin/ss -ltnp '( sport = :9876 )'"),
+            ("last 120 dx log lines", "tail -n 120 /tmp/dx-serve.log"),
+            ("root HTTP status and body", "curl -sS -i --max-time 5 http://localhost:9876/ | head -c 4096"),
+            ("guest disk", "df -h /tmp /"),
+            ("guest memory", "free -h"),
+        ]:
+            try:
+                status, output = server.execute(command)
+                print(f"{label} (exit {status}):\n{output}", flush=True)
+            except Exception as diagnostic_error:
+                print(f"{label} unavailable: {diagnostic_error}", flush=True)
+        raise
     output = server.succeed("cat /tmp/app-root.html")
     assert "<html" in output.lower() or "<!doctype" in output.lower(), \
         f"Expected HTML response, got: {output[:200]}"

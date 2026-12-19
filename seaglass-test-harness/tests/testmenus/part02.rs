@@ -91,7 +91,7 @@ async fn verify_rapid_menu_switch(
 
     ctx.step("verify data intact");
     ctx.harness
-        .wait_for_text_in_test_id("row-count-display", "3", std::time::Duration::from_secs(3))
+        .wait_for_text_in_test_id("row-count-display", "50", std::time::Duration::from_secs(3))
         .await?;
     Ok(())
 }
@@ -104,10 +104,7 @@ fn interaction_menu_rapid_switch() {
             seaglass_test_harness::browser_test::run_browser_test(
                 "interaction_menu_rapid_switch",
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
-                |ctx| Box::pin(async move {
-                    common::import_workflow_data(&ctx.harness).await?;
-                    verify_rapid_menu_switch(ctx).await
-                }),
+                |ctx| Box::pin(async move { verify_rapid_menu_switch(ctx).await }),
             )
             .await,
             "interaction_menu_rapid_switch"

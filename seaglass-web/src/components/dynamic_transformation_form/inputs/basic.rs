@@ -1,6 +1,4 @@
 //! Basic input components for transformation forms.
-//!
-//! Tiger Style: Small, focused input components.
 
 use dioxus::prelude::*;
 

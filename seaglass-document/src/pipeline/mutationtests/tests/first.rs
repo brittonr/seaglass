@@ -17,7 +17,7 @@ use {automerge::ReadDoc};
     }
 
     fn make_node(fixture: NodeFixture<'_>) -> seaglass_types::pipeline::node::Node {
-        let mut n = seaglass_types::pipeline::node::Node::new(fixture.id, fixture.name);
+        let mut n = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from(fixture.id).expect("valid fixture ID"), fixture.name);
         n.input_source = seaglass_types::pipeline::input_source::InputSource::Original;
         n.position = Some(seaglass_types::pipeline::position::Position::new(100.0, 200.0));
         n
@@ -33,14 +33,6 @@ use {automerge::ReadDoc};
             params: Some(std::collections::HashMap::from([("key".to_string(), "val".to_string())])),
             ..seaglass_types::pipeline::transformation::Transformation::default()
         }
-    }
-
-    #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::path_segment_repetition, reason = "test oracle keeps the document domain visible in its searchable name"))]
-    fn delete_pipeline_list(doc: &mut crate::pipeline::PipelineDocument) {
-        doc.raw_doc_for_corruption_fixture()
-            .delete(&automerge::ROOT, crate::pipeline::schema::PIPELINE)
-            .expect("delete pipeline list");
-        assert!(doc.doc().get(&automerge::ROOT, crate::pipeline::schema::PIPELINE).unwrap().is_none());
     }
 
     #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::path_segment_repetition, reason = "test oracle keeps the document domain visible in its searchable name"))]
@@ -102,11 +94,6 @@ use {automerge::ReadDoc};
         doc.raw_doc_for_corruption_fixture()
             .delete(&node, crate::pipeline::schema::ID)
             .expect("delete first pipeline node id");
-    }
-
-    #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::path_segment_repetition, reason = "test oracle keeps the document domain visible in its searchable name"))]
-    fn assert_pipeline_list_missing(doc: &crate::pipeline::PipelineDocument) {
-        assert!(doc.doc().get(&automerge::ROOT, crate::pipeline::schema::PIPELINE).unwrap().is_none());
     }
 
     fn assert_node_1_transforms_unchanged(doc: &crate::pipeline::PipelineDocument) {
@@ -177,37 +164,16 @@ use {automerge::ReadDoc};
             id: "n1",
             name: "Full",
         });
-        node.input_source = seaglass_types::pipeline::input_source::InputSource::Node("other".to_string());
+        node.input_source = seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("other").expect("valid fixture ID"));
         node.transformations = vec![make_transform("x", 0)];
         doc.add_node(&node).unwrap();
 
         let p = doc.materialize().expect("materialize failed");
         assert_eq!(
             p.pipeline[0].input_source,
-            seaglass_types::pipeline::input_source::InputSource::Node("other".to_string())
+            seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from("other").expect("valid fixture ID"))
         );
         assert_eq!(p.pipeline[0].transformations.len(), 1);
         assert_eq!(p.pipeline[0].position, Some(seaglass_types::pipeline::position::Position::new(100.0, 200.0)));
     }
 
-    #[test]
-    fn add_node_rejects_empty_id_without_mutating() {
-        let mut doc = make_doc();
-        let mut node = make_node(NodeFixture {
-            id: "valid",
-            name: "Invalid",
-        });
-        node.id.clear();
-
-        let err = doc.add_node(&node).unwrap_err();
-        assert!(matches!(
-            err,
-            crate::common::error::DocumentError::ValidationError(message)
-                if message == "pipeline node id must not be empty"
-        ));
-
-        let p = doc
-            .materialize_fresh()
-            .expect("materialize after rejection");
-        assert!(p.pipeline.is_empty());
-    }

@@ -34,10 +34,70 @@ pub const S3_READ_MODE_OBJECT_WINDOW: &str = "object_window";
 pub const S3_READ_MODE_BOOKMARK_RESUME: &str = "bookmark_resume";
 const S3_SHARED_POLICY_TIMEOUT_MILLIS: u64 = 30_000;
 
-/// Host-owned S3-compatible connector policy. Values are allow-lists, not
+/// Cloud object-store backend behind the shared connector core.
+///
+/// The source/sink semantics, budgets, incremental reads and receipts are shared; a
+/// backend changes only its provider identity, its authority label (`bucket` for S3 and
+/// GCS, `container` for Azure Blob), and the object identity fields its service reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ObjectStoreBackend {
+    #[default]
+    S3,
+    Gcs,
+    AzureBlob,
+}
+
+#[cfg_attr(
+    dylint,
+    allow(
+        tigerstyle::fragile_exhaustive_enum_match,
+        reason = "each new backend must explicitly define its provider identity, display name, URI scheme, and authority label"
+    )
+)]
+impl ObjectStoreBackend {
+    /// Provider name, which is also the connector catalog id.
+    pub const fn provider_name(self) -> &'static str {
+        match self {
+            Self::S3 => S3_OBJECT_STORE_PROVIDER_NAME,
+            Self::Gcs => "gcs-object-store",
+            Self::AzureBlob => "azure-blob-object-store",
+        }
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::S3 => "Seaglass S3-compatible object store",
+            Self::Gcs => "Seaglass Google Cloud Storage",
+            Self::AzureBlob => "Seaglass Azure Blob Storage",
+        }
+    }
+
+    /// URI scheme the receipts use for this backend's object identities.
+    pub const fn artifact_scheme(self) -> &'static str {
+        match self {
+            Self::S3 => "s3",
+            Self::Gcs => "gs",
+            Self::AzureBlob => "az",
+        }
+    }
+
+    /// What the shared `bucket` policy field authorizes for this backend.
+    pub const fn authority_label(self) -> &'static str {
+        match self {
+            Self::S3 => "bucket",
+            Self::Gcs => "bucket",
+            Self::AzureBlob => "container",
+        }
+    }
+}
+
+/// Host-owned object-store connector policy. Values are allow-lists, not
 /// credentials or backend handles.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct S3ConnectorPolicy {
+pub struct ObjectStoreConnectorPolicy {
+    /// Backend behind the shared source/sink semantics.
+    pub backend: ObjectStoreBackend,
     pub allowed_endpoints: Vec<String>,
     pub allowed_regions: Vec<String>,
     pub allowed_buckets: Vec<String>,
@@ -49,8 +109,17 @@ pub struct S3ConnectorPolicy {
     pub allowed_incremental_read_modes: Vec<String>,
 }
 
-impl S3ConnectorPolicy {
-    /// Construct an S3 connector policy from explicit host-owned allow-lists.
+/// Historical name for the shared object-store policy; S3 remains the default backend.
+pub type S3ConnectorPolicy = ObjectStoreConnectorPolicy;
+
+impl ObjectStoreConnectorPolicy {
+    /// Select the backend this policy governs; S3 is the default.
+    pub const fn with_backend(mut self, backend: ObjectStoreBackend) -> Self {
+        self.backend = backend;
+        self
+    }
+
+    /// Construct an object-store connector policy from explicit host-owned allow-lists.
     pub fn new(
         allowed_endpoints: Vec<String>,
         allowed_regions: Vec<String>,
@@ -59,6 +128,7 @@ impl S3ConnectorPolicy {
         allowed_credential_refs: Vec<String>,
     ) -> Self {
         Self {
+            backend: ObjectStoreBackend::S3,
             allowed_endpoints,
             allowed_regions,
             allowed_buckets,

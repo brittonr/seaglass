@@ -51,6 +51,19 @@ fn validate_required_numeric_param_valid() {
 }
 
 #[test]
+fn validate_required_numeric_param_rejects_non_finite_values() {
+    for value in ["NaN", "1e400"] {
+        let mut params = HashMap::new();
+        let validator = TestValidator;
+        params.insert("value".into(), value.into());
+        let error = validator
+            .validate_required_numeric_param(&params, "value")
+            .expect_err("a non-finite numeric parameter is invalid");
+        assert!(error.to_string().contains("must be finite"), "{value}: {error}");
+    }
+}
+
+#[test]
 fn validate_required_numeric_param_non_numeric() {
     let mut params = HashMap::new();
     let validator = TestValidator;
@@ -160,4 +173,47 @@ fn validate_numeric_non_zero_zero_fails() {
     assert!(validator
         .validate_numeric_param_non_zero(&params, "divisor")
         .is_err());
+}
+
+#[test]
+fn validate_optional_numeric_rejects_non_finite_values() {
+    for value in ["NaN", "1e400"] {
+        let mut params = HashMap::new();
+        let validator = TestValidator;
+        params.insert("opt".into(), value.into());
+        let error = validator
+            .validate_optional_numeric_param(&params, "opt")
+            .expect_err("a non-finite optional number is invalid");
+        assert!(error.to_string().contains("must be finite"), "{value}: {error}");
+    }
+}
+
+#[test]
+fn validate_regex_param_rejects_empty_patterns() {
+    let mut params = HashMap::new();
+    let validator = TestValidator;
+    params.insert("pattern".into(), String::new());
+    let error = validator
+        .validate_regex_param(&params, "pattern")
+        .expect_err("an empty regex is invalid");
+    assert!(error.to_string().contains("cannot be empty"), "{error}");
+}
+
+#[test]
+fn validate_regex_param_rejects_uncompilable_patterns() {
+    let mut params = HashMap::new();
+    let validator = TestValidator;
+    params.insert("pattern".into(), "[".into());
+    let error = validator
+        .validate_regex_param(&params, "pattern")
+        .expect_err("an uncompilable regex is invalid");
+    assert!(error.to_string().contains("invalid regex"), "{error}");
+}
+
+#[test]
+fn validate_regex_param_accepts_shortcuts() {
+    let mut params = HashMap::new();
+    let validator = TestValidator;
+    params.insert("pattern".into(), ":email".into());
+    assert!(validator.validate_regex_param(&params, "pattern").is_ok());
 }

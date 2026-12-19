@@ -382,7 +382,6 @@ impl TransformationDefinition for ValueMapTransformation {
 }
 
 /// Register mapping-related transformations
-/// Tiger Style: Return Result instead of using expect().
 pub fn register_mapping_transformations(
 ) -> Result<(), RegistryError> {
     use seaglass_transformations::registry::register_transformation;

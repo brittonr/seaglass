@@ -44,6 +44,60 @@ fn headless_output_policy_failure_does_not_report_success_receipt() {
 }
 
 #[test]
+fn native_sink_policy_failures_retain_reasons_without_private_paths() {
+    for mut command in [cli(), runner()] {
+        let fixture = success_fixture();
+        let private_name = "confidential-output.csv";
+        let private_dir = must_ok(
+            fixture.dir_path().canonicalize(),
+            "resolve private directory",
+        );
+        let output = private_dir.join(private_name);
+        write_text(&output, "preserved\n", "seed denied absolute output");
+        let receipt_name = "policy-failure.json";
+        let result = command
+            .current_dir(fixture.dir_path())
+            .args([
+                "-p",
+                PIPELINE_FILE,
+                "--output",
+                must_some(output.to_str(), "absolute output path should be UTF-8"),
+                "--overwrite",
+                "--audit-receipt",
+                receipt_name,
+                "--execution-timestamp",
+                FIXED_EXECUTION_TIMESTAMP,
+            ])
+            .output_or_abort("run denied absolute output");
+        assert_eq!(result.status.code(), Some(4));
+
+        let receipt_path = fixture.dir_path().join(receipt_name);
+        let receipt = read_json(&receipt_path, "read output policy receipt");
+        assert_eq!(receipt["failed_phase"], "sink_policy");
+        assert_ne!(
+            receipt["error"],
+            seaglass_runtime::executor_compat::REDACTED_DIAGNOSTIC,
+            "a private target must not hide the public policy denial"
+        );
+        assert_eq!(receipt["nodes"][0]["execution_state"], "idle");
+        let receipt_text = read_text(&receipt_path, "read public receipt text");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        for text in [receipt_text.as_str(), stderr.as_ref(), stdout.as_ref()] {
+            assert!(
+                !text.contains(private_name),
+                "private file name leaked: {text}"
+            );
+            assert!(
+                !text.contains(must_some(private_dir.to_str(), "fixture path is UTF-8")),
+                "private directory leaked: {text}"
+            );
+        }
+        assert_eq!(read_text(&output, "read denied target"), "preserved\n");
+    }
+}
+
+#[test]
 fn cli_and_headless_cache_receipts_record_same_miss_then_hit_identity() {
     let cli_fixture = success_fixture();
     let headless_fixture = success_fixture();

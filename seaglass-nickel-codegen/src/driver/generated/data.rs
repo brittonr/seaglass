@@ -88,6 +88,10 @@ const VALIDATION_LIMIT_FIELDS: FieldPairs = &[
     ),
     ("MAX_CACHE_STRING_LENGTH", "max_cache_string_length"),
 ];
+const SAMPLE_DATA_ARRAY_FIELDS: FieldPairs = &[
+    ("SAMPLE_DATA_DEPARTMENTS", "departments"),
+    ("SAMPLE_DATA_CITIES", "cities"),
+];
 const TRANSFORM_CATEGORY_FIELDS: FieldPairs = &[
     ("TRANSFORM_CATEGORY_TEXT", "text"),
     ("TRANSFORM_CATEGORY_NUMERIC", "numeric"),
@@ -157,6 +161,50 @@ fn emit_validation_limits(
     pushln!(out);
 }
 
+struct SampleDataArraySpec<'a> {
+    label: &'a str,
+    key: &'a str,
+}
+
+fn emit_sample_data_array(
+    out: &mut impl crate::codegen::engine::CodegenOutput,
+    sample_data: &serde_json::Value,
+    spec: SampleDataArraySpec<'_>,
+) {
+    let items: Vec<String> = canonical_string_items(&sample_data[spec.key], spec.key)
+        .into_iter()
+        .map(|value| format!("\"{value}\""))
+        .collect();
+    pushln!(
+        out,
+        "pub const {}: &[&str] = &[{}];",
+        spec.label,
+        items.join(", ")
+    );
+}
+
+fn emit_sample_data_constants(
+    out: &mut impl crate::codegen::engine::CodegenOutput,
+    data: &serde_json::Value,
+) {
+    let sample_data = &data["sample_data"];
+    pushln!(out, "// Sample data constants");
+    pushln!(
+        out,
+        "pub const SAMPLE_DATA_SMALL_ROWS: usize = {};",
+        i(sample_data, "small_rows")
+    );
+    pushln!(
+        out,
+        "pub const SAMPLE_DATA_LARGE_ROWS: usize = {};",
+        i(sample_data, "large_rows")
+    );
+    for (label, key) in SAMPLE_DATA_ARRAY_FIELDS {
+        emit_sample_data_array(out, sample_data, SampleDataArraySpec { label, key });
+    }
+    pushln!(out);
+}
+
 fn emit_transform_categories(
     out: &mut impl crate::codegen::engine::CodegenOutput,
     data: &serde_json::Value,
@@ -191,6 +239,7 @@ fn generate_data_constants(cfg: &std::path::Path, out: &std::path::Path) {
     emit_data_string_sections(&mut o, &d);
     emit_default_values(&mut o, &d);
     emit_validation_limits(&mut o, &d);
+    emit_sample_data_constants(&mut o, &d);
     emit_transform_categories(&mut o, &d);
     emit_common_patterns(&mut o, &d);
     write_file(GeneratedFile {

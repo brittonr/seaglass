@@ -19,7 +19,7 @@ impl Position {
     pub fn distance_to(&self, other: &Self) -> f32 {
         let delta_x = self.x - other.x;
         let delta_y = self.y - other.y;
-        libm::sqrtf((delta_x * delta_x) + (delta_y * delta_y))
+        libm::hypotf(delta_x, delta_y)
     }
 
     pub fn is_near(&self, other: &Self, threshold: f32) -> bool {
@@ -66,6 +66,9 @@ mod tests {
     const FAR_THRESHOLD: f32 = 4.0;
     const TRANSLATE_X: f32 = 1.0;
     const TRANSLATE_Y: f32 = -2.0;
+    const LARGE_FINITE_OFFSET: f32 = 1.0e20;
+    const LARGE_NEAR_THRESHOLD: f32 = 2.0e20;
+    const LARGE_FAR_THRESHOLD: f32 = 5.0e19;
 
     #[test]
     fn position_distance_and_translation_are_deterministic() {
@@ -79,6 +82,16 @@ mod tests {
             offset.translated(TRANSLATE_X, TRANSLATE_Y),
             Position::new(OFFSET_X + TRANSLATE_X, OFFSET_Y + TRANSLATE_Y)
         );
+    }
+
+    #[test]
+    fn finite_coordinates_do_not_overflow_distance_squared() {
+        let origin = Position::new(ORIGIN_X, ORIGIN_Y);
+        let far = Position::new(LARGE_FINITE_OFFSET, ORIGIN_Y);
+
+        assert_eq!(origin.distance_to(&far), LARGE_FINITE_OFFSET);
+        assert!(origin.is_near(&far, LARGE_NEAR_THRESHOLD));
+        assert!(!origin.is_near(&far, LARGE_FAR_THRESHOLD));
     }
 
     #[test]

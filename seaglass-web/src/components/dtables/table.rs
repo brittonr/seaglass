@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use dioxus_radio::prelude::*;
 use seaglass_constants::ui_constants::TRUNCATE_ROW_KEY_LENGTH;
 use seaglass_dataframe_model::table_operations::dataframe_column_display_values;
-use seaglass_viewmodel::display::domain_types::{Pipeline, SharedDataFrame, ValidationReport};
+use seaglass_viewmodel::display::domain_types::{FrameHandle, Pipeline, ValidationReport};
 use seaglass_viewmodel::display::table_keys;
 use seaglass_viewmodel::display::table_logic::public_row_key;
 use seaglass_viewmodel::display::table_sort_logic::SortDirection;
@@ -16,14 +16,14 @@ use crate::commands::CommandHistory;
 use crate::components::error_fallback::ErrorFallback;
 use crate::models::DataChannel;
 
+use super::TableSelectionSignals;
 use super::header::TableHeader;
 use super::row::DataRow;
-use super::TableSelectionSignals;
 
 /// The DataTable component - improved with proper event handling
 #[component]
 pub fn DataTable(
-    df: SharedDataFrame,
+    df: FrameHandle,
     node_id: String,
     summary: Option<ValidationReport>,
     selection: TableSelectionSignals,
@@ -35,10 +35,10 @@ pub fn DataTable(
     // For small datasets (<=50 rows), display all rows directly
     // Larger datasets use VirtualDataTable component for efficient rendering
     let table_data = crate::services::node_data_service::extract_table_data_cached(
-        &df,
+        df.shared(),
         crate::services::node_data_service::TablePage {
             page: 0,
-            page_size: df.height().min(100),
+            page_size: df.shared().height().min(100),
         },
     );
     let cell_highlights = Rc::new(
@@ -73,7 +73,7 @@ pub fn DataTable(
                     TableHeader {
                         column_names: table_data.column_names.clone(),
                         column_types: table_data.column_types.clone(),
-                        column_values: dataframe_column_display_values(&df),
+                        column_values: dataframe_column_display_values(df.shared()),
                         node_id: node_id.clone(),
                         selection,
                         sort_state,
@@ -103,9 +103,11 @@ fn merge_highlights(
     aggregate_row_highlights: &HashMap<u64, (Vec<String>, Option<String>)>,
     highlighted_rows_from_state: &[(usize, Option<String>)],
 ) -> (HashMap<u64, (Vec<String>, Option<String>)>, HashSet<u64>) {
-    debug_assert!(highlighted_rows_from_state
-        .iter()
-        .all(|(row, _)| *row < usize::MAX));
+    debug_assert!(
+        highlighted_rows_from_state
+            .iter()
+            .all(|(row, _)| *row < usize::MAX)
+    );
 
     let mut merged = aggregate_row_highlights.clone();
     for (row_index, color) in highlighted_rows_from_state.iter() {

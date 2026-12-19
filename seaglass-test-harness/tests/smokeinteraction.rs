@@ -55,7 +55,6 @@ fn interaction_tab_switch_roundtrip() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("switch to Flow View");
                         ctx.harness.click_by_test_id("flow-view-tab").await?;
                         ctx.harness
@@ -122,7 +121,6 @@ fn interaction_apply_no_crash() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("click Apply");
                         ctx.harness.click_by_test_id("apply-button").await?;
                         ctx.harness
@@ -131,7 +129,7 @@ fn interaction_apply_no_crash() {
 
                         ctx.step("verify data intact");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
                         Ok(())
                     })

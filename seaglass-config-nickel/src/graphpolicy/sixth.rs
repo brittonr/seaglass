@@ -1,7 +1,7 @@
 struct ReferenceFieldValidation<'a> {
     node: &'a NodeGraphFact,
     field: &'a str,
-    source: Option<&'a str>,
+    source: Option<&'a SourceGraphFact>,
     node_ids: &'a std::collections::BTreeSet<&'a str>,
     graph: &'a mut std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     violations: &'a mut Vec<PipelineGraphViolation>,
@@ -17,7 +17,7 @@ fn validate_reference_field(input: ReferenceFieldValidation<'_>) {
         graph,
         violations,
     } = input;
-    let Some(reference) = source.and_then(normalized_node_reference) else {
+    let Some(reference) = source.and_then(SourceGraphFact::node_reference) else {
         return;
     };
 
@@ -50,13 +50,6 @@ fn validate_reference_field(input: ReferenceFieldValidation<'_>) {
         .insert(node.id.clone());
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
-fn normalized_node_reference(source: &str) -> Option<&str> {
-    match source {
-        BUILTIN_INPUT_ORIGINAL | BUILTIN_INPUT_FILE => None,
-        other => Some(other.strip_suffix(UNMATCHED_SUFFIX).unwrap_or(other)),
-    }
-}
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
@@ -73,14 +66,14 @@ fn validate_unmatched_references(
         validate_unmatched_reference_field(
             node,
             FIELD_INPUT_SOURCE,
-            node.input_source.as_deref(),
+            node.input_source.as_ref(),
             &nodes_by_id,
             violations,
         );
         validate_unmatched_reference_field(
             node,
             FIELD_JOIN_SOURCE,
-            node.join_source.as_deref(),
+            node.join_source.as_ref(),
             &nodes_by_id,
             violations,
         );
@@ -92,11 +85,11 @@ fn validate_unmatched_references(
 fn validate_unmatched_reference_field(
     node: &NodeGraphFact,
     field: &str,
-    source: Option<&str>,
+    source: Option<&SourceGraphFact>,
     nodes_by_id: &std::collections::BTreeMap<&str, &NodeGraphFact>,
     violations: &mut Vec<PipelineGraphViolation>,
 ) {
-    let Some(reference) = source.and_then(unmatched_reference) else {
+    let Some(reference) = source.and_then(SourceGraphFact::unmatched_reference) else {
         return;
     };
     let Some(source_node) = nodes_by_id.get(reference) else {
@@ -116,9 +109,6 @@ fn validate_unmatched_reference_field(
     ));
 }
 
-fn unmatched_reference(source: &str) -> Option<&str> {
-    source.strip_suffix(UNMATCHED_SUFFIX)
-}
 
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
 fn node_has_enabled_conditional_split(node: &NodeGraphFact) -> bool {

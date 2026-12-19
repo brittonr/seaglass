@@ -4,7 +4,6 @@
 //! Dependency analysis is owned by `seaglass-validation-core`; facade methods
 //! delegate to that owner and keep legacy imports stable.
 
-// Tiger Style: Fixed bounds to prevent unbounded memory growth during validation
 /// Maximum number of validation issues to collect before truncating
 /// Rationale: 1000 issues provides sufficient diagnostic info without exhausting memory
 const MAX_VALIDATION_ISSUES: usize = 1_000;

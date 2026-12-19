@@ -8,7 +8,7 @@ mod flexible_docking_layout_main;
 mod draggable_panel;
 mod floating_panel;
 
-// Layout customization UI components (Tiger Style: small focused modules)
+// Layout customization UI components
 mod create_zone_section;
 mod layout_customization_ui;
 mod layout_history;

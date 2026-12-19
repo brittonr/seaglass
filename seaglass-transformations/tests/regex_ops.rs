@@ -163,6 +163,107 @@ fn regex_extract_named_group() {
     assert_eq!(result.height(), 2);
 }
 
+fn execute_error(name: &str, params: HashMap<String, String>) -> Option<String> {
+    ensure_registry();
+    let lookup = get_transformation(name);
+    assert!(lookup.is_ok(), "{name} lookup should succeed");
+    let Ok(Some(transformation)) = lookup else {
+        return None;
+    };
+    let args = TransformationArgs {
+        column: "val".to_string(),
+        params,
+        where_clause: None,
+    };
+    transformation
+        .execute(&args)
+        .err()
+        .map(|error| error.to_string())
+}
+
+fn validate_error(name: &str, params: &HashMap<String, String>) -> Option<String> {
+    ensure_registry();
+    let lookup = get_transformation(name);
+    assert!(lookup.is_ok(), "{name} lookup should succeed");
+    let Ok(Some(transformation)) = lookup else {
+        return None;
+    };
+    transformation
+        .validate_params(params)
+        .err()
+        .map(|error| error.to_string())
+}
+
+#[test]
+fn regex_extract_returns_the_requested_capture_group() {
+    let Some(df) = data_frame_or_none(
+        df! { "val" => &["order 12-34", "order 5-6"] },
+        "regex extract capture group fixture",
+    ) else {
+        return;
+    };
+    let Some(result) = apply_transform(
+        "RegexExtract",
+        df,
+        "val",
+        params(&[("pattern", r"(\d+)-(\d+)"), ("group", "2")]),
+    ) else {
+        return;
+    };
+    assert_eq!(string_value(&result, "val", 0).as_deref(), Some("34"));
+    assert_eq!(string_value(&result, "val", 1).as_deref(), Some("6"));
+}
+
+#[test]
+fn regex_extract_refuses_a_group_the_pattern_does_not_define() {
+    // A group past the pattern's last one can never match, so every row used to come back
+    // null with a successful run.
+    let cases = [
+        (
+            r"@([^.]+)",
+            "5",
+            "the pattern has 1 capture group, so group must be 0 (the whole match) or 1",
+        ),
+        (
+            r"@[a-z]+",
+            "1",
+            "the pattern has no capture groups, so group must be 0 (the whole match)",
+        ),
+        (
+            r"(\d+)-(\d+)",
+            "3",
+            "the pattern has 2 capture groups, so group must be from 0 (the whole match) through 2",
+        ),
+    ];
+    for (pattern, group, reason) in cases {
+        let given = params(&[("pattern", pattern), ("group", group)]);
+        assert_eq!(
+            execute_error("RegexExtract", given.clone()).as_deref(),
+            Some(format!("Invalid parameter value '{group}' for group: {reason}").as_str()),
+            "execute: {pattern} group {group}"
+        );
+        assert_eq!(
+            validate_error("RegexExtract", &given).as_deref(),
+            Some(format!("Invalid parameter value for group: {reason}").as_str()),
+            "validate: {pattern} group {group}"
+        );
+    }
+}
+
+#[test]
+fn regex_extract_refuses_a_group_that_is_not_an_integer() {
+    // `abc` used to select the whole match.
+    let given = params(&[("pattern", r"(\d+)"), ("group", "abc")]);
+    assert_eq!(
+        execute_error("RegexExtract", given.clone()).as_deref(),
+        Some("Invalid parameter value 'abc' for group: must be a non-negative integer")
+    );
+    assert_eq!(
+        validate_error("RegexExtract", &given).as_deref(),
+        Some("Invalid parameter value for group: must be a non-negative integer")
+    );
+}
+
 #[test]
 fn regex_validate_email_pattern() {
     let Some(df) = data_frame_or_none(
@@ -199,4 +300,27 @@ fn regex_validate_all_match() {
         return;
     };
     assert_eq!(result.height(), 3);
+}
+
+#[test]
+fn regex_transformations_refuse_an_empty_pattern() {
+    // An empty pattern matched between every pair of characters: RegexReplace turned `ab`
+    // into `XaXbX` and RegexValidate passed every value.
+    let reason = "must not be empty; an empty pattern matches between every pair of characters";
+    for (name, given) in [
+        ("RegexReplace", params(&[("pattern", ""), ("replacement", "X")])),
+        ("RegexValidate", params(&[("pattern", "")])),
+        ("RegexExtract", params(&[("pattern", "")])),
+    ] {
+        assert_eq!(
+            execute_error(name, given.clone()).as_deref(),
+            Some(format!("Invalid parameter value '' for pattern: {reason}").as_str()),
+            "{name} execute"
+        );
+        assert_eq!(
+            validate_error(name, &given).as_deref(),
+            Some(format!("Invalid parameter value for pattern: {reason}").as_str()),
+            "{name} validate"
+        );
+    }
 }

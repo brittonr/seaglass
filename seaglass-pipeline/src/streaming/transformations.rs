@@ -1,5 +1,5 @@
 use crate::executor::ExecutorError;
-use crate::schema::{OutputMode, Transformation};
+use crate::schema::Transformation;
 use crate::transformation_semantics::{BuiltinTransformationSemantics, TransformationSemantics};
 use polars::prelude::*;
 use seaglass_sql::WhereClauseAdapter;
@@ -76,16 +76,35 @@ impl StreamingTransformationExecutor {
     where
         S: TransformationSemantics,
     {
-        for transformation in transformations {
-            if !transformation.enabled {
-                continue;
+        if transformations
+            .iter()
+            .filter(|transformation| transformation.enabled)
+            .map(|transformation| transformation.index)
+            .is_sorted()
+        {
+            for transformation in transformations
+                .iter()
+                .filter(|transformation| transformation.enabled)
+            {
+                lazy_frame = self.apply_single_transformation_with_semantics(
+                    lazy_frame,
+                    transformation,
+                    semantics,
+                )?;
             }
-
-            lazy_frame = self.apply_single_transformation_with_semantics(
-                lazy_frame,
-                transformation,
-                semantics,
-            )?;
+        } else {
+            let mut ordered: Vec<_> = transformations
+                .iter()
+                .filter(|transformation| transformation.enabled)
+                .collect();
+            ordered.sort_by_key(|transformation| transformation.index);
+            for transformation in ordered {
+                lazy_frame = self.apply_single_transformation_with_semantics(
+                    lazy_frame,
+                    transformation,
+                    semantics,
+                )?;
+            }
         }
 
         Ok(lazy_frame)
@@ -145,16 +164,8 @@ impl StreamingTransformationExecutor {
             crate::transformation_bridge::execute_transformation_expr_in_shell(transformation)
                 .map_err(|e| ExecutorError::TransformationFailed(e.to_string()))?;
 
-        // Apply based on output mode
-        let result = match &transformation.output_mode {
-            OutputMode::Replace => lazy_frame.with_columns([expr.alias(&transformation.column)]),
-            OutputMode::NewColumn => {
-                let new_col_name =
-                    format!("{}_{}", transformation.column, transformation.type_name);
-                lazy_frame.with_columns([expr.alias(&new_col_name)])
-            }
-            OutputMode::CustomColumn(name) => lazy_frame.with_columns([expr.alias(name)]),
-        };
+        // Apply the declared output column, including ComputedColumn's parameter
+        let result = lazy_frame.with_columns([expr.alias(transformation.get_output_column_name())]);
 
         Ok(result)
     }
@@ -186,12 +197,7 @@ impl StreamingTransformationExecutor {
             .then(transform_expr)
             .otherwise(col(column));
 
-        // Determine output column name based on output mode
-        let output_column = match &transformation.output_mode {
-            OutputMode::Replace => column.clone(),
-            OutputMode::NewColumn => format!("{}_{}", column, transformation.type_name),
-            OutputMode::CustomColumn(name) => name.clone(),
-        };
+        let output_column = transformation.get_output_column_name();
 
         Ok(lazy_frame.with_columns([conditional_expr.alias(&output_column)]))
     }
@@ -287,5 +293,59 @@ mod tests {
                 &semantics,
             )
         );
+    }
+
+    #[test]
+    fn streaming_applies_enabled_numeric_transforms_by_stable_index(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::schema::Transformation;
+        use polars::prelude::*;
+
+        let transform = |name: &str, value: &str, index: u32, enabled: bool| {
+            let mut transform = Transformation::new(name, "quantity", name);
+            transform.params = Some(std::collections::HashMap::from([(
+                "value".to_string(),
+                value.to_string(),
+            )]));
+            transform.index = index;
+            transform.enabled = enabled;
+            transform
+        };
+        let cases = [
+            (
+                "unsorted",
+                [
+                    transform("Add", "10", 10, true),
+                    transform("Multiply", "2", 0, true),
+                    transform("Add", "3", 0, true),
+                    transform("Multiply", "4", 10, true),
+                    transform("Add", "1000", 0, false),
+                ],
+            ),
+            (
+                "sorted with disabled transform between equal indices",
+                [
+                    transform("Multiply", "2", 0, true),
+                    transform("Add", "3", 0, true),
+                    transform("Add", "10", 10, true),
+                    transform("Add", "1000", 0, false),
+                    transform("Multiply", "4", 10, true),
+                ],
+            ),
+        ];
+        let executor = StreamingTransformationExecutor::new();
+        for (case, transformations) in cases {
+            let input = df!["quantity" => &[1_i64]]?;
+            let output = executor
+                .apply_transformations(input.lazy(), &transformations)?
+                .collect()?;
+            let observed = output
+                .column("quantity")?
+                .get(0)?
+                .to_string()
+                .parse::<f64>()?;
+            assert_eq!(observed, 60.0, "{case}");
+        }
+        Ok(())
     }
 }

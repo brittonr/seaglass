@@ -30,10 +30,16 @@ fn run_inner(
     debug_assert!(!repo_root.as_os_str().is_empty());
     debug_assert!(!cargo_target_dir.is_empty());
 
-    std::fs::write(tmp.join("pipeline.ncl"), crate::dogfood::CLI_PIPELINE)
-        .map_err(|_| 1)?;
-    std::fs::write(tmp.join("input.csv"), crate::dogfood::CLI_INPUT)
-        .map_err(|_| 1)?;
+    std::fs::copy(
+        repo_root.join("examples/audit-receipts/pipeline.ncl"),
+        tmp.join("pipeline.ncl"),
+    )
+    .map_err(|_| 1)?;
+    std::fs::copy(
+        repo_root.join("examples/audit-receipts/input.csv"),
+        tmp.join("input.csv"),
+    )
+    .map_err(|_| 1)?;
     let command = state::GateCommand::new(
         "cargo",
         &[

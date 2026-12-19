@@ -1,18 +1,31 @@
-fn s3_artifact_ref(target: &S3RequestTarget<'_>) -> String {
-    format!("s3://{}/{}", target.bucket, hash_redacted(target.key))
+fn s3_artifact_ref(backend: ObjectStoreBackend, target: &S3RequestTarget<'_>) -> String {
+    format!(
+        "{}://{}/{}",
+        backend.artifact_scheme(),
+        target.bucket,
+        hash_redacted(target.key)
+    )
 }
 
-fn s3_inventory_artifact_ref(target: &S3InventoryTarget<'_>) -> String {
+fn s3_inventory_artifact_ref(
+    backend: ObjectStoreBackend,
+    target: &S3InventoryTarget<'_>,
+) -> String {
     format!(
-        "s3-inventory://{}/{}",
+        "{}-inventory://{}/{}",
+        backend.artifact_scheme(),
         target.bucket,
         hash_redacted(target.prefix)
     )
 }
 
-fn s3_incremental_artifact_ref(target: &S3IncrementalReadTarget<'_>) -> String {
+fn s3_incremental_artifact_ref(
+    backend: ObjectStoreBackend,
+    target: &S3IncrementalReadTarget<'_>,
+) -> String {
     format!(
-        "s3-incremental://{}/{}",
+        "{}-incremental://{}/{}",
+        backend.artifact_scheme(),
         target.bucket,
         hash_redacted(target.prefix)
     )
@@ -118,6 +131,7 @@ fn s3_incremental_next_bookmark_hash(
 }
 
 struct S3IncrementalReceiptFacts<'a> {
+    backend: ObjectStoreBackend,
     target: &'a S3IncrementalReadTarget<'a>,
     inventory: &'a S3PrefixInventoryMaterial,
     payload_bytes: u64,
@@ -129,7 +143,8 @@ struct S3IncrementalReceiptFacts<'a> {
 
 fn s3_incremental_receipt_endpoint_ref(facts: S3IncrementalReceiptFacts<'_>) -> String {
     format!(
-        "s3-object-store-incremental;endpoint_hash={};region_hash={};bucket_hash={};prefix_hash={};read_mode={};policy_version_hash={};bookmark_ref_hash={};next_bookmark_hash={};continuation_after_hash={};next_continuation_after_hash={};object_hashes={};objects={};bytes={};payload_bytes={};rows={};truncated={}",
+        "{}-incremental;endpoint_hash={};region_hash={};bucket_hash={};prefix_hash={};read_mode={};policy_version_hash={};bookmark_ref_hash={};next_bookmark_hash={};continuation_after_hash={};next_continuation_after_hash={};object_hashes={};objects={};bytes={};payload_bytes={};rows={};truncated={}",
+        facts.backend.provider_name(),
         hash_redacted(facts.target.endpoint),
         hash_redacted(facts.target.region),
         hash_redacted(facts.target.bucket),
@@ -163,11 +178,13 @@ fn s3_incremental_receipt_endpoint_ref(facts: S3IncrementalReceiptFacts<'_>) -> 
 }
 
 fn s3_inventory_receipt_endpoint_ref(
+    backend: ObjectStoreBackend,
     target: &S3InventoryTarget<'_>,
     inventory: &S3PrefixInventoryMaterial,
 ) -> String {
     format!(
-        "s3-object-store-inventory;endpoint_hash={};region_hash={};bucket_hash={};prefix_hash={};continuation_after_hash={};next_continuation_after_hash={};objects={};bytes={};truncated={}",
+        "{}-inventory;endpoint_hash={};region_hash={};bucket_hash={};prefix_hash={};continuation_after_hash={};next_continuation_after_hash={};objects={};bytes={};truncated={}",
+        backend.provider_name(),
         hash_redacted(target.endpoint),
         hash_redacted(target.region),
         hash_redacted(target.bucket),
@@ -187,6 +204,7 @@ fn s3_inventory_receipt_endpoint_ref(
 }
 
 struct S3ReceiptFacts<'a> {
+    backend: ObjectStoreBackend,
     target: &'a S3RequestTarget<'a>,
     etag: Option<&'a str>,
     version: Option<&'a str>,
@@ -197,7 +215,8 @@ struct S3ReceiptFacts<'a> {
 
 fn s3_receipt_endpoint_ref(facts: S3ReceiptFacts<'_>) -> String {
     format!(
-        "s3-object-store;endpoint_hash={};region_hash={};bucket_hash={};key_hash={};etag_hash={};version_hash={};bytes={};rows={};write_mode={}",
+        "{};endpoint_hash={};region_hash={};bucket_hash={};key_hash={};etag_hash={};version_hash={};bytes={};rows={};write_mode={}",
+        facts.backend.provider_name(),
         hash_redacted(facts.target.endpoint),
         hash_redacted(facts.target.region),
         hash_redacted(facts.target.bucket),

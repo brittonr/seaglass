@@ -174,7 +174,7 @@ Test IDs use kebab-case. Add new stable browser-test selectors to the typed regi
 
 ## Configuration
 
-Defaults are compiled in. Override by creating `tests/e2e_config.ncl`:
+Defaults are compiled in. Override by creating `e2e_config.ncl` in the workspace `tests/` directory:
 
 ```nickel
 {
@@ -185,7 +185,7 @@ Defaults are compiled in. Override by creating `tests/e2e_config.ncl`:
 
 ## Adding a New Driver
 
-1. Create `src/drivers/mydriver.rs`
+1. Create a driver module under `src/drivers/`
 2. Implement `BrowserDriver` for your struct
 3. Re-export from `src/drivers/mod.rs`
 4. Tests use `WebTestHarness<MyDriver>` — no other changes needed

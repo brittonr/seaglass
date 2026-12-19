@@ -15,10 +15,10 @@ const ENGINE_PATHS: &[&str] = &[
     "seaglass-sql/src/autocomplete/mod.rs",
     "seaglass-sql/src/autocomplete/types.rs",
     "seaglass-sql/src/autocomplete/lexer.rs",
-    "seaglass-sql/src/complete/analysis.rs",
-    "seaglass-sql/src/complete/completion.rs",
-    "seaglass-sql/src/complete/cursor.rs",
-    "seaglass-sql/src/complete/options.rs",
+    "seaglass-sql/src/autocomplete/analysis.rs",
+    "seaglass-sql/src/autocomplete/completion.rs",
+    "seaglass-sql/src/autocomplete/cursor.rs",
+    "seaglass-sql/src/autocomplete/options.rs",
 ];
 const ENGINE_FORBIDDEN_MARKERS: &[&str] = &[
     "dioxus",

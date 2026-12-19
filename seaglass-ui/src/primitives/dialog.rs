@@ -7,14 +7,6 @@
         reason = "the compatibility adapter uses explicit owner aliases and established prop names to distinguish legacy and Rats dialog types"
     )
 )]
-#![cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::missing_const_fn,
-        tigerstyle::fragile_exhaustive_enum_match,
-        reason = "the adapter exhaustively translates the frozen compatibility enum and keeps one uniform non-const mapping boundary"
-    )
-)]
 //! Legacy terminal dialog API backed by Meteorite overlays.
 
 use dioxus::prelude::*;
@@ -57,6 +49,8 @@ pub struct TerminalDialogProps {
     pub footer_class: &'static str,
 }
 
+/// Fixed terminal-dialog size palette. New sizes require an explicit adapter mapping.
+#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), octet::sealed_enum)]
 #[derive(Clone, Copy, PartialEq)]
 pub enum DialogSize {
     Small,
@@ -67,6 +61,13 @@ pub enum DialogSize {
 }
 
 impl DialogSize {
+    #[cfg_attr(
+        any(dylint, dylint_lib = "tigerstyle"),
+        allow(
+            tigerstyle::missing_const_fn,
+            reason = "the compatibility adapter keeps one uniform non-const size mapping boundary"
+        )
+    )]
     fn class(self) -> &'static str {
         match self {
             Self::Small => "dialog--small",
@@ -82,13 +83,13 @@ impl DialogSize {
 pub fn TerminalDialog(props: TerminalDialogProps) -> Element {
     let scale_class = props.scale.unwrap_or(DialogSize::Medium).class();
     let has_close_button = props.has_close_button.unwrap_or(true);
-    let overlay_class = dialog_overlay_class(props.overlay_class);
-    let content_class = dialog_content_class(scale_class, props.content_class);
-    let header_class = dialog_section_class("dialog__header", props.header_class);
-    let title_class = dialog_section_class("dialog__title", props.title_class);
-    let close_class = dialog_section_class("dialog__close", props.close_class);
-    let body_class = dialog_section_class("dialog__body", props.body_class);
-    let footer_class = dialog_section_class("dialog__footer", props.footer_class);
+    let overlay_class = join_classes(&["dialog__overlay", props.overlay_class]);
+    let content_class = join_classes(&["dialog__content", scale_class, props.content_class]);
+    let header_class = join_classes(&["dialog__header", props.header_class]);
+    let title_class = join_classes(&["dialog__title", props.title_class]);
+    let close_class = join_classes(&["dialog__close", props.close_class]);
+    let body_class = join_classes(&["dialog__body", props.body_class]);
+    let footer_class = join_classes(&["dialog__footer", props.footer_class]);
     let open_for_projection = props.is_open;
     let mut open_for_root_callback = props.is_open;
     let mut open_for_overlay_callback = props.is_open;
@@ -152,18 +153,6 @@ pub fn TerminalDialog(props: TerminalDialogProps) -> Element {
     }
 }
 
-fn dialog_overlay_class(extra_class: &str) -> String {
-    dialog_section_class("dialog__overlay", extra_class)
-}
-
-fn dialog_content_class(scale_class: &str, extra_class: &str) -> String {
-    join_classes(&["dialog__content", scale_class, extra_class])
-}
-
-fn dialog_section_class(base_class: &str, extra_class: &str) -> String {
-    join_classes(&[base_class, extra_class])
-}
-
 fn join_classes(classes: &[&str]) -> String {
     classes
         .iter()
@@ -173,23 +162,3 @@ fn join_classes(classes: &[&str]) -> String {
         .join(" ")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const EXTRA_CLASS: &str = "modal-dialog";
-
-    #[test]
-    fn content_class_preserves_scale_and_extra_hook() {
-        let class = dialog_content_class(DialogSize::Large.class(), EXTRA_CLASS);
-
-        assert_eq!(class, "dialog__content dialog--large modal-dialog");
-    }
-
-    #[test]
-    fn section_class_omits_empty_extra_hook() {
-        let class = dialog_section_class("dialog__footer", "");
-
-        assert_eq!(class, "dialog__footer");
-    }
-}

@@ -1,7 +1,6 @@
 //! Pure business logic for node UI components.
 //!
 //! Functional core: testable logic extracted from node UI components.
-//! Tiger Style: Keep UI logic separate from rendering.
 
 use seaglass_kernel::pipeline::InputSource;
 use seaglass_types::pipeline::NodeExecutionState;

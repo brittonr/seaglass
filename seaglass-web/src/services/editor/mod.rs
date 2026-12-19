@@ -121,7 +121,7 @@ impl ValidationEditorService {
     /// Clear status after delay (static method)
     ///
     /// Uses Dioxus spawn to asynchronously clear the status signal after a delay.
-    /// AIDEV-NOTE: Only works in WASM where gloo_timers is available.
+    /// Only works in WASM where gloo_timers is available.
     /// For native builds, this is a no-op (the caller should handle status clearing).
     #[allow(unused_variables)]
     pub fn clear_status_after_delay(

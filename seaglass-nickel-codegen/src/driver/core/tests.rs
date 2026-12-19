@@ -108,4 +108,12 @@ mod tests {
         assert_eq!(names(&sorted), ["Currency", "Integer", "URL"]);
     }
 
+    #[test]
+    fn canonical_string_arrays_sort_values_before_codegen() {
+        let input = serde_json::json!(["Sales", "Engineering", "Finance"]);
+
+        let sorted = canonical_string_items(&input, "departments");
+
+        assert_eq!(sorted, ["Engineering", "Finance", "Sales"]);
+    }
 }

@@ -1,6 +1,4 @@
 //! Main dynamic transformation form component.
-//!
-//! Tiger Style: Core form component with focused responsibility.
 
 use dioxus::prelude::*;
 

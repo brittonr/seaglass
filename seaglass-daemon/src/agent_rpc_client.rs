@@ -13,6 +13,8 @@ use seaglass_agent_session::native_wire_owner::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::ports::{DaemonSessionRpcReply, DaemonSessionRpcRequest};
+
 /// Maximum accepted agent RPC frame size (1 MiB).
 pub const MAX_AGENT_RPC_CLIENT_FRAME_BYTES: usize = 1_048_576;
 
@@ -20,10 +22,20 @@ pub const MAX_AGENT_RPC_CLIENT_FRAME_BYTES: usize = 1_048_576;
 pub type TransportFuture<'a> =
     std::pin::Pin<Box<dyn Future<Output = AgentResult<AgentRpcReply>> + Send + 'a>>;
 
+/// Future returned by daemon process-port / live-preview RPC transport calls.
+pub type ProcessPortTransportFuture<'a> =
+    std::pin::Pin<Box<dyn Future<Output = AgentResult<DaemonSessionRpcReply>> + Send + 'a>>;
+
 /// Seaglass-owned transport port for issuing native agent-RPC requests.
 pub trait AgentRpcTransport {
     /// Send one typed request without exposing endpoint, address, stream, or ALPN details.
     fn send_agent_rpc_request(&self, request: AgentRpcRequest) -> TransportFuture<'_>;
+
+    /// Send one typed daemon process-port or live-preview RPC request over the same stream.
+    fn send_process_port_rpc_request(
+        &self,
+        request: DaemonSessionRpcRequest,
+    ) -> ProcessPortTransportFuture<'_>;
 }
 
 /// Native Iroh adapter for the Seaglass agent-RPC transport port.
@@ -51,6 +63,15 @@ impl AgentRpcTransport for NativeTransport {
     fn send_agent_rpc_request(&self, request: AgentRpcRequest) -> TransportFuture<'_> {
         Box::pin(async move {
             send_agent_rpc_request(&self.endpoint, self.remote_addr.clone(), &request).await
+        })
+    }
+
+    fn send_process_port_rpc_request(
+        &self,
+        request: DaemonSessionRpcRequest,
+    ) -> ProcessPortTransportFuture<'_> {
+        Box::pin(async move {
+            send_process_port_rpc_request(&self.endpoint, self.remote_addr.clone(), &request).await
         })
     }
 }
@@ -144,6 +165,88 @@ pub async fn send_agent_rpc_request(
         ));
     }
     Ok(reply)
+}
+
+/// Send one typed daemon process-port / live-preview RPC request over a native iroh stream.
+pub async fn send_process_port_rpc_request(
+    endpoint: &iroh::Endpoint,
+    remote_addr: iroh::EndpointAddr,
+    request: &DaemonSessionRpcRequest,
+) -> AgentResult<DaemonSessionRpcReply> {
+    if request.request_id.trim().is_empty() {
+        return Err(AgentError::validation(
+            "process-port RPC request_id must not be empty",
+            Some("request_id"),
+        ));
+    }
+    if request.protocol_version != AGENT_RPC_PROTOCOL_VERSION {
+        return Err(AgentError::validation(
+            format!(
+                "process-port RPC protocol_version {} does not match expected {AGENT_RPC_PROTOCOL_VERSION}",
+                request.protocol_version
+            ),
+            Some("protocol_version"),
+        ));
+    }
+    let request_bytes = serde_json::to_vec(request).map_err(|error| AgentError {
+        kind: AgentErrorKind::Serialization,
+        message: format!("failed to encode process-port RPC request: {error}"),
+        path: None,
+        entity: None,
+        retryable: false,
+    })?;
+    let reply_bytes = exchange_raw_rpc_frame(endpoint, remote_addr, &request_bytes).await?;
+    let reply: DaemonSessionRpcReply =
+        serde_json::from_slice(&reply_bytes).map_err(|error| AgentError {
+            kind: AgentErrorKind::Serialization,
+            message: format!("invalid process-port RPC reply JSON: {error}"),
+            path: None,
+            entity: None,
+            retryable: false,
+        })?;
+    if reply.request_id != request.request_id {
+        return Err(AgentError::validation(
+            format!(
+                "process-port RPC reply request_id '{}' did not match request_id '{}'",
+                reply.request_id, request.request_id
+            ),
+            Some("request_id"),
+        ));
+    }
+    Ok(reply)
+}
+
+async fn exchange_raw_rpc_frame(
+    endpoint: &iroh::Endpoint,
+    remote_addr: iroh::EndpointAddr,
+    request_bytes: &[u8],
+) -> AgentResult<Vec<u8>> {
+    let connection = endpoint
+        .connect(remote_addr, IROH_AGENT_RPC_ALPN.as_bytes())
+        .await
+        .map_err(|error| AgentError {
+            kind: AgentErrorKind::Execution,
+            message: format!("failed to connect agent RPC ALPN '{IROH_AGENT_RPC_ALPN}': {error}"),
+            path: None,
+            entity: None,
+            retryable: true,
+        })?;
+    let (mut send, mut recv) = connection.open_bi().await.map_err(|error| AgentError {
+        kind: AgentErrorKind::Execution,
+        message: format!("failed to open agent RPC bidirectional stream: {error}"),
+        path: None,
+        entity: None,
+        retryable: true,
+    })?;
+    write_frame(&mut send, request_bytes).await?;
+    send.finish().map_err(|error| AgentError {
+        kind: AgentErrorKind::Execution,
+        message: format!("failed to finish agent RPC request stream: {error}"),
+        path: None,
+        entity: None,
+        retryable: true,
+    })?;
+    read_frame(&mut recv).await
 }
 
 fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {

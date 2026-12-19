@@ -1,7 +1,20 @@
-#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+/// Declared execution role for graph endpoint topology and role preflight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum NodeRoleKind {
+    Source,
+    Transform,
+    Sink,
+    Compatibility,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NodeSpec {
-    pub id: alloc::string::String,
+    pub id: NodeId,
     pub name: alloc::string::String,
+    /// Explicit role; absent on legacy nodes whose ports derive from their configuration.
+    #[serde(default = "default_none_role", skip_serializing_if = "Option::is_none")]
+    pub role: Option<NodeRoleKind>,
     #[serde(default = "default_input_source")]
     pub input_source: InputSource,
     #[serde(
@@ -17,17 +30,13 @@ pub struct NodeSpec {
 }
 
 impl NodeSpec {
-    pub fn new(
-        id: impl Into<alloc::string::String>,
-        name: impl Into<alloc::string::String>,
-    ) -> Self {
-        let id = id.into();
+    pub fn new(id: NodeId, name: impl Into<alloc::string::String>) -> Self {
         let name = name.into();
-        debug_assert!(!id.is_empty(), "node id cannot be empty");
         debug_assert!(!name.is_empty(), "node name cannot be empty");
         Self {
             id,
             name,
+            role: None,
             input_source: InputSource::Original,
             join_source: None,
             position: None,
@@ -65,6 +74,8 @@ impl PipelineSpec {
         Self {
             version: alloc::string::String::from(DEFAULT_VERSION),
             metadata: Metadata {
+                name: alloc::string::String::new(),
+                version: alloc::string::String::new(),
                 created_at,
                 description: alloc::string::String::from(DEFAULT_DESCRIPTION),
                 author: alloc::string::String::from(DEFAULT_AUTHOR),
@@ -122,6 +133,10 @@ fn default_none_input_source() -> Option<InputSource> {
     None
 }
 
+const fn default_none_role() -> Option<NodeRoleKind> {
+    None
+}
+
 fn default_none_params(
 ) -> Option<alloc::collections::BTreeMap<alloc::string::String, alloc::string::String>> {
     None
@@ -145,10 +160,6 @@ fn default_version() -> alloc::string::String {
 
 fn default_nodes() -> alloc::vec::Vec<NodeSpec> {
     alloc::vec::Vec::new()
-}
-
-fn default_input_format() -> alloc::string::String {
-    alloc::string::String::from(DEFAULT_INPUT_FORMAT)
 }
 
 fn default_delimiter() -> alloc::string::String {

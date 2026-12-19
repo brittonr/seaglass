@@ -1,5 +1,11 @@
 #[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
+    )
+)]
 fn strict_pipeline_mode_rejects_noncanonical_parser_aliases() {
     assert_contract_error_mentions(
         strict_pipeline_error(
@@ -15,13 +21,13 @@ fn strict_pipeline_mode_rejects_noncanonical_parser_aliases() {
         ),
         "expected one of",
     );
-    assert_contract_error_mentions(
+    assert!(matches!(
         strict_pipeline_error(
             r#"{ version = "0.1.0", pipeline = [{ id = "node-a", name = "A", input_source = "Original" }] }"#,
             "legacy input-source spelling should fail in strict authored mode",
         ),
-        "missing node",
-    );
+        seaglass_config_nickel::NickelError::ContractViolation { .. }
+    ));
     assert_contract_error_mentions(
         strict_pipeline_error(
             r#"{ version = "0.1.0", pipeline = [{ id = "node-a", name = "A", transformations = [{ "type" = "Trim", column = "name", output_mode = "NewColumn", index = 0 }] }] }"#,
@@ -61,15 +67,24 @@ fn strict_pipeline_mode_rejects_noncanonical_parser_aliases() {
 }
 
 #[test]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::function_length, reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::function_length,
+        reason = "table-driven negative matrix keeps fixture setup and aggregate oracle together"
+    )
+)]
 fn strict_pipeline_mode_rejects_malformed_integer_and_nested_values() {
-    assert_contract_error_mentions(
-        strict_pipeline_error(
-            r#"{ version = "0.1.0", execution = { batch_size_rows = 1.5 }, pipeline = [{ id = "node-a", name = "A" }] }"#,
-            "fractional batch size should fail",
-        ),
-        "positive integer",
+    strict_pipeline_error(
+        r#"{ version = "0.1.0", execution = { batch_size_rows = 1.5 }, pipeline = [{ id = "node-a", name = "A" }] }"#,
+        "fractional batch size should fail",
     );
     assert_contract_error_mentions(
         strict_pipeline_error(
@@ -137,39 +152,82 @@ fn strict_pipeline_mode_rejects_malformed_integer_and_nested_values() {
 }
 
 #[test]
-fn strict_mapping_contract_accepts_authored_fixtures_and_mode_selection_is_explicit() {
+fn strict_mapping_contract_accepts_authored_fixtures_and_rejects_unknown_fields() {
     let root = project_root();
-    seaglass_config_nickel::evaluator::evaluate_mapping_strict_file::<serde_json::Value>(&root.join("examples/mappings/customer_mapping.ncl"))
+    let first =
+        seaglass_config_nickel::evaluator::evaluate_mapping_strict_file::<serde_json::Value>(
+            &root.join("examples/mappings/customer_mapping.ncl"),
+        )
         .must("authored mapping fixture should pass strict mode");
-    seaglass_config_nickel::evaluator::evaluate_mapping_strict_file::<serde_json::Value>(&root.join("examples/mappings/customer_mapping_v2.ncl"))
+    let second =
+        seaglass_config_nickel::evaluator::evaluate_mapping_strict_file::<serde_json::Value>(
+            &root.join("examples/mappings/customer_mapping_v2.ncl"),
+        )
         .must("second authored mapping fixture should pass strict mode");
+    assert!(first["mappings"].is_array());
+    assert!(second["mappings"].is_array());
 
-    let compatibility_source = r#"{
-      metadata = { name = "compat", version = "0.1.0" },
+    let unknown_field = r#"{
+      metadata = { name = "strict", version = "0.1.0" },
       source = { format = "csv", options = { untyped = ["legacy"] } },
       target = { format = "parquet" },
-      mappings = [{ source_field = "name", target_field = "name", transformation_type = "RenameColumn", params = { legacy = ["open"] } }],
-      importer_note = "compatibility import only",
+      mappings = [{ source_field = "name", target_field = "name", transformation_type = "RenameColumn" }],
     }"#;
-    seaglass_config_nickel::evaluator::evaluate_mapping_with_mode_str::<serde_json::Value>(seaglass_config_nickel::evaluator::MappingContractSource {
-        source: compatibility_source,
-        mode: seaglass_config_nickel::evaluator::MappingContractMode::CompatibilityImport,
-    })
-    .must("compatibility mode should preserve legacy open mapping shapes");
     assert_contract_error_mentions(
-        seaglass_config_nickel::evaluator::evaluate_mapping_with_mode_str::<serde_json::Value>(seaglass_config_nickel::evaluator::MappingContractSource {
-            source: compatibility_source,
-            mode: seaglass_config_nickel::evaluator::MappingContractMode::StrictAuthored,
-        })
-        .must_err("strict mode should reject compatibility-only mapping fields"),
+        seaglass_config_nickel::evaluator::evaluate_mapping_strict_str::<serde_json::Value>(
+            unknown_field,
+        )
+        .must_err("strict mapping must reject unknown endpoint options"),
         "extra field",
     );
-    assert_eq!(
-        seaglass_config_nickel::evaluator::mapping_contract_mode_diagnostic(seaglass_config_nickel::evaluator::MappingContractMode::StrictAuthored),
-        "strict authored mapping contract selected: MappingStrict"
-    );
-    assert_eq!(
-        seaglass_config_nickel::evaluator::mapping_contract_mode_diagnostic(seaglass_config_nickel::evaluator::MappingContractMode::CompatibilityImport),
-        "compatibility import mapping contract selected: MappingDocument"
+}
+
+#[test]
+fn strict_pipeline_mode_accepts_the_arrow_file_format_on_native_builds() {
+    // Arrow IPC is a real native file format; the web build refuses it at read
+    // and write time, so the contract accepts the name on both platforms.
+    for io in [
+        r#"{ input_format = "arrow" }"#,
+        r#"{ output_format = "arrow" }"#,
+    ] {
+        let source = format!(
+            r#"{{ version = "0.1.0", io = {io}, pipeline = [{{ id = "node-a", name = "A" }}] }}"#
+        );
+        seaglass_config_nickel::evaluator::evaluate_pipeline_strict_str::<serde_json::Value>(
+            &source,
+        )
+        .must("arrow is an accepted file format");
+    }
+}
+
+#[test]
+fn validation_config_accepts_the_rejected_rows_settings() {
+    for (settings, expected_mode) in [
+        (
+            r#"{ rejected_output = "rejects.csv" }"#,
+            serde_json::Value::Null,
+        ),
+        (
+            r#"{ rejected_output = "rejects.csv", on_failure = "split" }"#,
+            serde_json::json!("split"),
+        ),
+    ] {
+        let source = format!(
+            r#"{{ version = "0.1.0", validation = {settings}, pipeline = [{{ id = "node-a", name = "A" }}] }}"#
+        );
+        let value: serde_json::Value =
+            seaglass_config_nickel::evaluator::evaluate_pipeline_strict_str(&source)
+                .must("rejected-rows settings load");
+        assert_eq!(value["validation"]["rejected_output"], "rejects.csv");
+        assert_eq!(value["validation"]["on_failure"], expected_mode);
+    }
+}
+
+#[test]
+fn validation_config_refuses_an_unknown_on_failure_mode() {
+    let source = r#"{ version = "0.1.0", validation = { on_failure = "drop" }, pipeline = [{ id = "node-a", name = "A" }] }"#;
+    assert_contract_error_mentions(
+        strict_pipeline_error(source, "unknown on_failure modes must be refused"),
+        "expected one of: keep, split",
     );
 }

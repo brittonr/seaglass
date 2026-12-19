@@ -16,7 +16,11 @@ impl PostgresRustNetworkAdapter {
         Self { connection }
     }
 
+    /// Connect with the host statement timeout applied as a startup option.
+    /// `SET` cannot take bind parameters, so the bounded integer is sent in the
+    /// startup packet instead of a separate statement.
     fn connect(&self) -> RegistryResult<postgres::Client> {
+        let statement_timeout_ms = self.bounded_statement_timeout_ms()?;
         let mut config = postgres::Config::new();
         config
             .host(&self.connection.host)
@@ -24,6 +28,7 @@ impl PostgresRustNetworkAdapter {
             .dbname(&self.connection.database)
             .user(&self.connection.credentials.username)
             .password(&self.connection.credentials.password)
+            .options(&format!("-c statement_timeout={statement_timeout_ms}"))
             .connect_timeout(self.connection.connect_timeout);
         let tls_connector = native_tls::TlsConnector::builder()
             .build()

@@ -16,6 +16,14 @@ const SUBSECOND_DURATION_LIMIT_MS: u64 = 1000;
 const UNKNOWN_STEP_DURATION_MS: u64 = 0;
 const DISPLAY_FACT_CORE_OWNER: &str = "display fact core";
 const RUNTIME_EXTRACTION_ADAPTER_OWNER: &str = "runtime extraction adapter";
+const DEMO_EVIDENCE_COMPLETE_STATUS: &str = "Complete";
+const DEMO_EVIDENCE_MISSING_STATUS: &str = "Missing evidence";
+const DEMO_EVIDENCE_AVAILABLE: &str = "available";
+const DEMO_EVIDENCE_NOT_PRODUCED: &str = "not produced in browser";
+const DEMO_EVIDENCE_OUTPUT_MISSING: &str = "output missing";
+const DEMO_EVIDENCE_EXPORT_BLOCKED: &str = "export controls not proven";
+const DEMO_EVIDENCE_RECEIPT_MISSING: &str = "receipt not produced in browser";
+const DEMO_EVIDENCE_BOUNDARY: &str = "Local fixture only: proves checked-in input, validation, export controls, and reload confidence; not live connectors, cloud deployment, collaboration, or large-data stress.";
 
 /// Whether the "Run" button should be enabled.
 pub fn can_run_pipeline(file_loaded: bool, node_count: u64, any_running: bool) -> bool {
@@ -160,6 +168,53 @@ pub struct BrowserFailureReceiptInput<'a> {
     pub receipt_json: &'a Value,
 }
 
+/// Structured facts used to derive the local-demo operator evidence summary.
+pub struct DemoOperatorEvidenceFacts<'a> {
+    pub title: &'a str,
+    pub local_fixture: bool,
+    pub completed: bool,
+    pub processed_rows: Option<usize>,
+    pub validation_issues: Option<usize>,
+    pub output_available: bool,
+    pub export_available: bool,
+    pub report_available: bool,
+    pub receipt_kind: Option<&'a str>,
+}
+
+/// Bounded, redaction-safe operator summary shown by the demo UI shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DemoOperatorEvidenceSummary {
+    pub title: String,
+    pub completion_status: String,
+    pub processed_rows: String,
+    pub validation_issues: String,
+    pub output_state: String,
+    pub export_state: String,
+    pub report_state: String,
+    pub receipt_state: String,
+    pub boundary: String,
+}
+
+/// Deterministic rejection reasons for malformed demo evidence facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DemoOperatorEvidenceError {
+    MissingTitle,
+    NonLocalFixture,
+}
+
+impl fmt::Display for DemoOperatorEvidenceError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingTitle => formatter.write_str("demo evidence title must not be blank"),
+            Self::NonLocalFixture => {
+                formatter.write_str("demo evidence is limited to local fixtures")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DemoOperatorEvidenceError {}
+
 /// Summarize execution state from narrow runtime display facts.
 pub fn summarize_execution_from_facts(facts: &[RuntimeNodeDisplayFact<'_>]) -> ExecutionSummary {
     let mut completed = 0usize;
@@ -257,6 +312,60 @@ pub fn failure_receipt_action_label(receipt: &BrowserFailureReceiptView) -> Stri
     format!("Copy failure receipt {}", receipt.receipt_id)
 }
 
+/// Derive a bounded local-demo operator evidence summary from structured facts.
+pub fn demo_operator_evidence_summary(
+    facts: DemoOperatorEvidenceFacts<'_>,
+) -> Result<DemoOperatorEvidenceSummary, DemoOperatorEvidenceError> {
+    let title = facts.title.trim();
+    if title.is_empty() {
+        return Err(DemoOperatorEvidenceError::MissingTitle);
+    }
+    if !facts.local_fixture {
+        return Err(DemoOperatorEvidenceError::NonLocalFixture);
+    }
+
+    Ok(DemoOperatorEvidenceSummary {
+        title: title.to_string(),
+        completion_status: demo_completion_status(facts.completed),
+        processed_rows: demo_count_label(facts.processed_rows, "processed rows"),
+        validation_issues: demo_count_label(facts.validation_issues, "validation issues"),
+        output_state: demo_available_label(facts.output_available, DEMO_EVIDENCE_OUTPUT_MISSING),
+        export_state: demo_available_label(facts.export_available, DEMO_EVIDENCE_EXPORT_BLOCKED),
+        report_state: demo_available_label(facts.report_available, DEMO_EVIDENCE_NOT_PRODUCED),
+        receipt_state: demo_receipt_label(facts.receipt_kind),
+        boundary: DEMO_EVIDENCE_BOUNDARY.to_string(),
+    })
+}
+
+fn demo_completion_status(completed: bool) -> String {
+    if completed {
+        DEMO_EVIDENCE_COMPLETE_STATUS.to_string()
+    } else {
+        DEMO_EVIDENCE_MISSING_STATUS.to_string()
+    }
+}
+
+fn demo_count_label(count: Option<usize>, label: &str) -> String {
+    match count {
+        Some(value) => format!("{value} {label}"),
+        None => format!("missing {label}"),
+    }
+}
+
+fn demo_available_label(is_available: bool, missing_label: &str) -> String {
+    if is_available {
+        DEMO_EVIDENCE_AVAILABLE.to_string()
+    } else {
+        missing_label.to_string()
+    }
+}
+
+fn demo_receipt_label(receipt_kind: Option<&str>) -> String {
+    match receipt_kind.map(str::trim).filter(|kind| !kind.is_empty()) {
+        Some(kind) => format!("{kind} receipt available"),
+        None => DEMO_EVIDENCE_RECEIPT_MISSING.to_string(),
+    }
+}
 
 /// Progress of a single pipeline step.
 #[derive(Debug, Clone, PartialEq)]
@@ -432,6 +541,8 @@ mod tests {
 
     const FILTER_STEP_INDEX: u64 = 1;
     const OUT_OF_BOUNDS_STEP_INDEX: u64 = 4;
+    const DEMO_TEST_PROCESSED_ROWS: usize = 3;
+    const DEMO_TEST_VALIDATION_ISSUES: usize = 1;
 
     fn runtime_fact<'a>(
         name: &'a str,
@@ -567,7 +678,7 @@ mod tests {
     }
 
     fn make_node(id: &str, state: NodeExecutionState) -> Node {
-        let mut node = Node::new(id, id);
+        let mut node = Node::new((id).try_into().expect("valid fixture ID"), id);
         node.execution_state = state;
         node
     }
@@ -579,7 +690,7 @@ mod tests {
     }
 
     fn make_named_node(fixture: NamedNodeFixture<'_>) -> Node {
-        let mut node = Node::new(fixture.id, fixture.name);
+        let mut node = Node::new((fixture.id).try_into().expect("valid fixture ID"), fixture.name);
         node.execution_state = fixture.state;
         node
     }
@@ -681,6 +792,68 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn demo_operator_evidence_summary_formats_local_fixture_facts() {
+        let summary = demo_operator_evidence_summary(DemoOperatorEvidenceFacts {
+            title: " True E2E Demo Readiness ",
+            local_fixture: true,
+            completed: true,
+            processed_rows: Some(DEMO_TEST_PROCESSED_ROWS),
+            validation_issues: Some(DEMO_TEST_VALIDATION_ISSUES),
+            output_available: true,
+            export_available: true,
+            report_available: false,
+            receipt_kind: None,
+        })
+        .expect("valid local demo facts should summarize");
+
+        assert_eq!(summary.title, "True E2E Demo Readiness");
+        assert_eq!(summary.completion_status, "Complete");
+        assert_eq!(summary.processed_rows, "3 processed rows");
+        assert_eq!(summary.validation_issues, "1 validation issues");
+        assert_eq!(summary.output_state, "available");
+        assert_eq!(summary.export_state, "available");
+        assert_eq!(summary.report_state, "not produced in browser");
+        assert!(summary.boundary.contains("Local fixture only"));
+        assert!(summary.boundary.contains("not live connectors"));
+    }
+
+    #[test]
+    fn demo_operator_evidence_rejects_blank_title() {
+        let error = demo_operator_evidence_summary(DemoOperatorEvidenceFacts {
+            title: " ",
+            local_fixture: true,
+            completed: true,
+            processed_rows: Some(DEMO_TEST_PROCESSED_ROWS),
+            validation_issues: Some(DEMO_TEST_VALIDATION_ISSUES),
+            output_available: true,
+            export_available: true,
+            report_available: true,
+            receipt_kind: Some("success"),
+        })
+        .expect_err("blank demo title should be rejected");
+
+        assert_eq!(error, DemoOperatorEvidenceError::MissingTitle);
+    }
+
+    #[test]
+    fn demo_operator_evidence_rejects_non_local_claims() {
+        let error = demo_operator_evidence_summary(DemoOperatorEvidenceFacts {
+            title: "Cloud production demo",
+            local_fixture: false,
+            completed: true,
+            processed_rows: Some(DEMO_TEST_PROCESSED_ROWS),
+            validation_issues: Some(DEMO_TEST_VALIDATION_ISSUES),
+            output_available: true,
+            export_available: true,
+            report_available: true,
+            receipt_kind: Some("success"),
+        })
+        .expect_err("non-local demo claims should be rejected");
+
+        assert_eq!(error, DemoOperatorEvidenceError::NonLocalFixture);
     }
 
     // --- format_execution_error ---

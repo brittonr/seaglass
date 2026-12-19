@@ -1,6 +1,6 @@
 //! Storage provider traits and implementations for dependency injection.
 //!
-//! Functional core: [`core`] plans storage keys, file paths, and JSON conversion
+//! Functional core: `core` plans storage keys, file paths, and JSON conversion
 //! decisions without touching browser or filesystem APIs.
 //!
 //! Imperative shell: concrete providers perform localStorage, filesystem, or fake

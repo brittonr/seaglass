@@ -6,11 +6,11 @@ type PipelineRadio =
     dioxus_radio::prelude::Radio<seaglass_types::pipeline::Pipeline, crate::models::DataChannel>;
 type HistoryRadio =
     dioxus_radio::prelude::Radio<crate::commands::CommandHistory, crate::models::DataChannel>;
-type SharedDataFrame = seaglass_viewmodel::display::domain_types::SharedDataFrame;
+type FrameHandle = seaglass_viewmodel::display::domain_types::FrameHandle;
 
 #[derive(Props, Clone, PartialEq)]
 pub(super) struct Props {
-    pub data_frame: Option<SharedDataFrame>,
+    pub data_frame: Option<FrameHandle>,
     pub node_id: String,
     pub node_radio: PipelineRadio,
     pub command_history_radio: HistoryRadio,

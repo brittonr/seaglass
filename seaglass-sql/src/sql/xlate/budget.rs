@@ -110,6 +110,7 @@ impl TranslationBudgetWalk<'_> {
                 ..
             } => self.validate_trim(expr, trim_what, trim_characters, depth),
             sqlparser::ast::Expr::Like { expr, pattern, .. }
+            | sqlparser::ast::Expr::RLike { expr, pattern, .. }
             | sqlparser::ast::Expr::SimilarTo { expr, pattern, .. } => {
                 self.validate_children(depth, &[expr, pattern])
             }

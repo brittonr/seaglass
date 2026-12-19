@@ -70,7 +70,7 @@ fn known_node_ids(pipeline: &Pipeline) -> Vec<String> {
     pipeline
         .pipeline
         .iter()
-        .map(|node| node.id.clone())
+        .map(|node| node.id.to_string())
         .collect()
 }
 
@@ -161,7 +161,7 @@ mod tests {
 
     fn pipeline_with_node() -> Pipeline {
         Pipeline::with_nodes(vec![seaglass_types::pipeline::Node::new(
-            VALID_NODE_ID,
+            VALID_NODE_ID.try_into().expect("valid fixture ID"),
             "Valid node",
         )])
     }

@@ -60,12 +60,13 @@ fn execution_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
 fn semantic_pipeline() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new(NODE_ID, NODE_NAME);
+    let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
     node.input_source = InputSource::Original;
     node.transformations.push(filter_transform());
     node.transformations.push(sort_transform());
@@ -76,7 +77,7 @@ fn semantic_pipeline() -> Pipeline {
 
 fn filter_only_pipeline() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new(NODE_ID, NODE_NAME);
+    let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
     node.input_source = InputSource::Original;
     node.transformations.push(filter_transform());
     pipeline.pipeline.push(node);

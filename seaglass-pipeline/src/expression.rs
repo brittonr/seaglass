@@ -2,29 +2,14 @@
 
 use polars::prelude::*;
 use seaglass_types::errors::SchemaError;
-use seaglass_types::pipeline::transformation::{OutputMode, Transformation};
+use seaglass_types::pipeline::transformation::Transformation;
 
 /// Apply output mode to determine the column name
 pub fn apply_output_mode(
     base_expr: Expr,
     transformation: &Transformation,
 ) -> Result<Expr, SchemaError> {
-    let output_expr = match &transformation.output_mode {
-        OutputMode::Replace => {
-            // Replace the original column
-            base_expr.alias(&transformation.column)
-        }
-        OutputMode::NewColumn => {
-            // Create a new column with the default naming convention
-            let new_name = format!("{}_{}", transformation.column, transformation.type_name);
-            base_expr.alias(&new_name)
-        }
-        OutputMode::CustomColumn(custom_name) => {
-            // Create a new column with a custom name
-            base_expr.alias(custom_name)
-        }
-    };
-    Ok(output_expr)
+    Ok(base_expr.alias(transformation.get_output_column_name()))
 }
 
 /// Convert a transformation to a Polars expression.
@@ -160,9 +145,12 @@ pub mod utils {
     pub fn string_contains(args: StringContainsArgs<'_>) -> Expr {
         debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
         debug_assert!(!args.needle.is_empty(), "contains needle cannot be empty");
-        col(args.column_name)
-            .str()
-            .contains(lit(args.needle), args.is_regex)
+        let text = col(args.column_name).str();
+        if args.is_regex {
+            text.contains(lit(args.needle), true)
+        } else {
+            text.contains_literal(lit(args.needle))
+        }
     }
 
     /// Create an expression for string starts with

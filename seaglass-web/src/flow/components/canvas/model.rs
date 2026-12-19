@@ -61,18 +61,26 @@ impl CanvasNodeIdentity for PipelineCanvasNode<'_> {
     }
 
     fn canvas_input_node_id(&self) -> Option<&str> {
-        self.node.input_source.get_node_id()
+        if crate::flow::events::port_available(self.node, seaglass_kernel::editor::PortRole::PrimaryInput) {
+            self.node.input_source.get_node_id()
+        } else {
+            None
+        }
     }
 
     fn canvas_join_node_id(&self) -> Option<&str> {
-        self.node
-            .join_source
-            .as_ref()
-            .and_then(|source| source.get_node_id())
+        if crate::flow::events::port_available(self.node, seaglass_kernel::editor::PortRole::JoinInput) {
+            self.node.join_source.as_ref().and_then(|source| source.get_node_id())
+        } else {
+            None
+        }
     }
 
     fn canvas_has_conditional_split(&self) -> bool {
-        self.node.has_conditional_split()
+        crate::flow::events::port_available(
+            self.node,
+            seaglass_kernel::editor::PortRole::UnmatchedOutput,
+        )
     }
 }
 

@@ -152,6 +152,14 @@ pub fn FlowCanvas(
         state.pan_x, state.pan_y, state.zoom
     );
     let has_nodes = !nodes_snapshot.is_empty();
+    let first_use_context = {
+        let pipeline = global_radio.read();
+        crate::components::first_use::first_use_context_from_pipeline(&pipeline)
+    };
+    let empty_canvas_guidance = crate::components::first_use::first_use_surface_guidance(
+        crate::components::first_use::FirstUseSurfaceKind::FlowCanvas,
+        &first_use_context,
+    );
     let is_connecting = state.connecting_from.is_some();
     let container_class = if is_connecting {
         "pipeline-canvas-container connecting"
@@ -217,22 +225,29 @@ pub fn FlowCanvas(
                     if !has_nodes {
                         div {
                             class: "pipeline-canvas-empty",
-                            "data-testid": "flow-canvas-empty",
+                            "data-testid": empty_canvas_guidance.test_id,
                             onclick: move |event: Event<MouseData>| event.stop_propagation(),
                             span {
                                 class: "pipeline-canvas-empty-heading",
-                                "Create your pipeline"
+                                "{empty_canvas_guidance.title}"
                             }
 
                             span {
                                 class: "pipeline-canvas-empty-hint",
-                                "Add a node from the flow controls to get started."
+                                "{empty_canvas_guidance.summary}"
                             }
 
                             span {
                                 class: "pipeline-canvas-empty-hint",
-                                "Use File → Import Pipeline to open an existing pipeline."
+                                "Primary action: {empty_canvas_guidance.primary_action_label}"
                             }
+
+                            span {
+                                class: "pipeline-canvas-empty-hint",
+                                "Next: {empty_canvas_guidance.next_action}"
+                            }
+
+                            crate::components::first_use::GuidedFirstUsePanel {}
                         }
                     }
 
@@ -248,7 +263,7 @@ pub fn FlowCanvas(
                         rsx! {
                             crate::flow::components::canvas_node::CanvasNode {
                                 key: "{node.id}",
-                                node_id: node.id.clone(),
+                                node_id: node.id.to_string(),
                                 name: node.name.clone(),
                                 node_index: card.node_index,
                                 source_type: card.source_type,
@@ -264,8 +279,10 @@ pub fn FlowCanvas(
                                 validation_count: node.validation_count(),
                                 is_connected: card.is_connected,
                                 fanout_count: card.fanout_count,
-                                has_join: node.has_join(),
-                                has_split: card.has_split,
+                                has_primary_input: crate::flow::events::port_available(node, seaglass_kernel::editor::PortRole::PrimaryInput),
+                                has_matched_output: crate::flow::events::port_available(node, seaglass_kernel::editor::PortRole::MatchedOutput),
+                                has_join: crate::flow::events::port_available(node, seaglass_kernel::editor::PortRole::JoinInput),
+                                has_split: crate::flow::events::port_available(node, seaglass_kernel::editor::PortRole::UnmatchedOutput),
                                 row_count: card.row_count,
                                 column_count: card.column_count,
                                 on_connector_click: {
@@ -300,7 +317,6 @@ pub fn FlowCanvas(
                 crate::flow::components::context_menu::CanvasContextMenu {
                     menu_state: context_menu.menu_state,
                     has_input: context_menu.target_has_input,
-                    has_split: context_menu.target_has_split,
                     canvas_width: state.canvas_width,
                     canvas_height: state.canvas_height,
                     visual_state: visual_state,

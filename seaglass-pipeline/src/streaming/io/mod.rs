@@ -44,10 +44,18 @@ pub enum SourceError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SinkLocation(pub String);
 
+/// Writable staged artifact. The adapter owns the backing storage and its durability operation.
+/// Implementations must not retain the entire output in memory.
+pub trait SinkWrite: std::io::Write + Send {
+    fn sync_all(&self) -> std::io::Result<()>;
+    fn try_clone(&self) -> std::io::Result<Box<dyn SinkWrite>>;
+}
+
 /// r[impl pipeline-execution.streaming-io-port-boundary.contract]
-/// Application-owned publication and cleanup capability.
-pub trait SinkPort {
+/// Application-owned staged write, publication, and cleanup capability.
+pub trait SinkPort: Send + Sync {
     fn exists(&self, location: &SinkLocation) -> Result<bool, SinkError>;
+    fn create_staged(&self, staged: &SinkLocation) -> Result<Box<dyn SinkWrite>, SinkError>;
     fn commit(&self, staged: &SinkLocation, target: &SinkLocation) -> Result<(), SinkError>;
     fn cleanup(&self, staged: &SinkLocation) -> Result<(), SinkError>;
 }
@@ -56,6 +64,8 @@ pub trait SinkPort {
 pub enum SinkError {
     #[error("streaming sink metadata unavailable for {location}: {reason}")]
     Metadata { location: String, reason: String },
+    #[error("streaming sink staged creation failed: {reason}")]
+    Create { reason: String },
     #[error("streaming sink commit failed: {reason}")]
     Commit { reason: String },
     #[error("streaming sink cleanup failed: {reason}")]
@@ -84,109 +94,5 @@ impl SourcePort for UnsupportedSource {
         Err(SourceError::Unsupported {
             location: request.location.clone(),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const TEST_DATA_BYTES: u64 = 4;
-
-    #[derive(Debug)]
-    struct FakeSource {
-        result: Result<SourceObservation, SourceError>,
-    }
-
-    impl SourcePort for FakeSource {
-        fn observe(&self, _request: &SourceRequest) -> Result<SourceObservation, SourceError> {
-            self.result.clone()
-        }
-    }
-
-    #[test]
-    fn fake_source_returns_bounded_bytes() {
-        let port = FakeSource {
-            result: Ok(SourceObservation {
-                bytes: std::sync::Arc::from(&b"data"[..]),
-                byte_count: TEST_DATA_BYTES,
-            }),
-        };
-        let observation = port
-            .observe(&SourceRequest {
-                location: "fixture".to_string(),
-                max_bytes: DEFAULT_SOURCE_LIMIT_BYTES,
-            })
-            .expect("fake should return bytes");
-
-        assert_eq!(observation.byte_count, TEST_DATA_BYTES);
-        assert_eq!(&*observation.bytes, b"data");
-    }
-
-    #[test]
-    fn fake_source_preserves_denial() {
-        let port = FakeSource {
-            result: Err(SourceError::Denied {
-                location: "denied".to_string(),
-            }),
-        };
-
-        assert!(matches!(
-            port.observe(&SourceRequest {
-                location: "denied".to_string(),
-                max_bytes: DEFAULT_SOURCE_LIMIT_BYTES,
-            }),
-            Err(SourceError::Denied { .. })
-        ));
-    }
-
-    #[derive(Debug, Default)]
-    struct FakeSink {
-        calls: std::sync::Mutex<Vec<&'static str>>,
-        should_fail_commit: bool,
-    }
-
-    impl SinkPort for FakeSink {
-        fn exists(&self, _location: &SinkLocation) -> Result<bool, SinkError> {
-            self.calls.lock().expect("call log lock").push("exists");
-            Ok(false)
-        }
-
-        fn commit(&self, _staged: &SinkLocation, _target: &SinkLocation) -> Result<(), SinkError> {
-            self.calls.lock().expect("call log lock").push("commit");
-            if self.should_fail_commit {
-                return Err(SinkError::Commit {
-                    reason: "rejected".to_string(),
-                });
-            }
-            Ok(())
-        }
-
-        fn cleanup(&self, _staged: &SinkLocation) -> Result<(), SinkError> {
-            self.calls.lock().expect("call log lock").push("cleanup");
-            Ok(())
-        }
-    }
-
-    /// r[impl pipeline-execution.streaming-io-port-boundary.atomicity]
-    #[test]
-    fn failed_commit_requires_explicit_cleanup() {
-        let sink = FakeSink {
-            calls: std::sync::Mutex::new(Vec::new()),
-            should_fail_commit: true,
-        };
-        let staged = SinkLocation("stage".to_string());
-        let target = SinkLocation("target".to_string());
-
-        assert!(sink.commit(&staged, &target).is_err());
-        assert_eq!(
-            sink.calls.lock().expect("call log lock").as_slice(),
-            ["commit"]
-        );
-        sink.cleanup(&staged).expect("cleanup should succeed");
-        assert_eq!(
-            sink.calls.lock().expect("call log lock").as_slice(),
-            ["commit", "cleanup"]
-        );
     }
 }

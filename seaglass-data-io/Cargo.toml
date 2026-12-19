@@ -11,14 +11,15 @@ workspace = true
 
 [dependencies]
 # Core data processing
-polars = { workspace = true, features = ["fmt_no_tty", "serde", "lazy", "strings", "dtype-datetime", "dtype-date", "temporal"] }
+polars = { workspace = true, features = ["fmt_no_tty", "serde", "lazy", "strings", "dtype-datetime", "dtype-date", "dtype-duration", "temporal"] }
 polars-io = { workspace = true, features = ["csv", "json", "parquet"] }
 polars-lazy = { workspace = true, features = ["strings"] }
 seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
 
 # Serialization
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 
 # Error handling
 thiserror = { workspace = true }
@@ -30,15 +31,27 @@ tracing = { workspace = true }
 regex = { workspace = true }
 
 # File formats
-calamine = { workspace = true }
+calamine = { workspace = true, features = ["dates"] }
+chrono = { workspace = true }
 quick-xml = "0.37"
 rust_xlsxwriter = { version = "=0.98.2", features = ["polars", "wasm"] }
+zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+easyexcel-writer = "=0.1.0-alpha.1"
+
 
 [dev-dependencies]
 tempfile = "3"
+# Independent CSV reader: the dialect property tests read generated text back with it.
+csv = "1.3.0"
 proptest = "1"
 serde_json = { workspace = true }
 hegeltest = "0.3.4"
+seaglass-content-identity = { path = "../seaglass-content-identity" }
+
+[[test]]
+name = "benchmark-validation-corpus"
+path = "tests/benchmark/validation/corpus.rs"
 
 [[test]]
 name = "csv-roundtrip"
@@ -63,6 +76,10 @@ path = "tests/security/ops.rs"
 [[test]]
 name = "prop-file-formats"
 path = "tests/prop/formats.rs"
+
+[[test]]
+name = "prop-csv-dialect"
+path = "tests/prop/dialect.rs"
 
 [[test]]
 name = "prop-path-utils"

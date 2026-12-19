@@ -48,7 +48,7 @@ fn project_root() -> std::path::PathBuf {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     must_some(
         manifest.parent(),
-        "seaglass-nickel should live under workspace root",
+        "seaglass-nickel-codegen should live under workspace root",
     )
     .to_path_buf()
 }

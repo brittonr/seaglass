@@ -94,6 +94,8 @@ pub struct NodeOutput {
     pub unmatched: Option<NodeInput>,
     /// Validation report — always present, empty when node has no rules.
     pub validation_report: ValidationReport,
+    /// Rows that failed a rule, when the pipeline configures a rejected-rows output.
+    pub rejected_rows: Option<polars::prelude::DataFrame>,
 }
 
 impl std::fmt::Debug for NodeOutput {
@@ -101,8 +103,15 @@ impl std::fmt::Debug for NodeOutput {
         f.debug_struct("NodeOutput")
             .field("primary", &self.primary)
             .field("unmatched", &self.unmatched)
-            .field("errors", &self.validation_report.errors.len())
-            .field("warnings", &self.validation_report.warnings.len())
+            .field("errors", &self.validation_report.issue_counts().errors)
+            .field("warnings", &self.validation_report.issue_counts().warnings)
+            .field(
+                "rejected_rows",
+                &self
+                    .rejected_rows
+                    .as_ref()
+                    .map(|frame| (frame.height(), frame.width())),
+            )
             .finish()
     }
 }
@@ -123,7 +132,7 @@ pub enum MaterializationPolicy {
     /// Materialize after every node. Enables memory tracking and caching.
     Eager,
 
-    /// Materialize at checkpoint nodes (validation, join source, split).
+    /// Materialize at checkpoint nodes (validation, join source, join node, split).
     /// Stay lazy elsewhere. Replacement for the fully-lazy path's ad-hoc
     /// materialization logic.
     Checkpoint,
@@ -148,6 +157,7 @@ pub enum MaterializationDecisionReason {
     StreamingPolicy,
     ValidationCheckpoint,
     JoinSourceCheckpoint,
+    JoinNodeCheckpoint,
     ConditionalSplitCheckpoint,
     LazyNoCheckpointRequired,
     CheckpointNoDataRequired,
@@ -202,7 +212,14 @@ pub fn decide_materialization(input: MaterializationDecisionInput<'_>) -> Materi
             MaterializationDecisionReason::JoinSourceCheckpoint,
         );
     }
-    if input.node.has_conditional_split() {
+    if input.node.has_enabled_join() {
+        // NodeProcessor returns a lazy join plan; collecting it here keeps
+        // join outputs stored and digested exactly as before.
+        return MaterializationDecision::materialize(
+            MaterializationDecisionReason::JoinNodeCheckpoint,
+        );
+    }
+    if input.node.has_enabled_conditional_split() {
         return MaterializationDecision::materialize(
             MaterializationDecisionReason::ConditionalSplitCheckpoint,
         );
@@ -311,7 +328,10 @@ mod tests {
             "test node name must not be empty"
         );
 
-        let mut node = Node::new(TEST_NODE_ID, TEST_NODE_NAME);
+        let mut node = Node::new(
+            (TEST_NODE_ID).try_into().expect("valid fixture ID"),
+            TEST_NODE_NAME,
+        );
         if options.has_validation {
             node.validations.push(seaglass_types::pipeline::Validation {
                 name: "not_null_check".to_string(),
@@ -461,6 +481,36 @@ mod tests {
     fn checkpoint_materializes_split() {
         let node = make_node(SPLIT_TEST_NODE);
         assert!(MaterializationPolicy::Checkpoint.should_materialize(&node, false));
+    }
+
+    #[test]
+    fn lazy_policies_materialize_only_enabled_join_nodes() {
+        let mut node = make_node(PLAIN_TEST_NODE);
+        node.transformations
+            .push(seaglass_types::pipeline::transformation::Transformation {
+                type_name: seaglass_types::parsed::TransformationType::Join,
+                column: String::new(),
+                enabled: true,
+                ..Default::default()
+            });
+        for policy in [
+            MaterializationPolicy::Lazy,
+            MaterializationPolicy::Checkpoint,
+        ] {
+            let decision = decide_materialization(MaterializationDecisionInput {
+                policy,
+                node: &node,
+                is_join_source: false,
+            });
+            assert!(decision.materialize, "{policy:?}");
+            assert_eq!(
+                decision.reason,
+                MaterializationDecisionReason::JoinNodeCheckpoint
+            );
+        }
+
+        node.transformations[0].enabled = false;
+        assert!(!MaterializationPolicy::Checkpoint.should_materialize(&node, false));
     }
 
     // -- from_options --------------------------------------------------------

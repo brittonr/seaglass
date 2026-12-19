@@ -97,6 +97,21 @@ fn run_cargo_bin(
     }
 }
 
+pub(super) fn copy_fixture(
+    root: &std::path::Path,
+    relative: &str,
+    to: &std::path::Path,
+) -> Result<()> {
+    let from = root.join(relative);
+    std::fs::copy(&from, to)
+        .map(|_| ())
+        .map_err(|source| Error::CopyFixture {
+            from,
+            to: to.to_path_buf(),
+            source,
+        })
+}
+
 pub(super) fn assert_non_empty(path: &std::path::Path) -> Result<()> {
     let metadata = std::fs::metadata(path).map_err(|source| Error::ReadFile {
         path: path.to_path_buf(),

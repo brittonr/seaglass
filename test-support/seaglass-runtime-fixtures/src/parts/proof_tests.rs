@@ -17,25 +17,9 @@ fn raw_spec() -> RawFixtureSpec {
             mode: "strict".to_string(),
             minimum_count: 1usize,
         }],
+        expected_output: None,
         expected_diagnostic: None,
     }
-}
-
-#[test]
-fn proof_spec_parses_and_observation_accepts() {
-    let spec = ParsedFixtureSpec::parse(raw_spec()).expect("complete spec parses");
-    let observation = FixtureObservation {
-        exit_code: 0,
-        reached_nodes: vec!["load".to_string()],
-        validations: vec![ValidationObservation {
-            mode: "strict".to_string(),
-            minimum_count: 1usize,
-        }],
-        diagnostic: None,
-    };
-    let evidence = classify_fixture_observation(&spec, &observation).expect("observation accepts");
-    assert_eq!(evidence.fixture_id(), "fixture");
-    assert_eq!(evidence.pipeline_identity(), TEST_DIGEST);
 }
 
 #[test]
@@ -94,6 +78,7 @@ fn proof_observation_rejects_missing_node_validation_and_diagnostic() {
             mode: "strict".to_string(),
             minimum_count: 1usize,
         }],
+        output_digest: None,
         diagnostic: Some("stable failure".to_string()),
     };
     assert!(matches!(
@@ -104,12 +89,31 @@ fn proof_observation_rejects_missing_node_validation_and_diagnostic() {
         exit_code: 0,
         reached_nodes: vec!["load".to_string()],
         validations: Vec::new(),
+        output_digest: None,
         diagnostic: Some("stable failure".to_string()),
     };
     assert!(matches!(
         classify_fixture_observation(&spec, &missing_validation),
         Err(FixtureEvidenceError::ValidationMissing(_))
     ));
+    let zero_count = FixtureObservation {
+        exit_code: 0,
+        reached_nodes: vec!["load".to_string()],
+        validations: vec![ValidationObservation {
+            mode: "strict".to_string(),
+            minimum_count: 0,
+        }],
+        output_digest: None,
+        diagnostic: Some("stable failure".to_string()),
+    };
+    assert_eq!(
+        classify_fixture_observation(&spec, &zero_count),
+        Err(FixtureEvidenceError::ValidationCountMismatch {
+            mode: "strict".to_string(),
+            expected_minimum: 1,
+            actual: 0,
+        })
+    );
     let wrong_diagnostic = FixtureObservation {
         exit_code: 0,
         reached_nodes: vec!["load".to_string()],
@@ -117,10 +121,51 @@ fn proof_observation_rejects_missing_node_validation_and_diagnostic() {
             mode: "strict".to_string(),
             minimum_count: 1usize,
         }],
+        output_digest: None,
         diagnostic: Some("other failure".to_string()),
     };
     assert!(matches!(
         classify_fixture_observation(&spec, &wrong_diagnostic),
         Err(FixtureEvidenceError::DiagnosticMismatch(_))
     ));
+}
+
+#[test]
+fn output_exact_rejects_missing_or_mismatched_output_and_accepts_matching_output() {
+    let mut raw = raw_spec();
+    raw.oracle = "output-exact".to_string();
+    assert_eq!(
+        ParsedFixtureSpec::parse(raw.clone()),
+        Err(FixtureEvidenceError::OutputIdentityMissing)
+    );
+    raw.expected_output = Some(OutputIdentity {
+        path: "examples/expected-output.csv".to_string(),
+        digest: TEST_DIGEST.to_string(),
+    });
+    let spec = ParsedFixtureSpec::parse(raw).expect("output-exact spec parses");
+    let mut observation = FixtureObservation {
+        exit_code: 0,
+        reached_nodes: vec!["load".to_string()],
+        validations: vec![ValidationObservation {
+            mode: "strict".to_string(),
+            minimum_count: 1,
+        }],
+        output_digest: None,
+        diagnostic: None,
+    };
+    assert_eq!(
+        classify_fixture_observation(&spec, &observation),
+        Err(FixtureEvidenceError::OutputMissing)
+    );
+    let different_digest = "f".repeat(64);
+    observation.output_digest = Some(different_digest.clone());
+    assert_eq!(
+        classify_fixture_observation(&spec, &observation),
+        Err(FixtureEvidenceError::OutputMismatch {
+            expected: TEST_DIGEST.to_string(),
+            actual: different_digest,
+        })
+    );
+    observation.output_digest = Some(TEST_DIGEST.to_string());
+    assert!(classify_fixture_observation(&spec, &observation).is_ok());
 }

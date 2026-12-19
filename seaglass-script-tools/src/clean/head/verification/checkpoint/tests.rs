@@ -9,7 +9,7 @@ verification_tree: clean-head
 git_status: M unrelated.txt | ?? scratch.log
 dirty_review_scope_paths: none
 excluded_dirty_paths: unrelated.txt -- outside claim scope | scratch.log -- generated scratch
-command: env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run -p seaglass-nickel --test fixture_contracts
+command: env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run -p seaglass-nickel --test fixture_contracts all_example_pipeline_fixtures_pass_contract
 result: pass 1 passed, 4 skipped
 oracle_decision: none
 owner: none

@@ -184,7 +184,6 @@ pub fn execution_capability_inventory() -> Vec<ExecutionCapabilitySurface> {
             shell_owner: "future remote execution shell will own dependency sync, transport, credentials, and remote scheduling",
             deterministic_core: "current code defines local content-addressed identities plus pure hash-addressed dependency sync preconditions",
             current_surfaces: vec![
-                "docs/remote-dependency-sync.md",
                 "seaglass-types::pipeline::remote_dependency_sync",
                 "typed artifact provenance records",
                 "executable transcript fixtures for local replay",

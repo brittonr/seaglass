@@ -17,7 +17,6 @@ pub(super) fn markdown(plan: &Plan) -> Result<String> {
             "."
         )
     ));
-    out.push_str("Artifact paths below are unshipped, operator-supplied evidence conventions, not links to distributed files. No reviewed production evidence is included in this public checkout; all families, including support/SLA policy, remain not-ready.\n\n");
     out.push_str("## Redaction rule\n\n");
     out.push_str(&format!(
         "Repo-owned public-production evidence must use {}. Do not check in {}.\n\n",
@@ -50,8 +49,8 @@ pub(super) fn markdown(plan: &Plan) -> Result<String> {
         english_list(&plan.non_substitution_inputs)
     ));
     out.push_str("## Next work\n\n");
-    out.push_str("1. Supply reviewed support/SLA policy evidence with target-revision freshness.\n");
-    out.push_str("2. Supply reviewed, redacted, target-revision evidence family by family; historical drafts are not distributed.\n");
+    out.push_str("1. Keep final support/SLA policy readiness subject to target-revision freshness recheck.\n");
+    out.push_str("2. Replace placeholder-bound draft evidence with reviewed, redacted, target-revision evidence family by family.\n");
     out.push_str("3. Keep `public-production` fail-closed until every family is complete and a separate promotion change updates the support claim.\n");
     Ok(out)
 }
@@ -102,7 +101,7 @@ fn checklist_family_from_canonical(family: &EvidenceFamily) -> ChecklistFamily {
 }
 
 fn checklist_status(family: &EvidenceFamily) -> String {
-    if family.current_status == "ready" || family.current_status == "ready-but-recheck-required" {
+    if family.id == SUPPORT_POLICY_FAMILY_ID {
         READY_STATUS.to_string()
     } else {
         NOT_READY_STATUS.to_string()

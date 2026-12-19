@@ -14,9 +14,6 @@ use seaglass_pipeline::runtime::{
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
-#[path = "support/runtime_fixture.rs"]
-mod runtime_fixture;
-
 const CREATED_AT: &str = "2026-04-24T00:00:00Z";
 const NAME_COLUMN: &str = "name";
 const NODE_ID: &str = "node_1";
@@ -100,15 +97,13 @@ fn uppercase_transform() -> TransformationSpec {
 
 fn uppercase_spec() -> PipelineSpec {
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: NODE_NAME.to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: vec![uppercase_transform()],
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: vec![uppercase_transform()], });
     spec
 }
 
@@ -216,7 +211,7 @@ fn write_override_fixture(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
   pipeline = [
     {{
       id = "{}",
-      input_source = "Original",
+      input_source = "original",
       name = "{}",
       transformations = [
         {{
@@ -266,15 +261,13 @@ fn embedded_runtime_in_memory_executes_pipeline_spec() {
 #[test]
 fn embedded_runtime_in_memory_rejects_invalid_spec() {
     let mut spec = uppercase_spec();
-    spec.pipeline.push(NodeSpec {
-        id: NODE_ID.to_string(),
-        name: "duplicate".to_string(),
-        input_source: InputSource::Original,
-        join_source: None,
-        position: None,
-        validations: Vec::new(),
-        transformations: Vec::new(),
-    });
+    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: "duplicate".to_string(),
+    role: None,
+    input_source: InputSource::Original,
+    join_source: None,
+    position: None,
+    validations: Vec::new(),
+    transformations: Vec::new(), });
 
     let result = execute_in_memory(InMemoryRuntimeRequest {
         pipeline: spec,
@@ -291,8 +284,13 @@ fn embedded_runtime_file_applies_overrides_and_executes() {
     let (pipeline_path, input_path, output_path) = write_override_fixture(dir.path());
 
     let output_override = relative_to_current_dir(&output_path);
+    let rejected_override = relative_to_current_dir(&dir.path().join("rejects.csv"));
     let result = must_ok(
         execute_file(FileRuntimeRequest {
+            rejected_output_override: Some(rejected_override.clone()),
+            on_failure_override: Some(
+                seaglass_types::pipeline::config::ValidationFailureMode::Split,
+            ),
             pipeline_path,
             import_paths: Vec::new(),
             input_path_override: Some(input_path.clone()),
@@ -306,45 +304,16 @@ fn embedded_runtime_file_applies_overrides_and_executes() {
     assert_expected_names(&result);
     let input_path_text = input_path.display().to_string();
     let output_path_text = output_override.display().to_string();
-    assert_eq!(result.pipeline.io.input_files, vec![input_path_text]);
+    assert_eq!(result.pipeline.io.input_files(), [input_path_text]);
+    assert_eq!(result.pipeline.io.output_file(), Some(output_path_text.as_str()));
     assert_eq!(
-        result.pipeline.io.output_file.as_deref(),
-        Some(output_path_text.as_str())
+        result.pipeline.validation.rejected_output.as_deref(),
+        Some(rejected_override.display().to_string().as_str())
     );
-}
-
-#[test]
-fn runtime_contract_templates_execute_generated_uppercase_inputs() {
-    for format in ["ncl", "json"] {
-        let fixture = runtime_fixture::UppercaseFixture::new(format);
-        let result = must_ok(
-            execute_file(FileRuntimeRequest {
-                pipeline_path: fixture.pipeline_path.clone(),
-                import_paths: Vec::new(),
-                input_path_override: None,
-                output_path_override: None,
-                options: runtime_options(),
-                file_policy: RuntimeFilePolicy::new(),
-            }),
-            "generated runtime contract fixture should execute",
-        );
-        let expected = fixture.expected_names();
-        assert_eq!(
-            result.output.row_count(),
-            u32::try_from(fixture.input_names.len())
-                .expect("generated fixture row count fits u32"),
-        );
-        assert_eq!(output_names(&result), expected);
-        assert_eq!(result.metadata.nodes_executed, 1);
-        let csv = must_ok(
-            std::fs::read_to_string(&fixture.output_path),
-            "runtime output CSV should be written",
-        );
-        let mut rows = csv.lines();
-        assert_eq!(rows.next(), Some(NAME_COLUMN));
-        assert_eq!(rows.collect::<Vec<_>>(), expected);
-        assert!(expected.iter().all(|name| !name.bytes().any(|byte| byte.is_ascii_lowercase())));
-    }
+    assert_eq!(
+        result.pipeline.validation.on_failure,
+        seaglass_kernel::pipeline::ValidationFailureMode::Split
+    );
 }
 
 #[test]
@@ -353,6 +322,8 @@ fn embedded_runtime_file_reports_structured_missing_input_error() -> Result<(), 
     let pipeline_path = write_no_input_fixture(dir.path());
 
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path,
         import_paths: Vec::new(),
         input_path_override: None,
@@ -380,6 +351,8 @@ fn embedded_runtime_file_rejects_missing_input_without_override() -> Result<(), 
     let (pipeline_path, _input_path, output_path) = write_override_fixture(dir.path());
 
     let result = execute_file(FileRuntimeRequest {
+        rejected_output_override: None,
+        on_failure_override: None,
         pipeline_path,
         import_paths: Vec::new(),
         input_path_override: None,

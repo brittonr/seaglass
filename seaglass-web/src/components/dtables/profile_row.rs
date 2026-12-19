@@ -3,7 +3,7 @@
 //! RSX only. All computation done in seaglass_viewmodel::display::column_profile_logic.
 
 use dioxus::prelude::*;
-use seaglass_viewmodel::display::column_profile_logic::ColumnProfile;
+use seaglass_viewmodel::display::column_profile_logic::{ColumnProfile, format_statistic};
 
 /// A single row of per-column stats, rendered as a grid of stat cards.
 #[component]
@@ -47,10 +47,11 @@ pub fn ProfileStatsRow(profiles: Vec<ColumnProfile>) -> Element {
                         }
                     })}
                     {profile.mean.map(|m| {
+                        let mean = format_statistic(m);
                         rsx! {
                             div { class: "profile-stat-line",
                                 span { class: "profile-stat-label", "mean " }
-                                span { class: "profile-stat-value", "{m:.2}" }
+                                span { class: "profile-stat-value", "{mean}" }
                             }
                         }
                     })}

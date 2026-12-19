@@ -4,7 +4,8 @@
 
 const STREAMING_CHUNK_SIZE: &str = "2";
 const MEMORY_BUDGET_MB: &str = "64";
-const INVALID_MEMORY_BUDGET_MB: &str = "0";
+const TIGHT_MEMORY_BUDGET_MB: &str = "1";
+const BUDGET_FAILURE_ROW_COUNT: usize = 200_000;
 const MEMORY_BUDGET_FAILURE_EXIT_CODE: i32 = 4;
 const REPLAY_TIMESTAMP: &str = "2026-05-05T00:00:00Z";
 

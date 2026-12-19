@@ -6,9 +6,10 @@ const MAX_PAD_WIDTH: u32 = 1_000_000;
 /// Pads a UTF-8 string on its right to the requested character width.
 pub struct PadRightTransformation;
 
-fn pad_configuration(
+pub(crate) fn pad_configuration(
     params: &HashMap<String, String>,
 ) -> Result<(u32, char), ParamValidationError> {
+    super::common::reject_unknown_text_params(params, &["length", "fill_char"])?;
     let width = params
         .get("length")
         .ok_or_else(|| ParamValidationError::MissingParameter("length".to_string()))?
@@ -32,6 +33,23 @@ fn pad_configuration(
         }
     })?;
     Ok((width, fill_char))
+}
+
+/// Report a rejected padding parameter by name with the value it held, so the message
+/// reads `Invalid parameter value 'ab' for fill_char: ...` instead of naming nothing.
+fn pad_schema_error(
+    error: ParamValidationError,
+    params: &HashMap<String, String>,
+) -> SchemaError {
+    if let ParamValidationError::InvalidParameter { parameter, message } = error {
+        let value = params.get(&parameter).cloned().unwrap_or_default();
+        return SchemaError::InvalidParameterValue {
+            parameter,
+            value,
+            reason: message,
+        };
+    }
+    SchemaError::ConfigurationError(error.to_string())
 }
 
 fn pad_metadata(name: &str, direction: &str) -> TransformationMetadata {
@@ -73,14 +91,9 @@ impl TransformationDefinition for PadLeftTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        let (width, fill_char) = pad_configuration(&args.params).map_err(|error| {
-            SchemaError::InvalidParameterValue {
-                parameter: "padding".to_string(),
-                value: String::new(),
-                reason: error.to_string(),
-            }
-        })?;
-        Ok(col(&args.column).str().pad_start(lit(width), fill_char))
+        let (width, fill_char) = pad_configuration(&args.params)
+            .map_err(|error| pad_schema_error(error, &args.params))?;
+        Ok(crate::implementations::text::common::text_source(&args.column).str().pad_start(lit(width), fill_char))
     }
 
     fn validate_params(&self, params: &HashMap<String, String>) -> Result<(), ParamValidationError> {
@@ -94,14 +107,9 @@ impl TransformationDefinition for PadRightTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        let (width, fill_char) = pad_configuration(&args.params).map_err(|error| {
-            SchemaError::InvalidParameterValue {
-                parameter: "padding".to_string(),
-                value: String::new(),
-                reason: error.to_string(),
-            }
-        })?;
-        Ok(col(&args.column).str().pad_end(lit(width), fill_char))
+        let (width, fill_char) = pad_configuration(&args.params)
+            .map_err(|error| pad_schema_error(error, &args.params))?;
+        Ok(crate::implementations::text::common::text_source(&args.column).str().pad_end(lit(width), fill_char))
     }
 
     fn validate_params(&self, params: &HashMap<String, String>) -> Result<(), ParamValidationError> {
@@ -154,5 +162,32 @@ mod tests {
         assert!(PadRightTransformation.validate_params(&params).is_ok());
         params.insert("length".to_string(), (MAX_PAD_WIDTH + 1).to_string());
         assert!(PadLeftTransformation.validate_params(&params).is_err());
+    }
+
+    #[test]
+    fn execute_errors_name_the_rejected_parameter_and_its_value() {
+        let rejected = |length: &str, fill: &str| {
+            let args = TransformationArgs {
+                column: "text".to_string(),
+                params: HashMap::from([
+                    ("length".to_string(), length.to_string()),
+                    ("fill_char".to_string(), fill.to_string()),
+                ]),
+                where_clause: None,
+            };
+            PadLeftTransformation
+                .execute(&args)
+                .expect_err("invalid padding parameters are refused")
+                .to_string()
+        };
+
+        assert_eq!(
+            rejected("5", "ab"),
+            "Invalid parameter value 'ab' for fill_char: must contain exactly one Unicode character (space is valid)"
+        );
+        assert_eq!(
+            rejected("x", " "),
+            "Invalid parameter value 'x' for length: must be a nonnegative integer fitting in u32"
+        );
     }
 }

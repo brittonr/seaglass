@@ -30,6 +30,7 @@ The patch layer provides these bounded mechanisms:
 - a target-only `getrandom/wasm_js` feature donor;
 - typed mmap and missing-streaming errors instead of panics;
 - an independent NDJSON Date feature gate;
+- checked signed/unsigned integer literal folding in `polars-plan`: overflowing addition, subtraction and multiplication defer to execution instead of panicking before consumer-owned overflow guards run; floating-point folding is unchanged;
 - exact `sha2 0.11.0-rc.5` in `polars-plan` so the Iroh 0.98 graph resolves.
 
 These patches do not add Polars streaming-engine support. Seaglass does not enable that engine. The [Polars engine policy](polars-engine-policy.md) owns explicit in-memory collection and override rejection.

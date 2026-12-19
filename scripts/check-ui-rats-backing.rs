@@ -27,6 +27,7 @@ const WEB_SOURCE_ROOT: &str = "seaglass-web/src";
 const UI_MANIFEST: &str = "seaglass-ui/Cargo.toml";
 const WEB_MANIFEST: &str = "seaglass-web/Cargo.toml";
 const FLAKE_FILE: &str = "flake.nix";
+const README_FILE: &str = "README.md";
 const INVENTORY_FILE: &str = "docs/seaglass-ui-ownership-inventory.md";
 const RUST_EXTENSION: &str = "rs";
 const RATS_REVISION: &str = "76e915ae47947f24eef79045055c8f0b03102df6";
@@ -190,7 +191,7 @@ fn validate_direct_primitive_boundary(root: &Path, errors: &mut Vec<String>) {
 }
 
 fn validate_revision_coherence(root: &Path, errors: &mut Vec<String>) {
-    for path in [UI_MANIFEST, FLAKE_FILE] {
+    for path in [UI_MANIFEST, FLAKE_FILE, README_FILE] {
         match fs::read_to_string(root.join(path)) {
             Ok(content) => {
                 if !content.contains(RATS_REVISION) {
@@ -280,12 +281,22 @@ fn classify_file(path: &str, content: &str) -> InventoryRow {
             raw_controls,
         }
     } else if path.starts_with("seaglass-ui/src/primitives/") {
-        ui_row(
-            path,
-            "Rats-backed compatibility adapter",
-            "delegate to Rats",
-            raw_controls,
-        )
+        let is_test_support = path.ends_with("showcase.rs");
+        if is_test_support {
+            ui_row(
+                path,
+                "Test support",
+                "retain test-only support",
+                raw_controls,
+            )
+        } else {
+            ui_row(
+                path,
+                "Rats-backed compatibility adapter",
+                "delegate to Rats",
+                raw_controls,
+            )
+        }
     } else if path.starts_with("seaglass-ui/src/traits/") {
         ui_row(
             path,

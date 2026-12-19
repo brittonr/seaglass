@@ -12,5 +12,7 @@ workspace = true
 blake3 = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
+seaglass-kernel = { path = "../seaglass-kernel" }
 seaglass-preserves = { path = "../seaglass-preserves" }
+seaglass-process-port-wire = { path = "../seaglass-process-port-wire" }
 thiserror = { workspace = true }

@@ -17,7 +17,8 @@
 
 use polars::prelude::{AnyValue, Column, DataFrame, DataType, Series, SortOptions};
 use seaglass_display_model::column_profile_logic::{
-    compute_column_profiles, ColumnProfile, ColumnProfileError, ColumnProfileFacts,
+    ColumnProfile, ColumnProfileError, ColumnProfileFacts, compute_column_profiles,
+    format_statistic,
 };
 use std::collections::HashMap;
 use thiserror::Error;
@@ -26,7 +27,6 @@ const TOP_VALUE_UNIQUE_LIMIT: u64 = 100_000;
 const ZERO_FRACTION: f64 = 0.0;
 const MAX_INTEGER_WITHOUT_DECIMALS: f64 = i64::MAX as f64;
 const INTEGER_DECIMAL_PLACES: usize = 0;
-const FRACTIONAL_DECIMAL_PLACES: usize = 2;
 const COUNT_ROW: &str = "row_count";
 const COUNT_NULL: &str = "null_count";
 const COUNT_UNIQUE: &str = "unique_count";
@@ -58,6 +58,10 @@ pub enum DataFrameProfileError {
 }
 
 /// Convert a backend-neutral runtime table into display column profiles.
+///
+/// Engine output tables are frame-backed: the clone shares the frame and the
+/// adapter returns it without converting values, so profiles are computed on
+/// the DataFrame with its real dtypes.
 pub fn column_profiles_from_runtime_table(
     table: &seaglass_runtime::RuntimeTable,
 ) -> Result<Vec<ColumnProfile>, DataFrameProfileError> {
@@ -109,8 +113,12 @@ fn profile_column_facts(
     })
 }
 
+/// Count distinct non-null values. Polars' `n_unique` counts a null as one more
+/// distinct value, which would make `Uniq` disagree with `Nulls`: a column of
+/// `[a, b, null]` has two distinct values, not three.
 fn unique_count(series: &Series, column_name: &str) -> Result<u64, DataFrameProfileError> {
-    let unique = series
+    let non_null = series.drop_nulls();
+    let unique = non_null
         .n_unique()
         .map_err(|error| DataFrameProfileError::UniqueCount {
             column_name: column_name.to_string(),
@@ -140,9 +148,9 @@ fn compute_min_max(series: &Series) -> (Option<String>, Option<String>) {
 
     let dtype = series.dtype();
 
-    if matches!(dtype, DataType::Int128 | DataType::UInt128) {
-        let min = series_extreme_str(series, true);
-        let max = series_extreme_str(series, false);
+    if dtype.is_integer() {
+        let min = integer_extreme_str(series, true);
+        let max = integer_extreme_str(series, false);
         return (min, max);
     }
 
@@ -167,29 +175,59 @@ fn compute_min_max(series: &Series) -> (Option<String>, Option<String>) {
     }
 }
 
+/// Get the exact min or max of an integer series as text.
+///
+/// Reductions keep the column's integer type. Going through `f64` would round
+/// every value above 2^53 to a neighbour, which corrupts 64-bit IDs and
+/// nanosecond epochs.
+fn integer_extreme_str(series: &Series, is_min: bool) -> Option<String> {
+    debug_assert!(series.dtype().is_integer());
+    let reduced = if is_min {
+        series.min_reduce()
+    } else {
+        series.max_reduce()
+    };
+    let scalar = reduced.ok()?;
+    if scalar.is_null() {
+        return None;
+    }
+    Some(any_value_display_key(scalar.value()))
+}
+
 /// Get the min or max of a numeric series as a formatted string.
 fn numeric_min_str(series: &Series) -> Option<String> {
-    if let Ok(casted) = series.cast(&DataType::Float64) {
-        if let Ok(ca) = casted.f64() {
-            let val = ca.iter().flatten().fold(f64::INFINITY, f64::min);
-            if val.is_finite() {
-                return Some(format_numeric(val));
-            }
-        }
-    }
-    None
+    numeric_extreme_str(series, true)
 }
 
 fn numeric_max_str(series: &Series) -> Option<String> {
-    if let Ok(casted) = series.cast(&DataType::Float64) {
-        if let Ok(ca) = casted.f64() {
-            let val = ca.iter().flatten().fold(f64::NEG_INFINITY, f64::max);
-            if val.is_finite() {
-                return Some(format_numeric(val));
-            }
-        }
+    numeric_extreme_str(series, false)
+}
+
+/// Format one numeric extreme, keeping a real infinity and an all-NaN column visible.
+///
+/// The fold ignores NaN, so a column whose values are all NaN leaves the seed behind
+/// (`+inf` for the minimum, `-inf` for the maximum). That seed is not a value of the
+/// column: an all-NaN column's extreme is NaN. A real infinite value, in contrast, is
+/// the column's extreme and must not print as `-` (which means "no value").
+fn numeric_extreme_str(series: &Series, is_min: bool) -> Option<String> {
+    let casted = series.cast(&DataType::Float64).ok()?;
+    let ca = casted.f64().ok()?;
+    let seed = if is_min {
+        f64::INFINITY
+    } else {
+        f64::NEG_INFINITY
+    };
+    let val = ca
+        .iter()
+        .flatten()
+        .fold(seed, |acc, value| if is_min { acc.min(value) } else { acc.max(value) });
+    if val.is_finite() {
+        return Some(format_numeric(val));
     }
-    None
+    if ca.iter().flatten().any(|value| value.is_infinite()) {
+        return Some(format_statistic(val));
+    }
+    Some(format_statistic(f64::NAN))
 }
 
 /// Format a numeric value, dropping trailing ".0" for integers.
@@ -197,7 +235,7 @@ fn format_numeric(val: f64) -> String {
     if val.fract() == ZERO_FRACTION && val.abs() < MAX_INTEGER_WITHOUT_DECIMALS {
         format!("{val:.precision$}", precision = INTEGER_DECIMAL_PLACES)
     } else {
-        format!("{val:.precision$}", precision = FRACTIONAL_DECIMAL_PLACES)
+        format_statistic(val)
     }
 }
 
@@ -284,9 +322,7 @@ fn compute_top_value(
     unique_count: u64,
 ) -> Result<(Option<String>, u64), DataFrameProfileError> {
     debug_assert!(series.null_count() <= series.len());
-    if !series.is_empty() {
-        debug_assert!(unique_count > 0);
-    }
+    debug_assert_eq!(unique_count > 0, series.null_count() < series.len());
 
     if series.is_empty() || unique_count > TOP_VALUE_UNIQUE_LIMIT {
         return Ok((None, 0));
@@ -312,7 +348,14 @@ fn compute_top_value(
 }
 
 fn any_value_display_key(value: &AnyValue<'_>) -> String {
-    format!("{value}").trim_matches('"').to_string()
+    // AnyValue's Display wraps a string in quotes. Trimming every quote character, instead of
+    // reading the value itself, also ate quotes that belong to the data: `"` became empty and
+    // `"x` and `x"` both became `x`. Other variants are not quoted, so no trimming is needed.
+    match value {
+        AnyValue::String(text) => (*text).to_string(),
+        AnyValue::StringOwned(text) => text.to_string(),
+        _ => format!("{value}"),
+    }
 }
 
 #[derive(Default)]
@@ -326,7 +369,14 @@ impl FrequencyCounter {
     fn observe(&mut self, value: String) {
         let count = self.counts.entry(value.clone()).or_insert(0);
         *count = count.saturating_add(1);
-        if *count > self.top_freq {
+        // A tie reports the lexicographically smallest value so the profile does not depend on
+        // row order (first-seen ties made the same data in a different order profile differently).
+        let wins_tie = *count == self.top_freq
+            && self
+                .top_value
+                .as_deref()
+                .is_some_and(|top| value.as_str() < top);
+        if *count > self.top_freq || wins_tie {
             self.top_freq = *count;
             self.top_value = Some(value);
         }
@@ -349,7 +399,7 @@ mod tests {
     const STRING_DTYPE: &str = "str";
     const NUMERIC_ROW_COUNT: u32 = 5;
     const NUMERIC_NULL_COUNT: u32 = 1;
-    const NUMERIC_UNIQUE_COUNT: u32 = 4;
+    const NUMERIC_UNIQUE_COUNT: u32 = 3;
     const NUMERIC_MIN: &str = "25";
     const NUMERIC_MAX: &str = "40";
     const NUMERIC_MEAN: f64 = 30.0;
@@ -357,9 +407,22 @@ mod tests {
     const NUMERIC_TOP_FREQ: u32 = 2;
     const EXPECTED_NULL_PCT: f64 = 20.0;
     const FLOAT_TOLERANCE: f64 = 0.01;
+    const STRING_UNIQUE_COUNT: u32 = 2;
+    const BOOLEAN_UNIQUE_COUNT: u32 = 2;
+    const ALL_NULL_COLUMN: &str = "note";
+    const ALL_NULL_ROW_COUNT: u32 = 3;
     const WIDE_INTEGER_COLUMN: &str = "wide_integer";
     const WIDE_INTEGER_MIN: i128 = i64::MAX as i128 + 1;
     const WIDE_INTEGER_MAX: i128 = WIDE_INTEGER_MIN + 2;
+    const SNOWFLAKE_COLUMN: &str = "snowflake_id";
+    const SNOWFLAKE_MIN: i64 = 1_700_000_000_000_000_001;
+    const SNOWFLAKE_MID: i64 = 1_700_000_000_000_000_002;
+    const SNOWFLAKE_MAX: i64 = 1_700_000_000_000_000_003;
+    const UNSIGNED_COLUMN: &str = "unsigned_id";
+    const UNSIGNED_MIN: u64 = 18_446_744_073_709_551_613;
+    const UNSIGNED_MID: u64 = 18_446_744_073_709_551_614;
+    const UNSIGNED_MAX: u64 = u64::MAX;
+    const SIGNED_COLUMN: &str = "signed_id";
 
     fn make_df(columns: Vec<Series>) -> DataFrame {
         let len = columns
@@ -414,6 +477,127 @@ mod tests {
     }
 
     #[test]
+    fn column_profiles_preserve_exact_64_bit_integer_extrema() {
+        let snowflake = Series::new(
+            SNOWFLAKE_COLUMN.into(),
+            &[SNOWFLAKE_MAX, SNOWFLAKE_MIN, SNOWFLAKE_MID],
+        );
+        let unsigned = Series::new(
+            UNSIGNED_COLUMN.into(),
+            &[UNSIGNED_MAX, UNSIGNED_MID, UNSIGNED_MIN],
+        );
+        let signed = Series::new(SIGNED_COLUMN.into(), &[i64::MIN, 0, i64::MAX]);
+        let df = make_df(vec![snowflake, unsigned, signed]);
+
+        let profiles = column_profiles_from_dataframe(&df).expect("64-bit columns should profile");
+
+        let extrema: Vec<(Option<&str>, Option<&str>)> = profiles
+            .iter()
+            .map(|profile| (profile.min.as_deref(), profile.max.as_deref()))
+            .collect();
+        assert_eq!(
+            extrema,
+            [
+                (Some("1700000000000000001"), Some("1700000000000000003")),
+                (Some("18446744073709551613"), Some("18446744073709551615")),
+                (Some("-9223372036854775808"), Some("9223372036854775807")),
+            ]
+        );
+    }
+
+    #[test]
+    fn column_profiles_keep_tiny_float_extrema_visible() {
+        let rate = Series::new("rate".into(), &[4.0e-7, 1.0e-7, 2.5e-7]);
+        let signed = Series::new("delta".into(), &[-0.000_03, 0.0, 0.5]);
+        let df = make_df(vec![rate, signed]);
+
+        let profiles = column_profiles_from_dataframe(&df).expect("float columns should profile");
+
+        let extrema: Vec<(Option<&str>, Option<&str>)> = profiles
+            .iter()
+            .map(|profile| (profile.min.as_deref(), profile.max.as_deref()))
+            .collect();
+        assert_eq!(
+            extrema,
+            [
+                (Some("1.00e-7"), Some("4.00e-7")),
+                (Some("-3.00e-5"), Some("0.50")),
+            ]
+        );
+    }
+
+    #[test]
+    fn column_profiles_keep_infinite_extrema_visible() {
+        // `-` means "no value"; an infinite value is the column's real extreme and used to be
+        // hidden behind the dash because every non-finite fold result was discarded.
+        let values = Series::new("f".into(), &[0.25_f64, f64::INFINITY]);
+        let signed = Series::new("g".into(), &[f64::NEG_INFINITY, 1.0]);
+
+        let profiles = column_profiles_from_dataframe(&make_df(vec![values, signed]))
+            .expect("float columns should profile");
+
+        let extrema: Vec<(Option<&str>, Option<&str>)> = profiles
+            .iter()
+            .map(|profile| (profile.min.as_deref(), profile.max.as_deref()))
+            .collect();
+        assert_eq!(
+            extrema,
+            [(Some("0.25"), Some("inf")), (Some("-inf"), Some("1"))]
+        );
+    }
+
+    #[test]
+    fn column_profiles_report_nan_extremes_for_an_all_nan_column() {
+        // The fold's ±inf seed is not a value of the column: an all-NaN column's extreme is NaN,
+        // not "no value".
+        let values = Series::new("f".into(), &[f64::NAN, f64::NAN]);
+
+        let profiles =
+            column_profiles_from_dataframe(&make_df(vec![values])).expect("NaN column should profile");
+
+        assert_eq!(profiles[0].min.as_deref(), Some("NaN"));
+        assert_eq!(profiles[0].max.as_deref(), Some("NaN"));
+        assert!(profiles[0].mean.is_some_and(f64::is_nan));
+    }
+
+    #[test]
+    fn top_value_keeps_quotes_that_belong_to_the_data() {
+        // AnyValue's Display wraps every string in quotes; stripping all quote characters turned
+        // the value `"` into an empty string and made `"x` and `x"` indistinguishable from `x`.
+        for (value, expected) in [
+            ("\"", "\""),
+            ("\"x", "\"x"),
+            ("x\"", "x\""),
+            ("\"x\"", "\"x\""),
+            ("\"\"", "\"\""),
+            ("plain", "plain"),
+        ] {
+            let series = Series::new("q".into(), &[value, value]);
+            let profiles = column_profiles_from_dataframe(&make_df(vec![series]))
+                .expect("string column should profile");
+
+            assert_eq!(profiles[0].top_value.as_deref(), Some(expected), "{value:?}");
+            assert_eq!(profiles[0].top_freq, 2, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn column_profiles_break_top_value_ties_by_value() {
+        // Ties used to report the first value seen, so the same data in a different row order
+        // profiled differently.
+        let first = Series::new(STRING_COLUMN.into(), &["b", "a"]);
+        let second = Series::new(STRING_COLUMN.into(), &["a", "b"]);
+        let first_profile = column_profiles_from_dataframe(&make_df(vec![first]))
+            .expect("valid dataframe should profile");
+        let second_profile = column_profiles_from_dataframe(&make_df(vec![second]))
+            .expect("valid dataframe should profile");
+
+        assert_eq!(first_profile[0].top_value.as_deref(), Some("a"));
+        assert_eq!(first_profile[0].top_freq, 1);
+        assert_eq!(second_profile[0].top_value.as_deref(), Some("a"));
+    }
+
+    #[test]
     fn column_profiles_from_dataframe_accepts_string_and_boolean_columns() {
         let city = Series::new(
             STRING_COLUMN.into(),
@@ -434,8 +618,25 @@ mod tests {
         assert_eq!(profiles[0].min.as_deref(), Some("LA"));
         assert_eq!(profiles[0].max.as_deref(), Some("NYC"));
         assert_eq!(profiles[0].top_value.as_deref(), Some("NYC"));
+        assert_eq!(profiles[0].unique_count, STRING_UNIQUE_COUNT);
         assert_eq!(profiles[1].column_name, BOOLEAN_COLUMN);
         assert!(profiles[1].mean.is_none());
+        assert_eq!(profiles[1].unique_count, BOOLEAN_UNIQUE_COUNT);
+    }
+
+    #[test]
+    fn column_profiles_report_no_unique_values_for_an_all_null_column() {
+        let note = Series::new(ALL_NULL_COLUMN.into(), &[None::<i64>, None, None]);
+        let df = make_df(vec![note]);
+
+        let profiles = column_profiles_from_dataframe(&df).expect("all-null column should profile");
+
+        let profile = &profiles[0];
+        assert_eq!(profile.row_count, ALL_NULL_ROW_COUNT);
+        assert_eq!(profile.null_count, ALL_NULL_ROW_COUNT);
+        assert_eq!(profile.unique_count, 0);
+        assert!(profile.top_value.is_none());
+        assert_eq!(profile.top_freq, 0);
     }
 
     #[test]

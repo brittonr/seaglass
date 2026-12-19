@@ -4,7 +4,9 @@
     register_tool(tigerstyle)
 )]
 use chrono::{DateTime, Utc};
-use seaglass_types::pipeline::{EditorGraph, InputSource, Node, Pipeline, Position};
+use seaglass_types::pipeline::{
+    EditorGraph, InputSource, Node, Pipeline, Position, Transformation,
+};
 use seaglass_viewmodel::commands::node_commands::{
     AddNodeCommand, CreateConnectionCommand, MoveNodeCommand,
 };
@@ -38,7 +40,8 @@ fn add_connect_and_move_node_through_kernel() {
     let source_node_id = SOURCE_NODE_ID;
     let first = run_workflow();
     let second = run_workflow();
-    let first_graph_json_result = serde_json::to_string(&EditorGraph::from_pipeline(&first));
+    let first_graph = EditorGraph::try_from_pipeline(&first).expect("first graph projects");
+    let first_graph_json_result = serde_json::to_string(&first_graph);
     assert!(
         first_graph_json_result.is_ok(),
         "serializing first graph should succeed"
@@ -46,7 +49,8 @@ fn add_connect_and_move_node_through_kernel() {
     let Ok(first_graph_json) = first_graph_json_result else {
         return;
     };
-    let second_graph_json_result = serde_json::to_string(&EditorGraph::from_pipeline(&second));
+    let second_graph = EditorGraph::try_from_pipeline(&second).expect("second graph projects");
+    let second_graph_json_result = serde_json::to_string(&second_graph);
     assert!(
         second_graph_json_result.is_ok(),
         "serializing second graph should succeed"
@@ -69,7 +73,7 @@ fn add_connect_and_move_node_through_kernel() {
     assert_eq!(added_node.id, new_node_id);
     assert_eq!(
         added_node.input_source,
-        InputSource::Node(source_node_id.to_string())
+        InputSource::Node(source_node_id.try_into().expect("valid fixture ID"))
     );
     assert_eq!(
         added_node.position,
@@ -100,16 +104,37 @@ fn duplicate_node_id_is_rejected_through_kernel_adapter() {
     assert_eq!(state.read().pipeline.len(), 2);
 }
 
+#[test]
+fn invalid_add_node_name_returns_command_error_without_mutating_pipeline() {
+    let mut state = DirectStateAccess::new(seed_pipeline());
+    let original = state.read().durable_spec();
+    let mut node = make_node(NodeSpec {
+        id: THIRD_NODE_ID,
+        name: THIRD_NODE_NAME,
+    });
+    node.name.clear();
+
+    let mut command = AddNodeCommand::new_at(node, fixed_timestamp());
+    match command.execute(&mut state) {
+        Err(CommandError::InvalidState(message)) => {
+            assert_eq!(message, "node node_3 name must not be empty");
+        }
+        other => panic!("invalid node must return a typed command error: {other:?}"),
+    }
+    assert_eq!(state.read().durable_spec(), original);
+}
+
 fn run_workflow() -> Pipeline {
     let mut state = DirectStateAccess::new(seed_pipeline());
 
-    let mut add = AddNodeCommand::new_at(
-        make_node(NodeSpec {
-            id: THIRD_NODE_ID,
-            name: THIRD_NODE_NAME,
-        }),
-        fixed_timestamp(),
-    );
+    let mut target = make_node(NodeSpec {
+        id: THIRD_NODE_ID,
+        name: THIRD_NODE_NAME,
+    });
+    target
+        .transformations
+        .push(Transformation::new("UpperCase", "value", "Normalize value"));
+    let mut add = AddNodeCommand::new_at(target, fixed_timestamp());
     let add_result = add.execute(&mut state);
     assert!(add_result.is_ok());
     if add_result.is_err() {
@@ -163,7 +188,7 @@ struct NodeSpec<'a> {
 }
 
 fn make_node(spec: NodeSpec<'_>) -> Node {
-    Node::new(spec.id, spec.name)
+    Node::new((spec.id).try_into().expect("valid fixture ID"), spec.name)
 }
 
 fn fixed_timestamp() -> DateTime<Utc> {

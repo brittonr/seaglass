@@ -3,7 +3,6 @@ const MAPPING_STDLIB_PREFIX: &str = "M";
 const MAPPING_ITEM_INDENT: u32 = 2;
 const RECORD_FIELD_INDENT: u32 = 1;
 const RENAME_COLUMN_TRANSFORM: &str = "RenameColumn";
-const RENAME_MAPPING_ALIAS: &str = "Rename";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Public API
@@ -21,6 +20,11 @@ pub fn pipeline_to_nickel_with_stdlib<T: serde::Serialize>(
     })?;
     Ok(emit_pipeline_with_stdlib(&serialized_value))
 }
+/// Render an already-serialized pipeline value without copying its JSON tree.
+/// Callers that normalize typed optional fields before emission use this path.
+pub fn pipeline_value_to_nickel_with_stdlib(value: &serde_json::Value) -> String {
+    emit_pipeline_with_stdlib(value)
+}
 
 /// Serialize a MappingDocument to idiomatic Nickel using `mappings.ncl` helpers.
 ///
@@ -35,7 +39,52 @@ pub fn mapping_to_nickel_with_stdlib<T: serde::Serialize>(
             context: Some("mapping".to_string()),
         }
     })?;
-    Ok(emit_mapping_with_stdlib(&serialized_value))
+    let Some(fields) = serialized_value.as_object() else {
+        let rendered = render_lossless_value(&serialized_value, 0);
+        debug_assert!(
+            !rendered.is_empty(),
+            "rendered mapping fallback should not be empty"
+        );
+        return Ok(rendered);
+    };
+    if fields
+        .get("validation")
+        .is_some_and(serde_json::Value::is_null)
+        || !fields.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "metadata" | "source" | "target" | "mappings" | "validation"
+            )
+        })
+        || !fields
+            .get("mappings")
+            .is_some_and(serde_json::Value::is_array)
+    {
+        return Ok(render_lossless_value(&serialized_value, 0));
+    }
+    let rendered = emit_mapping_with_stdlib(&serialized_value);
+    debug_assert!(
+        !rendered.is_empty(),
+        "rendered stdlib mapping should not be empty"
+    );
+    Ok(rendered)
+}
+
+/// Pipeline helper composition keeps its conservative nested-null guard.
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
+fn contains_null(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => true,
+        serde_json::Value::Array(items) => items.iter().any(contains_null),
+        serde_json::Value::Object(fields) => fields.values().any(contains_null),
+        _ => false,
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -53,30 +102,31 @@ enum ParamExtract {
 
 /// An argument value extracted from transform params.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum StdlibArg {
-    Str(String),
+enum StdlibArg<'a> {
+    Str(&'a str),
     Int(i64),
+    Record(std::collections::BTreeMap<String, String>),
 }
 
 /// A resolved stdlib call: function name + extracted arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct StdlibCall {
+struct StdlibCall<'a> {
     fn_name: &'static str,
-    args: Vec<StdlibArg>,
+    args: Vec<StdlibArg<'a>>,
 }
 
-/// A pipeline transform classified for stdlib emission.
-struct TransformCall {
-    column: String,
-    call: StdlibCall,
+/// A pipeline transformation classified for emission without copying its column.
+struct TransformCall<'a> {
+    column: &'a str,
+    call: StdlibCall<'a>,
 }
 
 /// A mapping field classified for stdlib emission.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct MappingCall {
-    source_field: String,
-    target_field: String,
-    call: StdlibCall,
+struct MappingCall<'a> {
+    source_field: &'a str,
+    target_field: &'a str,
+    call: StdlibCall<'a>,
 }
 
 /// Why a mapping field must fall back to raw record emission.
@@ -94,12 +144,12 @@ enum MappingFallbackReason {
 
 /// The classifier fact consumed by the mapping emitter.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum MappingClassification {
-    Stdlib(MappingCall),
+enum MappingClassification<'a> {
+    Stdlib(MappingCall<'a>),
     Fallback(MappingFallbackReason),
 }
 
-impl MappingClassification {
+impl MappingClassification<'_> {
     fn is_stdlib(&self) -> bool {
         matches!(self, Self::Stdlib(_))
     }
@@ -155,9 +205,11 @@ const TRANSFORM_TABLE: &[(&str, &str, &str, &[ParamExtract])] = &[
         "substring",
         &[ParamExtract::Int("start"), ParamExtract::Int("length")],
     ),
+    // Literal Replace stays raw: classifier emission drops authored descriptions
+    // and sparse indices, whereas the raw record preserves them losslessly.
     (
         "RegexReplace",
-        "replace",
+        "regex_replace",
         "regex_replace",
         &[
             ParamExtract::Str("pattern"),
@@ -170,26 +222,14 @@ const TRANSFORM_TABLE: &[(&str, &str, &str, &[ParamExtract])] = &[
         "split",
         &[ParamExtract::Str("delimiter"), ParamExtract::Int("index")],
     ),
-    (
-        "ValueMap",
-        "value_map",
-        "value_map",
-        &[ParamExtract::Str("mappings"), ParamExtract::Str("default")],
-    ),
+    ("ValueMap", "", "value_map", &[]),
     // Numeric operations
-    (
-        "Round",
-        "round",
-        "round",
-        &[ParamExtract::Int("decimal_places")],
-    ),
+    ("Round", "round", "round", &[ParamExtract::Int("decimals")]),
     ("Ceil", "ceil", "ceil", &[]),
     ("Floor", "floor", "floor", &[]),
     ("Abs", "abs", "abs", &[]),
-    ("Add", "add", "", &[ParamExtract::Str("value")]),
-    ("Subtract", "subtract", "", &[ParamExtract::Str("value")]),
-    ("Multiply", "multiply", "", &[ParamExtract::Str("value")]),
-    ("Divide", "divide", "", &[ParamExtract::Str("value")]),
+    // Arithmetic string parameters may not round-trip through numeric Nickel
+    // literals (precision/exponent). Emit their full records instead.
     // DateTime operations
     (
         "ParseDate",
@@ -219,12 +259,11 @@ const TRANSFORM_TABLE: &[(&str, &str, &str, &[ParamExtract])] = &[
         "rename",
         &[ParamExtract::Str("new_name")],
     ),
-    ("Rename", "", "rename", &[]), // Mapping-only alias
     (
         "FillNull",
         "fill_null",
         "fill_null",
-        &[ParamExtract::Str("default")],
+        &[ParamExtract::Str("value")],
     ),
     ("ToString", "to_string", "to_string", &[]),
     ("ToInt", "to_int", "to_int", &[]),

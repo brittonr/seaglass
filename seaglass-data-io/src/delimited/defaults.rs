@@ -16,7 +16,11 @@ pub(crate) fn csv_parse_options() -> CsvParseOptions {
     }
 }
 
-pub(crate) fn csv_read_options() -> CsvReadOptions {
+/// Strict CSV reader defaults for tabular imports and generated-fixture checks.
+///
+/// Infers column types from the first 100 records. Callers can override the
+/// header and delimiter settings before reading without forcing a schema.
+pub fn csv_read_options() -> CsvReadOptions {
     CsvReadOptions {
         path: None,
         rechunk: false,

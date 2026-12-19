@@ -60,7 +60,6 @@ impl<T> CanvasNodeView for T where T: CanvasNodeIdentity + CanvasNodeGeometry + 
 pub struct ContextMenuView {
     pub menu_state: crate::flow::state::ContextMenuState,
     pub target_has_input: bool,
-    pub target_has_split: bool,
 }
 
 /// Node-card rendering facts.
@@ -95,11 +94,10 @@ pub fn context_menu<N: CanvasNodeView>(
     nodes: &[N],
 ) -> Option<ContextMenuView> {
     state.context_menu.clone().map(|menu_state| {
-        let (target_has_input, target_has_split) = target_flags(&menu_state.target, nodes);
+        let has_input = has_target_input(&menu_state.target, nodes);
         ContextMenuView {
             menu_state,
-            target_has_input,
-            target_has_split,
+            target_has_input: has_input,
         }
     })
 }
@@ -154,18 +152,13 @@ impl<N: CanvasNodeView> NodeCardInput<'_, N> {
         reason = "context target lookup dispatches through runtime node-view trait methods"
     )
 )]
-fn target_flags<N: CanvasNodeView>(target: &ContextMenuTarget, nodes: &[N]) -> (bool, bool) {
+fn has_target_input<N: CanvasNodeView>(target: &ContextMenuTarget, nodes: &[N]) -> bool {
     match target {
-        ContextMenuTarget::Node(node_id) => {
-            let node = nodes
-                .iter()
-                .find(|candidate| candidate.canvas_id() == node_id);
-            (
-                node.is_some_and(|candidate| candidate.canvas_input_node_id().is_some()),
-                node.is_some_and(CanvasNodeIdentity::canvas_has_conditional_split),
-            )
-        }
-        ContextMenuTarget::Canvas => (false, false),
+        ContextMenuTarget::Node(node_id) => nodes
+            .iter()
+            .find(|candidate| candidate.canvas_id() == node_id)
+            .is_some_and(|candidate| candidate.canvas_input_node_id().is_some()),
+        ContextMenuTarget::Canvas => false,
     }
 }
 
@@ -430,13 +423,11 @@ mod tests {
         });
         let mut node = TestNode::new(SOURCE_ID);
         node.input_node_id = Some(TARGET_ID.to_string());
-        node.has_split = true;
         let nodes = vec![node];
 
         let menu = context_menu(&state, &nodes).expect("node context menu should exist");
 
         assert!(menu.target_has_input);
-        assert!(menu.target_has_split);
     }
 
     #[test]
@@ -453,7 +444,6 @@ mod tests {
         let canvas_menu = context_menu(&state, &nodes).expect("canvas context menu should exist");
 
         assert!(!canvas_menu.target_has_input);
-        assert!(!canvas_menu.target_has_split);
 
         state.context_menu = Some(ContextMenuState {
             screen_x: PAN_X,
@@ -466,7 +456,6 @@ mod tests {
             context_menu(&state, &nodes).expect("missing-node context menu should exist");
 
         assert!(!missing_menu.target_has_input);
-        assert!(!missing_menu.target_has_split);
     }
 
     #[test]

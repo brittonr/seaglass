@@ -17,7 +17,7 @@ const NODE_INDEX: usize = 0;
 const OUTPUT_PORT: bool = true;
 
 fn legacy_node() -> seaglass_types::pipeline::node::Node {
-    let mut node = seaglass_types::pipeline::node::Node::new(NODE_ID, NODE_ID);
+    let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from(NODE_ID).expect("valid fixture ID"), NODE_ID);
     node.position = Some(seaglass_types::pipeline::position::Position::new(
         NODE_X, NODE_Y,
     ));

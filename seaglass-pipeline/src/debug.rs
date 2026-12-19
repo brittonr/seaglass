@@ -49,8 +49,6 @@ impl ExecutorDebugger {
     pub fn log_execution_order(_node_ids: &[String]) {}
 
     pub fn log_node_start(_node_id: &str, _node_name: &str, _input_df: Option<&DataFrame>) {}
-
-    pub fn log_dependency_resolution(_node_id: &str, _deps: &[String]) {}
 }
 
 /// No-op: cache debug logging.

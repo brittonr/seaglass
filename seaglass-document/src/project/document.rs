@@ -55,15 +55,15 @@ impl ProjectDocument {
     }
 
     /// Create an empty project document with an explicit timestamp.
-    pub fn new_at(created_at: &str) -> Self {
+    pub fn new_at(created_at: &str) -> Result<Self, crate::common::error::DocumentError> {
         let pipeline =
             seaglass_types::pipeline::pipeline::Pipeline::create_pipeline(created_at.to_string());
         let graph = seaglass_types::pipeline::editor_graph::EditorGraph::new();
-        Self::from_pipeline_and_graph(&pipeline, &graph)
+        Self::try_from_pipeline_and_graph(&pipeline, &graph)
     }
 
     /// Create an empty project document.
-    pub fn new() -> Self {
+    pub fn new() -> Result<Self, crate::common::error::DocumentError> {
         Self::new_at("")
     }
 
@@ -84,16 +84,6 @@ impl ProjectDocument {
             .map(|inner| Self { inner })
     }
 
-    /// Import from existing Pipeline + EditorGraph structs.
-    pub fn from_pipeline_and_graph(
-        pipeline: &seaglass_types::pipeline::pipeline::Pipeline,
-        graph: &seaglass_types::pipeline::editor_graph::EditorGraph,
-    ) -> Self {
-        match Self::try_from_pipeline_and_graph(pipeline, graph) {
-            Ok(document) => document,
-            Err(_) => Self::from_doc(automerge::AutoCommit::new()),
-        }
-    }
 
     /// Try to import from existing Pipeline + EditorGraph structs.
     pub fn try_from_pipeline_and_graph(
@@ -105,19 +95,27 @@ impl ProjectDocument {
         Ok(Self::from_doc(doc))
     }
 
-    /// Import from existing Pipeline, building graph from InputSource refs.
-    pub fn from_pipeline(pipeline: &seaglass_types::pipeline::pipeline::Pipeline) -> Self {
-        match Self::try_from_pipeline(pipeline) {
-            Ok(document) => document,
-            Err(_) => Self::from_doc(automerge::AutoCommit::new()),
-        }
+    /// Build a project document whose serialized bytes depend only on content.
+    ///
+    /// Mirrors [`Self::try_from_pipeline`], including graph construction and port
+    /// validation, but hydrates with the caller-supplied Automerge actor.
+    pub fn try_from_pipeline_with_actor(
+        pipeline: &seaglass_types::pipeline::pipeline::Pipeline,
+        actor: &[u8],
+    ) -> Result<Self, crate::common::error::DocumentError> {
+        let graph =
+            seaglass_types::pipeline::editor_graph::EditorGraph::try_from_pipeline(pipeline)?;
+        let mut doc = crate::pipeline::hydrate::try_hydrate_with_actor(pipeline, actor)?;
+        super::graph_hydrate::try_hydrate_graph(&mut doc, &automerge::ROOT, &graph)?;
+        Ok(Self::from_doc(doc))
     }
 
     /// Try to import from existing Pipeline, building graph from InputSource refs.
     pub fn try_from_pipeline(
         pipeline: &seaglass_types::pipeline::pipeline::Pipeline,
     ) -> Result<Self, crate::common::error::DocumentError> {
-        let graph = seaglass_types::pipeline::editor_graph::EditorGraph::from_pipeline(pipeline);
+        let graph =
+            seaglass_types::pipeline::editor_graph::EditorGraph::try_from_pipeline(pipeline)?;
         Self::try_from_pipeline_and_graph(pipeline, &graph)
     }
 
@@ -193,8 +191,3 @@ impl ProjectDocument {
     }
 }
 
-impl Default for ProjectDocument {
-    fn default() -> Self {
-        Self::new()
-    }
-}

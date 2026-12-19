@@ -223,10 +223,12 @@ mod tests {
         let oversized_outcome = LocalDuckDbSourceOutcome {
             bytes: vec![TEST_OVERSIZED_BYTE; oversized_payload_bytes],
             row_count: Some(1),
+            versions: test_version_facts(),
         };
         let valid_outcome = LocalDuckDbSourceOutcome {
             bytes: TEST_RESPONSE_BYTES.to_vec(),
             row_count: Some(1),
+            versions: test_version_facts(),
         };
         let permissive_provider = test_provider(
             "seaglass-duckdb-source-response-valid",
@@ -280,4 +282,9 @@ mod tests {
         ));
         let _cleanup_after = std::fs::remove_dir_all(&root);
     }
+
+    include!("tests/sink.rs");
+    include!("tests/header.rs");
+    include!("tests/storage.rs");
+
 }

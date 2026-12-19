@@ -42,6 +42,8 @@ pub fn ensure_directory_exists<P: AsRef<std::path::Path>>(
 }
 
 /// Creates a temporary directory with a given prefix and explicit timestamp micros.
+///
+/// Creation is exclusive: an occupied final path, including a symlink, is an error.
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     allow(
@@ -60,11 +62,18 @@ pub fn create_temp_directory_at(
     let dir_name = format!("{prefix}_{timestamp_micros}_{counter}");
     let full_path = temp_dir.join(dir_name);
 
-    ensure_directory_exists(&full_path)?;
+    std::fs::create_dir(&full_path).map_err(|source| crate::errors::FileError::IoError {
+        path: full_path.to_string_lossy().into_owned(),
+        source: Box::new(source),
+    })?;
     Ok(full_path)
 }
 
 /// Lists all files in a directory recursively that match a pattern
+///
+/// Child directory symlinks are not followed. The supplied root may itself be a
+/// symlink; file symlinks retain normal file matching. Traversal is path-based,
+/// not race-free filesystem confinement.
 pub fn list_files_recursive(
     dir: &std::path::Path,
     pattern: &str,
@@ -133,16 +142,24 @@ fn visit_dirs(
                 path: current_dir.to_string_lossy().to_string(),
                 source: Box::new(e),
             })?;
-            child_paths.push(entry.path());
+            let path = entry.path();
+            let is_directory = entry
+                .file_type()
+                .map_err(|error| crate::errors::FileError::IoError {
+                    path: path.to_string_lossy().to_string(),
+                    source: Box::new(error),
+                })?
+                .is_dir();
+            child_paths.push((path, is_directory));
         }
-        child_paths.sort();
+        child_paths.sort_by(|(left, _), (right, _)| left.cmp(right));
 
-        for path in child_paths.iter() {
+        for (path, _) in child_paths.iter() {
             callback(path);
         }
 
-        for path in child_paths.into_iter().rev() {
-            if path.is_dir() {
+        for (path, is_directory) in child_paths.into_iter().rev() {
+            if is_directory {
                 stack.push(path);
             }
         }
@@ -218,6 +235,8 @@ pub fn is_directory_empty(dir: &std::path::Path) -> Result<bool, crate::errors::
 }
 
 /// Gets the total size of a directory in bytes
+/// Does not descend through child directory symlinks. File symlinks contribute
+/// their target size. Traversal does not provide race-free confinement.
 pub fn get_directory_size(dir: &std::path::Path) -> Result<u64, crate::errors::FileError> {
     let mut total_bytes = 0u64;
 

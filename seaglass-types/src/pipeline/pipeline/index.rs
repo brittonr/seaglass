@@ -53,14 +53,14 @@ impl PipelineIndex {
 
         // Build forward index (ID -> index)
         for (node_index, node) in nodes.iter().enumerate() {
-            self.node_index.insert(node.id.clone(), node_index);
+            self.node_index.insert(node.id.to_string(), node_index);
         }
 
         // Build reverse dependency index (ID -> list of dependent node indices)
         for (node_index, node) in nodes.iter().enumerate() {
             if let InputSource::Node(ref input_id) = node.input_source {
                 self.dependency_index
-                    .entry(input_id.clone())
+                    .entry(input_id.to_string())
                     .or_default()
                     .push(node_index);
             }

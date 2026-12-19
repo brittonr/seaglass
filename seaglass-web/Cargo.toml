@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 # Core functionality
 docking-layout = { workspace = true }
-seaglass-config-nickel = { path = "../seaglass-config-nickel" }
+seaglass-config-nickel = { path = "../seaglass-config-nickel", features = ["registry-contracts"] }
 seaglass-constants = { path = "../seaglass-constants" }
 seaglass-data-io = { path = "../seaglass-data-io" }
 seaglass-dataframe-display-adapter = { path = "../seaglass-dataframe-display-adapter" }
@@ -29,9 +29,10 @@ seaglass-dataframe-model = { path = "../seaglass-dataframe-model" }
 seaglass-display-model = { path = "../seaglass-display-model" }
 seaglass-ui-model = { path = "../seaglass-ui-model" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
-seaglass-nickel = { path = "../seaglass-nickel", features = ["registry-contracts"] }
+seaglass-nickel-eval = { path = "../seaglass-nickel-eval" }
 seaglass-pipeline-io = { path = "../seaglass-pipeline-io" }
 seaglass-platform = { path = "../seaglass-platform" }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
 seaglass-validation-core = { path = "../seaglass-validation-core" }
 seaglass-validation-io = { path = "../seaglass-validation-io" }
 seaglass-validation-viewmodel = { path = "../seaglass-validation-viewmodel" }

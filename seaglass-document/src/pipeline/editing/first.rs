@@ -91,12 +91,10 @@ impl super::document::PipelineDocument {
         node_id: &str,
         source: &seaglass_types::pipeline::input_source::InputSource,
     ) -> Result<(), crate::common::error::DocumentError> {
-        validate_input_source_update(node_id, source)?;
-
         self.materialize_fresh()?;
         self.mutate_raw_for_storage(|doc| {
             let node_obj = find_node_obj(doc, node_id)?;
-            put_string(doc, &node_obj, super::schema::INPUT_SOURCE, Some(source.as_str()))?;
+            super::source_codec::put_input_source(doc, &node_obj, source)?;
             Ok(())
         })
     }

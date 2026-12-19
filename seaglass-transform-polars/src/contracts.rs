@@ -60,6 +60,7 @@ pub enum DataParamContractError {
 
 /// One normalized sort column configuration.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SortColumnSpec {
     pub column: String,
     #[serde(default)]
@@ -142,6 +143,38 @@ include!("contracts/assignments.rs");
 include!("contracts/sorting.rs");
 include!("contracts/aggregation.rs");
 include!("contracts/errors.rs");
+
+/// Validate `PadLeft`/`PadRight` parameters: a width up to 1,000,000 and exactly one
+/// fill character.
+pub fn parse_pad_params(
+    params: &std::collections::HashMap<String, String>,
+) -> Result<(u32, char), DataParamContractError> {
+    use seaglass_types::errors::ParamValidationError;
+
+    crate::implementations::text::manipulation::pad_configuration(params).map_err(|error| {
+        match error {
+            ParamValidationError::MissingParameter(parameter) => {
+                DataParamContractError::MissingParameter { parameter }
+            }
+            ParamValidationError::InvalidParameter { parameter, message } => {
+                DataParamContractError::InvalidParameter {
+                    parameter,
+                    reason: message,
+                }
+            }
+            other => DataParamContractError::InvalidParameter {
+                parameter: "params".to_string(),
+                reason: other.to_string(),
+            },
+        }
+    })
+}
+
+/// Number of capture groups a `pattern` defines, after `:name` shortcut expansion.
+pub use crate::implementations::patterns::resolve_capture_group_count;
+
+/// The capture group a `group` parameter selects, or the reason it cannot.
+pub use crate::implementations::patterns::select_capture_group;
 
 #[cfg(test)]
 mod tests;

@@ -19,12 +19,14 @@ impl TransformationDefinition for FilterTransformation {
             output_modes: vec![OutputMode::Filter],
             examples: vec![Example {
                 input: "age: 25, name: John".to_string(),
-                params: HashMap::new(),
+                // `where_clause` is required; an empty map prefilled nothing in the picker and
+                // could not be added, while the condition sat in the description text.
+                params: HashMap::from([(
+                    "where_clause".to_string(),
+                    "age > 21 AND name MATCHES '(?i).*john.*'".to_string(),
+                )]),
                 output: "Filtered rows matching the WHERE clause".to_string(),
-                description: Some(
-                    "Example: where_clause = \"age > 21 AND name MATCHES '(?i).*john.*'\""
-                        .to_string(),
-                ),
+                description: Some("Keep adults whose name contains John".to_string()),
             }],
             validation_rules: vec![],
             performance_hints: PerformanceHints::moderate_complex(),
@@ -73,10 +75,9 @@ impl TransformationDefinition for FilterTransformation {
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        // WHERE clause is passed separately, not in params
-        Ok(())
+        reject_unknown_row_params(params, &["where_clause", "condition"])
     }
 }
 

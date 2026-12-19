@@ -191,6 +191,122 @@ fn date_diff_rejects_invalid_string_input() {
     );
 }
 
+fn date_diff_days(start: &[&str], end: &[&str]) -> PolarsResult<Vec<Option<i64>>> {
+    let df = df! { "start" => start, "end" => end }?;
+    let Some(expr) = transformation_expr("DateDiff", "start", params(&[("other_column", "end")]))
+    else {
+        return Err(PolarsError::ComputeError("DateDiff did not build".into()));
+    };
+    let result = df
+        .lazy()
+        .select([expr.alias(DATE_DIFF_OUTPUT_COLUMN)])
+        .collect()?;
+    let days = result.column(DATE_DIFF_OUTPUT_COLUMN)?.i64()?;
+    Ok(days.iter().collect())
+}
+
+#[test]
+fn date_diff_refuses_text_that_is_not_an_iso_date() {
+    // Format inference read `01/02/2024` day-first, so a pair of month-first dates such as
+    // `01/02/2024` and `03/02/2024` gave 2 days (1 to 3 February) instead of 59 (2 January to
+    // 2 March), with no error. Only `start` is non-ISO here, so the message must name it.
+    for start in ["01/02/2024", "15/01/2024", "2024/01/15", "15-01-2024"] {
+        let error = date_diff_days(&[start], &["2024-03-02"]).expect_err("non-ISO text is refused");
+        let message = error.to_string();
+        assert!(
+            message.contains("ISO 8601")
+                && message.contains("column 'start'")
+                && message.contains(&format!("'{start}'")),
+            "{start}: {message}"
+        );
+    }
+}
+
+#[test]
+fn date_diff_reads_iso_dates_and_date_times_from_text() {
+    // Each column holds one layout: the format is inferred once per column.
+    for (start, end, expected) in [
+        ("2024-01-01", "2024-01-08", 7),
+        ("2024-01-15 13:45:30", "2024-01-16 01:00:00", 1),
+        ("2024-01-15T00:00:00", "2024-01-15T12:00:00", 0),
+        ("2024-03-01", "2024-02-28", -2),
+    ] {
+        let days = date_diff_days(&[start], &[end]);
+        assert_eq!(days.expect("ISO text is read"), [Some(expected)], "{start} to {end}");
+    }
+}
+
+#[test]
+fn component_extraction_names_the_conversion_when_the_column_is_text() {
+    // A CSV column of ISO dates loads as text, and Polars answered
+    // `` `year` operation not supported for dtype `str` `` without naming the fix.
+    let Some(df) = data_frame_or_none(
+        df! { "order_date" => &["2024-01-01"] },
+        "text date fixture",
+    ) else {
+        return;
+    };
+    for name in [
+        "ExtractYear",
+        "ExtractMonth",
+        "ExtractDay",
+        "ExtractHour",
+        "ExtractMinute",
+        "ExtractWeekday",
+        "ExtractQuarter",
+    ] {
+        let Some(expr) = transformation_expr(name, "order_date", params(&[])) else {
+            return;
+        };
+        let error = df
+            .clone()
+            .lazy()
+            .with_column(expr)
+            .collect()
+            .expect_err("text is not a temporal column");
+        let message = error.to_string();
+        assert!(
+            message.contains(name)
+                && message.contains("column 'order_date'")
+                && message.contains("ParseDate"),
+            "{name}: {message}"
+        );
+    }
+}
+
+#[test]
+fn component_extraction_reads_a_parsed_date_column() {
+    let Some(df) = data_frame_or_none(
+        df! { "order_date" => &["2024-01-01", "2024-01-07"] },
+        "weekday fixture",
+    ) else {
+        return;
+    };
+    let Some(parse) = transformation_expr(
+        "ParseDate",
+        "order_date",
+        params(&[("format", "%Y-%m-%d")]),
+    ) else {
+        return;
+    };
+    let Some(weekday) = transformation_expr("ExtractWeekday", "order_date", params(&[])) else {
+        return;
+    };
+    let result = df
+        .lazy()
+        .with_column(parse)
+        .select([weekday.alias("weekday").cast(DataType::Int64)])
+        .collect()
+        .expect("a parsed date column is extractable");
+    let days = result
+        .column("weekday")
+        .and_then(Column::i64)
+        .expect("the cast weekday column is Int64");
+    // 2024-01-01 is a Monday, so the numbering starts at 1 for Monday.
+    assert_eq!(days.get(0), Some(1));
+    assert_eq!(days.get(1), Some(7));
+}
+
 #[test]
 fn all_datetime_transforms_registered() {
     ensure_registry();

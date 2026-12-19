@@ -65,6 +65,40 @@ fn null_handling() {
 }
 
 #[test]
+fn null_condition_rows_stay_unmatched_in_input_order() {
+    // The input also carries a column named like the internal mask to prove
+    // the split never mixes its mask into the data.
+    let df = DataFrame::new(
+        5,
+        vec![
+            Column::new("id".into(), &[0i64, 1, 2, 3, 4]),
+            Column::new("age".into(), &[Some(30i64), None, Some(15), None, Some(40)]),
+            Column::new(SPLIT_MASK_COLUMN.into(), &["a", "b", "c", "d", "e"]),
+        ],
+    )
+    .unwrap();
+    let (matched, unmatched) = apply_conditional_split(&df, col("age").gt_eq(lit(18))).unwrap();
+
+    let ids = |frame: &DataFrame| -> Vec<i64> {
+        frame
+            .column("id")
+            .unwrap()
+            .i64()
+            .unwrap()
+            .into_no_null_iter()
+            .collect()
+    };
+    assert_eq!(ids(&matched), [0, 4]);
+    assert_eq!(ids(&unmatched), [1, 2, 3]);
+    for output in [&matched, &unmatched] {
+        assert_eq!(output.get_column_names(), df.get_column_names());
+        assert_eq!(output.dtypes(), df.dtypes());
+    }
+    let unmatched_tags = unmatched.column(SPLIT_MASK_COLUMN).unwrap().str().unwrap();
+    assert_eq!(unmatched_tags.get(0), Some("b"));
+}
+
+#[test]
 fn string_condition() {
     let df = test_df();
     let expr = col("city").eq(lit("NYC"));
@@ -114,4 +148,45 @@ fn registry_execute_empty_clause_errors() {
 fn registry_execute_missing_clause_errors() {
     let t = ConditionalSplitTransformation;
     assert!(t.execute(&make_args(None)).is_err());
+}
+
+#[test]
+fn conditional_split_requires_exactly_one_condition_source() {
+    let missing = ConditionalSplitTransformation
+        .validate_params(&HashMap::new())
+        .expect_err("a split requires a condition");
+    assert!(missing.to_string().contains("is required"), "{missing}");
+
+    let both = ConditionalSplitTransformation
+        .validate_params(&HashMap::from([
+            ("condition".to_string(), "age > 18".to_string()),
+            ("where_clause".to_string(), "age > 21".to_string()),
+        ]))
+        .expect_err("two condition sources are ambiguous");
+    assert!(both.to_string().contains("cannot be combined"), "{both}");
+
+    ConditionalSplitTransformation
+        .validate_params(&HashMap::from([(
+            "where_clause".to_string(),
+            "age > 18".to_string(),
+        )]))
+        .expect("the where_clause alias is accepted");
+}
+
+#[test]
+fn conditional_split_rejects_unknown_params() {
+    let error = ConditionalSplitTransformation
+        .validate_params(&HashMap::from([
+            ("condition".to_string(), "age > 18".to_string()),
+            ("bogus".to_string(), "1".to_string()),
+        ]))
+        .expect_err("ConditionalSplit rejects unknown parameters");
+    assert!(error.to_string().contains("bogus"), "{error}");
+
+    ConditionalSplitTransformation
+        .validate_params(&HashMap::from([
+            ("condition".to_string(), "age > 18".to_string()),
+            ("label_matched".to_string(), "adults".to_string()),
+        ]))
+        .expect("declared labels remain accepted");
 }

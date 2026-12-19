@@ -11,5 +11,9 @@ fn clean_input() -> Input {
             relative_spec_path: SPEC_PATH.to_string(),
             content: format!("# Accepted\n\n### Requirement [r[{REQUIREMENT}]]\n"),
         }],
+        archived_tasks: vec![ArchivedTasksInput {
+            archive_name: ARCHIVE.to_string(),
+            content: format!("# Tasks\n\n- [x] evidence under `.cairn/archive/{ARCHIVE}/evidence/`\n"),
+        }],
     }
 }

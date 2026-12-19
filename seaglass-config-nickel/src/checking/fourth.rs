@@ -8,7 +8,13 @@ fn clone_context<'a>(context: &ValidationContext<'a>) -> ValidationContext<'a> {
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_string_param_type(
     context: &ValidationContext<'_>,
     value: &serde_json::Value,
@@ -24,12 +30,25 @@ fn validate_string_param_type(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_number_param_type(
     validation: &NumberValidation<'_>,
     violations: &mut Vec<ContractViolation>,
 ) {
     match numeric_value(validation.value) {
+        // `NaN`, `inf`, and an overflowing literal (`1e400`) parse as numbers but poison
+        // every value the transformation writes.
+        Some(number) if !number.is_finite() => push_violation(
+            violations,
+            &validation.context,
+            "must be finite".to_string(),
+        ),
         Some(number) => {
             if let Some(minimum) = validation.min {
                 if number < minimum {
@@ -62,7 +81,13 @@ fn validate_number_param_type(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_integer_param_type(
     validation: &IntegerValidation<'_>,
     violations: &mut Vec<ContractViolation>,
@@ -100,7 +125,13 @@ fn validate_integer_param_type(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_boolean_param_type(
     context: &ValidationContext<'_>,
     value: &serde_json::Value,
@@ -120,12 +151,23 @@ fn validate_boolean_param_type(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_regex_param_type(
     context: &ValidationContext<'_>,
     value: &serde_json::Value,
     violations: &mut Vec<ContractViolation>,
 ) {
+    debug_assert!(!context.node_id.is_empty(), "node id should not be empty");
+    debug_assert!(
+        !context.param_name.is_empty(),
+        "parameter name should not be empty"
+    );
     let Some(pattern) = value.as_str() else {
         push_violation(
             violations,
@@ -134,6 +176,14 @@ fn validate_regex_param_type(
         );
         return;
     };
+    if pattern.is_empty() {
+        push_violation(
+            violations,
+            context,
+            "regex pattern cannot be empty".to_string(),
+        );
+        return;
+    }
     if regex::Regex::new(pattern).is_err() {
         push_violation(
             violations,
@@ -144,8 +194,20 @@ fn validate_regex_param_type(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "functional core returns diagnostics while caller-owned tests assert outcomes"
+    )
+)]
 fn validate_enum_param_type(
     context: &ValidationContext<'_>,
     value: &serde_json::Value,
@@ -160,7 +222,20 @@ fn validate_enum_param_type(
         );
         return;
     };
-    if !options.iter().any(|option| option == text) {
+    // `JoinKind::from_str_param` lowercases the value and reads `outer`/`full_outer` as
+    // `full`; the registry enum lists only the canonical spellings, so the contract must
+    // accept what the executor runs.
+    let is_join_type = context.type_name == "Join" && context.param_name == "join_type";
+    let is_allowed = if is_join_type {
+        options
+            .iter()
+            .any(|option| option.eq_ignore_ascii_case(text))
+            || text.eq_ignore_ascii_case("outer")
+            || text.eq_ignore_ascii_case("full_outer")
+    } else {
+        options.iter().any(|option| option == text)
+    };
+    if !is_allowed {
         push_violation(
             violations,
             context,
@@ -173,7 +248,13 @@ fn validate_enum_param_type(
 }
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_array_param_type(
     context: &ValidationContext<'_>,
     value: &serde_json::Value,
@@ -196,43 +277,5 @@ fn validate_array_param_type(
             param_name: ARRAY_ITEM_PARAMETER,
         };
         validate_abi_param_type(&item_context, item, item_type, violations);
-    }
-}
-
-#[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
-fn validate_object_param_type(
-    context: &ValidationContext<'_>,
-    value: &serde_json::Value,
-    fields: &[seaglass_registry_model::ParameterField],
-    violations: &mut Vec<ContractViolation>,
-) {
-    let Some(object) = value.as_object() else {
-        push_violation(
-            violations,
-            context,
-            format!("expected an object, got {}", value_type_name(value)),
-        );
-        return;
-    };
-
-    for field in fields {
-        let field_context = ValidationContext {
-            node_id: context.node_id,
-            type_name: context.type_name,
-            param_name: &field.name,
-        };
-        match object.get(&field.name) {
-            Some(field_value) => {
-                validate_abi_param_type(&field_context, field_value, &field.value_type, violations);
-            }
-            None if field.required => push_violation(
-                violations,
-                &field_context,
-                format!("required object field '{}' is missing", field.name),
-            ),
-            None => {}
-        }
     }
 }

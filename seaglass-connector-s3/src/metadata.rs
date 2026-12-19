@@ -138,7 +138,7 @@ fn s3_object_store_endpoint(
 )]
 fn s3_sink_declaration(mode: EndpointMode) -> Option<PluginSinkDeclaration> {
     match mode {
-        EndpointMode::Source => None,
+        EndpointMode::Source | EndpointMode::Transform => None,
         EndpointMode::Sink => Some(create_overwrite_plugin_sink_declaration()),
     }
 }

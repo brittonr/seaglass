@@ -1,4 +1,10 @@
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_conditional_split_count(
     node: &NodeGraphFact,
     enabled_splits: &[&TransformationSemanticFact],
@@ -18,18 +24,47 @@ fn validate_conditional_split_count(
     ));
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "functional core returns diagnostics while caller-owned tests assert outcomes"
+    )
+)]
 fn validate_conditional_split_is_last(
     node: &NodeGraphFact,
     enabled_splits: &[&TransformationSemanticFact],
     violations: &mut Vec<PipelineGraphViolation>,
 ) {
+    let effective_index = |position| {
+        node.transformation_indices
+            .binary_search_by_key(&position, |fact| fact.position)
+            .ok()
+            .and_then(|slot| {
+                let IndexValue::Integer(index) = node.transformation_indices[slot].value else {
+                    return None;
+                };
+                (index >= 0).then_some(index)
+            })
+            .unwrap_or(0)
+    };
     let Some(last_enabled) = node
         .transformations
         .iter()
         .filter(|transformation| transformation.enabled)
-        .max_by_key(|transformation| transformation.position)
+        .max_by_key(|transformation| {
+            (
+                effective_index(transformation.position),
+                transformation.position,
+            )
+        })
     else {
         return;
     };
@@ -50,8 +85,20 @@ fn validate_conditional_split_is_last(
     ));
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::assertion_density, reason = "functional core returns diagnostics while caller-owned tests assert outcomes"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::assertion_density,
+        reason = "functional core returns diagnostics while caller-owned tests assert outcomes"
+    )
+)]
 fn validate_join_semantics(node: &NodeGraphFact, violations: &mut Vec<PipelineGraphViolation>) {
     let enabled_count = enabled_transformation_count(node);
     let has_enabled_join = node
@@ -79,7 +126,13 @@ fn validate_join_semantics(node: &NodeGraphFact, violations: &mut Vec<PipelineGr
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_join_parameters(node: &NodeGraphFact, violations: &mut Vec<PipelineGraphViolation>) {
     for transformation in &node.transformations {
         if !transformation_is_enabled_type(transformation, TRANSFORM_JOIN) {
@@ -95,7 +148,13 @@ fn validate_join_parameters(node: &NodeGraphFact, violations: &mut Vec<PipelineG
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_join_type(
     node: &NodeGraphFact,
     transformation: &TransformationSemanticFact,
@@ -125,7 +184,13 @@ fn validate_join_type(
     }
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_join_suffix(
     node: &NodeGraphFact,
     transformation: &TransformationSemanticFact,
@@ -174,7 +239,13 @@ fn join_type_is_cross(transformation: &TransformationSemanticFact) -> bool {
     )
 }
 
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::borrowed_argument_types,
+        reason = "validator appends findings and requires Vec growth authority"
+    )
+)]
 fn validate_cross_join_key_lists(
     node: &NodeGraphFact,
     transformation: &TransformationSemanticFact,

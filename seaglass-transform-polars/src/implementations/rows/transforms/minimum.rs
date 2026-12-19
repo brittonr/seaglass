@@ -47,9 +47,9 @@ impl TransformationDefinition for MinTransformation {
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        Ok(())
+        reject_unknown_row_params(params, &["group_by", "alias"])
     }
 }
 

@@ -8,7 +8,7 @@ fn pipeline_column_facts(
             .pipeline
             .iter()
             .map(|node| owner_column_validation::NodeColumnFacts {
-                id: node.id.clone(),
+                id: node.id.to_string(),
                 name: node.name.clone(),
                 transformations: node
                     .transformations

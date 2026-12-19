@@ -29,18 +29,13 @@ mod perf_tests {
             "2026-01-01T00:00:00Z".to_string(),
         );
         for i in 0..50 {
-            let mut node = seaglass_types::pipeline::node::Node::new(
-                &format!("node_{i}"),
-                &format!("Node {i}"),
-            );
+            let mut node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from(format!("node_{i}")).expect("valid fixture ID"), format!("Node {i}"));
             node.position = Some(seaglass_types::pipeline::position::Position::new(
                 i as f32 * 20.0,
                 i as f32 * 10.0,
             ));
             if i > 0 {
-                node.input_source = seaglass_types::pipeline::input_source::InputSource::Node(
-                    format!("node_{}", i - 1),
-                );
+                node.input_source = seaglass_types::pipeline::input_source::InputSource::Node(seaglass_types::pipeline::NodeId::try_from(format!("node_{}", i - 1)).expect("valid fixture ID"));
             }
             node.transformations = vec![seaglass_types::pipeline::transformation::Transformation {
                 type_name: seaglass_types::parsed::TransformationType::Trim,
@@ -69,7 +64,7 @@ mod perf_tests {
 
         // Mutation: add a node
         let start = seaglass_test_time::merge_instant();
-        let new_node = seaglass_types::pipeline::node::Node::new("node_50", "Node 50");
+        let new_node = seaglass_types::pipeline::node::Node::new(seaglass_types::pipeline::NodeId::try_from("node_50").expect("valid fixture ID"), "Node 50");
         doc.add_node(&new_node).unwrap();
         let rematerialized = doc.materialize().expect("materialize failed");
         assert_eq!(rematerialized.pipeline.len(), 51);

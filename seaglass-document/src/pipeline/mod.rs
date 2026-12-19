@@ -8,6 +8,7 @@ mod mutationcases;
 pub mod planning;
 pub mod reader;
 pub mod schema;
+pub mod source_codec;
 mod tests;
 pub mod writer;
 

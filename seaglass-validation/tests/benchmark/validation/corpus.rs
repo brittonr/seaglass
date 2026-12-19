@@ -258,7 +258,8 @@ fn validation_results(
             .map_err(|error| format!("add corpus rule: {error}"))?;
     }
     let mut pipeline = Pipeline::new();
-    pipeline.add_node(Some("Corpus".to_string()), Some("original".to_string()));
+    pipeline.add_node(Some("Corpus".to_string()), Some("original".to_string()))
+        .map_err(|error| format!("add corpus node: {error}"))?;
     Ok(engine.validate_pipeline_at(
         &pipeline,
         ExecutionContext::PostNode,

@@ -18,6 +18,7 @@ pub use self::section::NodeDataView;
 
 use crate::hooks::use_node_data_radios;
 use dioxus::prelude::*;
+use seaglass_viewmodel::display::domain_types::FrameHandle;
 
 use self::empty_states::{NoNodeSelected, NodeNotFound};
 
@@ -56,10 +57,6 @@ pub fn Dtables() -> Element {
     if let Some(node_id) = &selected_node_id {
         debug_assert!(!node_id.is_empty());
     }
-    debug_assert!(pipeline_state
-        .pipeline
-        .iter()
-        .all(|node| !node.id.is_empty()));
 
     #[cfg(feature = "debug")]
     crate::diagnostics::state_observation(
@@ -82,8 +79,8 @@ pub fn Dtables() -> Element {
                 match selected_node_id {
                 Some(node_id) => {
                     if let Some(node) = pipeline_state.get_node_by_id(&node_id) {
-                        let output_df = node.output_df.clone();
-                        let input_df = node.input_df.clone();
+                        let output_df = node.output_df.as_ref().map(FrameHandle::from);
+                        let input_df = node.input_df.as_ref().map(FrameHandle::from);
                         let vr = node.validation_report.clone();
 
                         rsx! {

@@ -15,6 +15,11 @@
   mime_types = { csv = "text/csv", json = "application/json", parquet = "application/octet-stream", excel = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", toml = "application/toml" },
   defaults = { delimiter = ",", quote_char = "\"", escape_char = "\\", null_value = "", true_value = "true", false_value = "false" },
   limits = { max_column_name_length = 255, max_string_length = 65536, max_decimal_places = 10, dataframe_hash_row_threshold = 1000, max_cache_string_length = 64 },
+  sample_data = {
+    small_rows = 5, large_rows = 50,
+    departments = ["Engineering", "Sales", "Marketing", "HR", "Finance"],
+    cities = ["New York", "San Francisco", "Chicago", "Austin", "Seattle"],
+  },
   transform_categories = { text = "text", numeric = "numeric", date = "date", logical = "logical", data = "data" },
   patterns = {
     email = "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$",

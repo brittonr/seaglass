@@ -8,6 +8,7 @@ struct LocalDuckDbSourcePlan {
     output_artifact_name: String,
     schema_hash: String,
     limits: AbiLimits,
+    storage_version: LocalDuckDbStorageVersion,
 }
 
 #[cfg(feature = "duckdb-adapter")]
@@ -15,14 +16,138 @@ struct LocalDuckDbSourcePlan {
 struct LocalDuckDbSourceOutcome {
     bytes: Vec<u8>,
     row_count: Option<u64>,
+    versions: LocalDuckDbVersionFacts,
+}
+
+/// Bundled DuckDB library version and the opened database's storage version,
+/// recorded in source and sink receipts.
+#[cfg(feature = "duckdb-adapter")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LocalDuckDbVersionFacts {
+    library_version: String,
+    storage_version: String,
+}
+
+/// Open a local database file under the connector's storage version policy.
+///
+/// `storage_compatibility_version` only decides the format of a file DuckDB
+/// creates; an existing file keeps its header's version. An open that fails
+/// because the file's storage version is unreadable maps to a typed
+/// [`LocalDuckDbError`].
+#[cfg(feature = "duckdb-adapter")]
+#[cfg_attr(
+    dylint,
+    allow(
+        tigerstyle::explicit_defaults,
+        reason = "DuckDB Config has private fields and exposes Default as its only public constructor; storage compatibility is set explicitly"
+    )
+)]
+fn open_local_duckdb_database(
+    function: &str,
+    database_path: &std::path::Path,
+    storage_version: LocalDuckDbStorageVersion,
+) -> RegistryResult<duckdb::Connection> {
+    let config = duckdb::Config::default()
+        .with("storage_compatibility_version", storage_version.as_str())
+        .map_err(|error| local_endpoint_failed(function, error))?;
+    duckdb::Connection::open_with_flags(database_path, config).map_err(|error| {
+        let message = error.to_string();
+        match classify_duckdb_storage_version_error(&message) {
+            Some(typed) => typed.into_registry_error(function),
+            None => local_endpoint_failed(function, message),
+        }
+    })
+}
+
+#[cfg(feature = "duckdb-adapter")]
+fn local_duckdb_version_facts(
+    function: &str,
+    connection: &duckdb::Connection,
+) -> RegistryResult<LocalDuckDbVersionFacts> {
+    let library_version = connection
+        .version()
+        .map_err(|error| local_endpoint_failed(function, error))?;
+    let storage_version = read_duckdb_storage_version(connection)
+        .map_err(|error| local_endpoint_failed(function, error))?;
+    Ok(LocalDuckDbVersionFacts {
+        library_version: receipt_version_token(
+            function,
+            LocalDuckDbVersionFact::LIBRARY,
+            Some(library_version),
+        )?,
+        storage_version: receipt_version_token(
+            function,
+            LocalDuckDbVersionFact::STORAGE,
+            storage_version,
+        )?,
+    })
+}
+
+#[cfg(feature = "duckdb-adapter")]
+fn read_duckdb_storage_version(connection: &duckdb::Connection) -> duckdb::Result<Option<String>> {
+    connection.query_row(
+        "SELECT tags['storage_version'] FROM duckdb_databases() \
+         WHERE database_name = current_database()",
+        [],
+        |row| row.get(0),
+    )
+}
+
+#[cfg(feature = "duckdb-adapter")]
+#[derive(Debug, Clone, Copy)]
+struct LocalDuckDbVersionFact(&'static str);
+
+#[cfg(feature = "duckdb-adapter")]
+impl LocalDuckDbVersionFact {
+    const LIBRARY: Self = Self("library");
+    const STORAGE: Self = Self("storage");
+}
+
+/// Accept only plain version tokens (`v1.5.5`, `v1.0.0+`) so a receipt's
+/// `key=value;` material cannot be forged by an unexpected DuckDB string.
+#[cfg(feature = "duckdb-adapter")]
+#[cfg_attr(
+    dylint,
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "owned version strings, iterator validation, and formatted registry errors require runtime evaluation"
+    )
+)]
+fn receipt_version_token(
+    function: &str,
+    fact: LocalDuckDbVersionFact,
+    value: Option<String>,
+) -> RegistryResult<String> {
+    const MAX_VERSION_TOKEN_BYTES: usize = 32;
+    match value {
+        Some(token)
+            if !token.is_empty()
+                && token.len() <= MAX_VERSION_TOKEN_BYTES
+                && token.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, '.' | '+' | '-')
+                }) =>
+        {
+            Ok(token)
+        }
+        Some(_) | None => {
+            Err(LocalDuckDbError::VersionFactUnavailable { fact: fact.0 }
+                .into_registry_error(function))
+        }
+    }
 }
 
 #[cfg(feature = "duckdb-adapter")]
 fn execute_local_duckdb_source_plan(
     plan: &LocalDuckDbSourcePlan,
 ) -> RegistryResult<LocalDuckDbSourceOutcome> {
-    let connection = duckdb::Connection::open(&plan.database_path)
-        .map_err(|error| local_endpoint_failed(LOCAL_DUCKDB_SOURCE_FUNCTION, error))?;
+    debug_assert_eq!(plan.format, DataPlaneFormat::Parquet);
+    debug_assert!(!plan.sql.trim().is_empty());
+    let connection = open_local_duckdb_database(
+        LOCAL_DUCKDB_SOURCE_FUNCTION,
+        &plan.database_path,
+        plan.storage_version,
+    )?;
+    let versions = local_duckdb_version_facts(LOCAL_DUCKDB_SOURCE_FUNCTION, &connection)?;
     let output_literal = sql_string_literal(plan.output_path.to_string_lossy().as_ref());
     let copy_sql = format!(
         "COPY ({}) TO '{}' (FORMAT PARQUET)",
@@ -35,7 +160,11 @@ fn execute_local_duckdb_source_plan(
         .map_err(|error| local_endpoint_failed(LOCAL_DUCKDB_SOURCE_FUNCTION, error))?;
     let _cleanup = std::fs::remove_file(&plan.output_path);
     let row_count = local_duckdb_row_count(&connection, &plan.sql)?;
-    Ok(LocalDuckDbSourceOutcome { bytes, row_count })
+    Ok(LocalDuckDbSourceOutcome {
+        bytes,
+        row_count,
+        versions,
+    })
 }
 
 #[cfg(feature = "duckdb-adapter")]
@@ -76,6 +205,7 @@ fn local_duckdb_source_response(
         row_count: payload.row_count,
         byte_count: payload.byte_count,
         write_mode: None,
+        versions: &outcome.versions,
     }));
     Ok(SourceResponse {
         output_schema: TableSchema { fields: Vec::new() },
@@ -93,73 +223,3 @@ fn local_duckdb_output_artifact_name(output_path: &std::path::Path) -> String {
         .to_string()
 }
 
-#[cfg(feature = "duckdb-adapter")]
-fn validate_duckdb_sink_payload_identity(payload: &DataPlanePayload) -> RegistryResult<()> {
-    if payload.schema_hash.trim().is_empty() || payload.data_hash.trim().is_empty() {
-        return Err(local_endpoint_denied(
-            "duckdb sink",
-            "DuckDB sink payload must carry schema and data hashes",
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(feature = "duckdb-adapter")]
-fn write_duckdb_sink_temp_file(path: &std::path::Path, bytes: &[u8]) -> RegistryResult<()> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|error| local_endpoint_failed("duckdb sink", error))?;
-    let write_result = {
-        use std::io::Write;
-        file.write_all(bytes).and_then(|()| file.sync_all())
-    };
-    drop(file);
-    if let Err(error) = write_result {
-        if path.exists() {
-            cleanup_duckdb_sink_temp_file(path)?;
-        }
-        return Err(local_endpoint_failed("duckdb sink", error));
-    }
-    Ok(())
-}
-
-#[cfg(feature = "duckdb-adapter")]
-#[cfg_attr(
-    dylint,
-    allow(
-        tigerstyle::fragile_exhaustive_enum_match,
-        reason = "new internal write modes must receive an explicit DuckDB statement"
-    )
-)]
-fn execute_local_duckdb_sink_write(
-    database_path: &std::path::Path,
-    input_path: &std::path::Path,
-    table_identifier: &str,
-    write_mode: LocalDuckDbWriteMode,
-) -> RegistryResult<()> {
-    let connection = duckdb::Connection::open(database_path)
-        .map_err(|error| local_endpoint_failed("duckdb sink", error))?;
-    let input_literal = sql_string_literal(input_path.to_string_lossy().as_ref());
-    let write_sql = match write_mode {
-        LocalDuckDbWriteMode::Append => {
-            format!("INSERT INTO {table_identifier} SELECT * FROM read_parquet('{input_literal}')")
-        }
-        LocalDuckDbWriteMode::Overwrite => format!(
-            "CREATE OR REPLACE TABLE {table_identifier} AS SELECT * FROM read_parquet('{input_literal}')"
-        ),
-    };
-    connection
-        .execute_batch(&write_sql)
-        .map_err(|error| local_endpoint_failed("duckdb sink", error))
-}
-
-#[cfg(feature = "duckdb-adapter")]
-fn cleanup_duckdb_sink_temp_file(path: &std::path::Path) -> RegistryResult<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(local_endpoint_failed("duckdb sink", error)),
-    }
-}

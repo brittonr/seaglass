@@ -24,7 +24,7 @@ impl TransformationDefinition for ValueMapExprTransformation {
                 name: "expression".to_string(),
                 param_type: ParameterType::String,
                 required: true,
-                default_value: Some("CASE column_name WHEN 'value1' THEN 'result1' WHEN 'value2' THEN 'result2' ELSE 'default' END".to_string()),
+                default_value: None,
                 description: "CASE expression for value mapping (e.g., CASE status WHEN 'active' THEN 1 WHEN 'inactive' THEN 0 ELSE -1 END)".to_string(),
                 validation: None,
                 ui_hint: UiHint::ExpressionBuilder,
@@ -115,6 +115,7 @@ impl TransformationDefinition for ValueMapExprTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::reject_unknown_row_params(params, &["expression"])?;
         if !params.contains_key("expression") {
             return Err(ParamValidationError::MissingParameter(
                 "expression".to_string(),

@@ -37,13 +37,16 @@ const PIPELINE_RUNTIME_MATRIX: &str = "env CARGO_TARGET_DIR=target RUSTC_WRAPPER
 const PIPELINE_PROPERTY_STRESS: &str = "scripts/check-stress-property-coverage-rail.sh";
 const SAMPLE_DATA_PROVIDER_UNIT: &str =
     "env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo test -p seaglass-sample-data-provider";
-const NICKEL_FIXTURE_CONTRACT: &str = "env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run -p seaglass-nickel --test fixture_contracts";
+const NICKEL_FIXTURE_CONTRACT: &str = "env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run -p seaglass-nickel --test fixture_contracts all_example_pipeline_fixtures_pass_contract";
+const EXAMPLE_FIXTURE_COVERAGE: &str = "scripts/check-example-fixture-coverage.sh";
+const EXAMPLE_FIXTURE_EXECUTION: &str = "scripts/check-example-fixture-execution.sh";
 const LIVE_EXTERNAL_GATES: &str = "scripts/check-live-external-integration-gates.sh";
 const GENERATED_ARTIFACTS: &str = "scripts/check-generated-artifacts.sh";
 const FOUNDATION_WORKSPACE_NEXTEST: &str = "env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run --workspace -E 'package(docking-layout) | package(tiered-cache) | package(seaglass-constants) | package(seaglass-kernel)'";
 const MODEL_WORKSPACE_NEXTEST: &str = "env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run --workspace -E 'package(seaglass-types) | package(seaglass-transform-registry) | package(seaglass-dataframe-model)'";
 const FILE_FORMAT_PROMOTION: &str = "scripts/check-dogfood-file-format-matrix.sh";
 const DOCUMENT_VALIDATION_NEXTEST: &str = "env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run --workspace -E 'package(seaglass-document) | package(seaglass-validation) | package(seaglass-validation-core) | package(seaglass-mapping)'";
+const DATALOG_ANALYSIS_NEXTEST: &str = "env CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo nextest run -p seaglass-datalog-analysis --all-features";
 const NATIVE_RPC_PROMOTION: &str = "scripts/check-dogfood-native-rpc.sh";
 const P2P_NETWORKING_PROMOTION: &str = "scripts/check-dogfood-p2p-networking-harness.sh";
 
@@ -634,6 +637,16 @@ const DEFAULT_RULES: &[OwnerRule] = &[
         priority: AREA_PRIORITY,
     },
     OwnerRule {
+        pattern: MatchKind::Prefix("seaglass-datalog-analysis/"),
+        owner_area: "mapping-validation-document",
+        scope: "Datalog analysis prototype reference, Polars comparison and boundary checks",
+        confidence: "high",
+        focused_commands: &[DATALOG_ANALYSIS_NEXTEST],
+        broader_rails: &[WORKSPACE_CI_RAIL, DOGFOOD_RAIL],
+        manual_reason: None,
+        priority: AREA_PRIORITY,
+    },
+    OwnerRule {
         pattern: MatchKind::Prefix("seaglass-document/"),
         owner_area: "mapping-validation-document",
         scope: "document mutation and validation checks",
@@ -784,12 +797,12 @@ const DEFAULT_RULES: &[OwnerRule] = &[
     OwnerRule {
         pattern: MatchKind::Prefix("seaglass-sample-data-provider/"),
         owner_area: "transforms-runtime-pipeline",
-        scope: "synthetic generation provider unit and runtime handoff checks",
+        scope: "sample data provider unit and runtime handoff checks",
         confidence: "high",
         focused_commands: &[SAMPLE_DATA_PROVIDER_UNIT],
         broader_rails: &[PIPELINE_RUNTIME_MATRIX, WORKSPACE_CI_RAIL, DOGFOOD_RAIL],
         manual_reason: Some(
-            "synthetic generation policy belongs to the provider; pipeline/runtime rails remain broader confirmation",
+            "sample rows are user-visible fixture behavior; pipeline/runtime rails remain broader confirmation",
         ),
         priority: AREA_PRIORITY,
     },
@@ -810,10 +823,25 @@ const DEFAULT_RULES: &[OwnerRule] = &[
         confidence: "high",
         focused_commands: &[
             NICKEL_FIXTURE_CONTRACT,
+            EXAMPLE_FIXTURE_COVERAGE,
             GENERATED_ARTIFACTS,
         ],
         broader_rails: &[WORKSPACE_CI_RAIL, DOGFOOD_RAIL],
         manual_reason: None,
+        priority: AREA_PRIORITY,
+    },
+    OwnerRule {
+        pattern: MatchKind::Prefix("examples/"),
+        owner_area: "nickel-config-codegen",
+        scope: "example fixture contract and execution ownership",
+        confidence: "high",
+        focused_commands: &[
+            NICKEL_FIXTURE_CONTRACT,
+            EXAMPLE_FIXTURE_COVERAGE,
+            EXAMPLE_FIXTURE_EXECUTION,
+        ],
+        broader_rails: &[WORKSPACE_CI_RAIL, DOGFOOD_RAIL],
+        manual_reason: Some("new examples must be declared in the fixture coverage inventory"),
         priority: AREA_PRIORITY,
     },
     OwnerRule {
@@ -970,7 +998,7 @@ mod tests {
             "seaglass-web/src/components/app.rs",
             "seaglass-test-harness/tests/interactionpipeline.rs",
             "seaglass-pipeline/src/executor/orchestrator.rs",
-            "seaglass-nickel/tests/fixture_contracts.rs",
+            "examples/pipelines/data_cleaning.ncl",
             "docs/full-test-harness.ncl",
             "cairn-policy/default.ncl",
             "seaglass-services/src/lib.rs",
@@ -997,7 +1025,7 @@ mod tests {
         );
         assert_owner(
             &report,
-            "seaglass-nickel/tests/fixture_contracts.rs",
+            "examples/pipelines/data_cleaning.ncl",
             "nickel-config-codegen",
         );
         assert_owner(&report, "docs/full-test-harness.ncl", "testing-metadata");

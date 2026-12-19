@@ -156,11 +156,19 @@ const REQUIRED_PARAM_FALLBACKS: &[RequiredParamFallback] = &[
 ];
 
 #[cfg(feature = "registry-contracts")]
-const PARAMETER_ALIASES: &[ParameterAlias] = &[ParameterAlias {
-    transformation: "Filter",
-    parameter: TOP_LEVEL_WHERE_CLAUSE_FIELD,
-    param_fields: &[PARAM_CONDITION_FIELD],
-}];
+const PARAMETER_ALIASES: &[ParameterAlias] = &[
+    ParameterAlias {
+        transformation: "Filter",
+        parameter: TOP_LEVEL_WHERE_CLAUSE_FIELD,
+        param_fields: &[PARAM_CONDITION_FIELD],
+    },
+    // `parse_deduplicate_params` reads `subset` when `columns` is absent.
+    ParameterAlias {
+        transformation: "Deduplicate",
+        parameter: "columns",
+        param_fields: &["subset"],
+    },
+];
 
 #[cfg(feature = "registry-contracts")]
 #[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::borrowed_argument_types, reason = "validator appends findings and requires Vec growth authority"))]

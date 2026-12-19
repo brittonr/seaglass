@@ -2,17 +2,18 @@
 name = "seaglass-nickel-eval"
 version = "0.1.0"
 edition = "2021"
-description = "Seaglass compatibility alias for canonical Radicle Nickel evaluation"
+description = "Exact JSON Nickel evaluation using Radicle's context and imports"
 license.workspace = true
 
 [dependencies]
-radicle-nickel-eval = { package = "nickel-eval", git = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git", rev = "bf16cf223ed3dfe75a28f02ac21ed7891a60bac1" }
+# Cargo needs the advertised namespace ref; Cargo.lock pins this Nickel 2.1 backport's commit.
+radicle-nickel-eval = { package = "nickel-eval", git = "https://seed.radicle.garden/z21miuQLqLwe1HkaMu2mEZy5fdG9F.git", rev = "refs/namespaces/z6MksnXbFoE8zkCkGWhHc8zuxpnEUhrJHv2KECRV4GSv9gkx/refs/tags/seaglass-literal-strings-20261028" }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 nickel-lang = "=2.1.0"
-serde = { workspace = true }
-serde_json = { workspace = true }
 tempfile = "3"

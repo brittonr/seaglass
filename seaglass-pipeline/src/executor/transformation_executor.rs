@@ -76,11 +76,8 @@ pub fn apply_node_transformations(
     }
 }
 
-/// Check if we should use lazy evaluation for these transformations
-/// AIDEV-NOTE: Now always returns true for performance optimization
+/// Always true: every transformation chain runs lazily.
 pub fn should_use_lazy_evaluation(_transformations: &[&Transformation]) -> bool {
-    // AIDEV-NOTE: Always use lazy evaluation to eliminate DataFrame cloning
-    // This provides 60-80% memory reduction and 40-60% faster operations
     true
 }
 

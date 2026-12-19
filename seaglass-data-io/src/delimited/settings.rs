@@ -12,17 +12,24 @@ pub struct CsvConfig {
     pub null_values: Vec<String>,
     /// Whether to truncate ragged lines instead of failing
     pub truncate_ragged_lines: bool,
-    /// Number of rows to use for schema inference (None = all rows)
+    /// Number of rows to use for schema inference (`None` = all rows).
+    /// `Some(0)` is invalid; configured readers return an error before parsing.
     pub schema_inference_rows: Option<usize>,
     /// Whether to try parsing dates automatically
     pub try_parse_dates: bool,
-    /// Comment prefix to skip lines
+    /// Literal UTF-8 prefix of comment lines; `None` or an empty string disables comments.
     pub comment_prefix: Option<String>,
-    /// Whether to perform advanced type inference during CSV import
+    /// Whether to perform advanced type inference during CSV import.
+    /// Selected scalar casts trim surrounding Unicode whitespace; text/mixed columns stay unchanged.
+    /// Boolean strings accept `true`/`false`, `yes`/`no` (ASCII case-insensitive), and `1`/`0`.
+    /// Selected casts reject unconvertible non-null values.
     pub enable_type_inference: bool,
-    /// Number of rows to analyze for type detection (None = same as schema_inference_rows)
+    /// Maximum number of CSV rows to analyze for advanced type detection.
+    /// `None` inherits `schema_inference_rows`; both `None` analyze every row.
+    /// Null rows count toward the limit; `Some(0)` skips advanced type detection.
+    /// Sampling limits type selection only; selected casts validate every value.
     pub type_inference_rows: Option<usize>,
-    /// Minimum confidence threshold for type detection (0.0 to 1.0)
+    /// Minimum confidence to attempt conversion (0.0 to 1.0), not permission to lose data.
     pub type_confidence_threshold: f32,
 }
 
@@ -57,13 +64,13 @@ pub struct CsvDetectionResult {
     pub column_types: Vec<crate::delimited::inference::ColumnTypeInfo>,
     /// Overall confidence score (0.0 to 1.0)
     pub confidence: f32,
-    /// Number of rows analyzed for detection
+    /// Number of nonblank logical CSV records analyzed, including a detected header.
     pub rows_analyzed: usize,
     /// Number of columns detected
     pub columns_detected: usize,
     /// Whether any encoding issues were detected
     pub encoding_issues: bool,
-    /// Sample of the first few rows for preview
+    /// First few encoded logical records; quoted fields may contain newlines.
     pub sample_rows: Vec<String>,
     /// Detected file characteristics
     pub characteristics: CsvCharacteristics,
@@ -91,7 +98,8 @@ impl Default for CsvDetectionResult {
 pub struct CsvCharacteristics {
     /// Whether the file has consistent column counts
     pub consistent_columns: bool,
-    /// Whether the file contains empty lines
+    /// Whether any logical record is empty or whitespace-only.
+    /// Blank lines inside quoted fields are field content, not blank records.
     pub has_empty_lines: bool,
     /// Whether the file uses escape characters
     pub uses_escape_chars: bool,

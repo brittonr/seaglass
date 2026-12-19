@@ -9,6 +9,7 @@ use seaglass_mapping::bridge::nickel_export::generate_export_nickel;
 use seaglass_types::parsed::TransformationType;
 use seaglass_types::pipeline::{OutputMode, Transformation};
 use std::collections::{HashMap, HashSet};
+use std::sync::Once;
 
 struct TransformDef<'a> {
     type_name: &'a str,
@@ -43,6 +44,16 @@ fn params(pairs: &[(&str, &str)]) -> Option<HashMap<String, String>> {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
     )
+}
+
+fn initialize_mapping_registry() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        seaglass_transformations::init::try_init_builtin_transformations()
+            .expect("built-in transformations should initialize");
+        seaglass_mapping::bridge::register_mapping_transformations()
+            .expect("mapping transformations should initialize");
+    });
 }
 
 // --- Nickel structure ---
@@ -162,35 +173,184 @@ fn export_nickel_parse_date() {
         params: params(&[("target_field", "parsed"), ("format", "%m/%d/%Y")]),
     });
     let nickel = generate_export_nickel("N".into(), &[t], &HashSet::new());
-    assert!(nickel.contains("M.parse_date \"date_col\" \"parsed\" \"%m/%d/%Y\""));
+    let doc: serde_json::Value = seaglass_config_nickel::evaluate_mapping_strict_str(&nickel)
+        .expect("date-format export should satisfy the strict mapping contract");
+    assert_eq!(doc["mappings"][0]["target_field"], "parsed");
+    assert_eq!(doc["mappings"][0]["params"]["format"], "%m/%d/%Y");
 }
 
 #[test]
-fn export_nickel_value_map() {
+fn export_nickel_value_map_preserves_typed_keys_and_destination() {
     let t = make_transform(TransformDef {
         type_name: "ValueMap",
         column: "status",
         params: params(&[
-            ("target_field", "status"),
-            ("mappings", r#"{"a":"1"}"#),
-            ("default", "0"),
+            ("target_field", "status_label"),
+            ("mappings", r#"{"a b":"one","quo\"te":"%{unbound}","line\nkey":"value\nnext"}"#),
+            ("default", "unknown"),
         ]),
     });
     let nickel = generate_export_nickel("N".into(), &[t], &HashSet::new());
-    assert!(nickel.contains("M.value_map"));
+    let doc: serde_json::Value = seaglass_config_nickel::evaluate_mapping_strict_str(&nickel)
+        .expect("typed export should evaluate as a strict MappingDocument");
+    let field = &doc["mappings"][0];
+    assert_eq!(field["target_field"], "status_label");
+    assert_eq!(field["params"]["default"], "unknown");
+    let mappings = field["params"]["mappings"]
+        .as_str()
+        .expect("mappings JSON string");
+    let map: serde_json::Value =
+        serde_json::from_str(mappings).expect("typed mappings should be valid JSON");
+    assert_eq!(map["a b"], "one");
+    assert_eq!(map["quo\"te"], "%{unbound}");
+    assert_eq!(map["line\nkey"], "value\nnext");
 }
 
 #[test]
-fn export_nickel_concatenate() {
-    let t = make_transform(TransformDef {
-        type_name: "Concatenate",
-        column: "first,last",
-        params: params(&[("target_field", "full_name"), ("separator", " ")]),
+fn export_nickel_value_map_fallback_preserves_original_wire_parameters() {
+    for params in [
+        params(&[("target_field", "status_label"), ("mappings", r#"{"one":1,"flag":true}"#), ("default", "unknown")]),
+        params(&[("target_field", "status_label"), ("mappings", "{broken%{missing}"), ("default", "unknown")]),
+        params(&[("target_field", "status_label"), ("mappings", r#"{"one":"mapped"}"#)]),
+    ] {
+        let expected = params.clone().expect("case must include parameters");
+        let t = make_transform(TransformDef {
+            type_name: "ValueMap",
+            column: "status",
+            params,
+        });
+        let nickel = generate_export_nickel("N".into(), &[t], &HashSet::new());
+        let doc: serde_json::Value = seaglass_config_nickel::evaluate_mapping_strict_str(&nickel)
+            .expect("raw export should evaluate as a strict MappingDocument");
+        let field = &doc["mappings"][0];
+        assert_eq!(field["target_field"], "status_label");
+        for (key, value) in &expected {
+            if key != "target_field" {
+                assert_eq!(field["params"][key.as_str()], value.as_str());
+            }
+        }
+        assert!(field["params"].get("target_field").is_none());
+        assert_eq!(field["params"].as_object().expect("params record").len(), expected.len() - 1);
+    }
+    let missing = make_transform(TransformDef {
+        type_name: "ValueMap",
+        column: "status",
+        params: params(&[("target_field", "status_label"), ("default", "unknown")]),
     });
-    let nickel = generate_export_nickel("N".into(), &[t], &HashSet::new());
-    assert!(nickel.contains("M.concat"));
-    assert!(nickel.contains("\"first\""));
-    assert!(nickel.contains("\"last\""));
+    let nickel = generate_export_nickel("N".into(), &[missing], &HashSet::new());
+    let raw: serde_json::Value = seaglass_config_nickel::evaluate_str(&nickel)
+        .expect("raw document should not invent missing mappings");
+    assert_eq!(raw["mappings"][0]["target_field"], "status_label");
+    assert!(raw["mappings"][0]["params"].get("mappings").is_none());
+    assert!(
+        seaglass_config_nickel::evaluate_mapping_strict_str::<serde_json::Value>(&nickel)
+            .is_err(),
+        "strict mapping must reject missing mappings"
+    );
+    let extra = make_transform(TransformDef {
+        type_name: "ValueMap",
+        column: "status",
+        params: params(&[
+            ("target_field", "status_label"),
+            ("mappings", "{}"),
+            ("default", "unknown"),
+            ("odd key", "opaque"),
+        ]),
+    });
+    let nickel = generate_export_nickel("N".into(), &[extra], &HashSet::new());
+    let raw: serde_json::Value = seaglass_config_nickel::evaluate_str(&nickel)
+        .expect("unsupported parameters should remain raw Nickel");
+    assert_eq!(raw["mappings"][0]["params"]["odd key"], "opaque");
+    assert!(
+        seaglass_config_nickel::evaluate_mapping_strict_str::<serde_json::Value>(&nickel)
+            .is_err(),
+        "strict MappingDocument must reject unsupported parameters"
+    );
+}
+
+#[test]
+fn exported_raw_value_map_executes_numeric_values_without_inventing_a_default() {
+    initialize_mapping_registry();
+    let transformation = make_transform(TransformDef {
+        type_name: "ValueMap",
+        column: "status",
+        params: params(&[
+            ("target_field", "status_label"),
+            ("mappings", r#"{"active":1}"#),
+        ]),
+    });
+    let source = generate_export_nickel("N".into(), &[transformation], &HashSet::new());
+    let evaluated: serde_json::Value = seaglass_config_nickel::evaluate_mapping_strict_str(&source)
+        .expect("raw numeric ValueMap should pass MappingDocument contracts");
+    let document: seaglass_types::mapping_schema::MappingDocument =
+        serde_json::from_value(evaluated).expect("raw mapping should deserialize");
+    let input = polars::df! { "status" => &["active", "unmapped"] }
+        .expect("create ValueMap rows");
+    let result = seaglass_mapping::executor::MappingExecutor::new(document)
+        .execute(input)
+        .expect("execute raw ValueMap rows");
+    let values: Vec<_> = result
+        .column("status_label")
+        .expect("mapped target field")
+        .str()
+        .expect("mapped target strings")
+        .iter()
+        .collect();
+    assert_eq!(values, vec![Some("1"), Some("unmapped")]);
+
+    let malformed = make_transform(TransformDef {
+        type_name: "ValueMap",
+        column: "status",
+        params: params(&[
+            ("target_field", "status_label"),
+            ("mappings", "{broken%{missing}"),
+        ]),
+    });
+    let source = generate_export_nickel("N".into(), &[malformed], &HashSet::new());
+    let evaluated: serde_json::Value = seaglass_config_nickel::evaluate_mapping_strict_str(&source)
+        .expect("raw malformed JSON should remain a strict document string");
+    let document: seaglass_types::mapping_schema::MappingDocument =
+        serde_json::from_value(evaluated).expect("strict document should deserialize");
+    let input = polars::df! { "status" => &["active"] }.expect("create malformed map source row");
+    assert!(
+        seaglass_mapping::executor::MappingExecutor::new(document)
+            .execute(input)
+            .is_err(),
+        "malformed mappings must fail at execution instead of becoming an empty mapping"
+    );
+}
+
+#[test]
+fn exported_binary_concatenate_preserves_comma_in_source_name_and_executes() {
+    initialize_mapping_registry();
+    let transformation = make_transform(TransformDef {
+        type_name: "Concatenate",
+        column: "first,name",
+        params: params(&[
+            ("other_column", "last"),
+            ("target_field", "full_name"),
+            ("separator", " "),
+        ]),
+    });
+    let nickel = generate_export_nickel("N".into(), &[transformation], &HashSet::new());
+    seaglass_config_nickel::evaluate_mapping_strict_str::<
+        seaglass_types::mapping_schema::MappingDocument,
+    >(&nickel)
+    .expect("exported binary concatenate must satisfy strict mapping");
+    let document = seaglass_mapping::parser::MappingParser::parse(&nickel)
+        .expect("exported mapping must satisfy registry metadata");
+    let input = polars::df! {
+        "first,name" => &["Ada", "Grace"],
+        "last" => &["Lovelace", "Hopper"],
+    }.expect("create binary concatenate rows");
+    let output = seaglass_mapping::executor::MappingExecutor::new(document)
+        .execute(input)
+        .expect("execute exported binary concatenate");
+    let names = output.column("full_name")
+        .expect("mapping output")
+        .str()
+        .expect("UTF-8 names");
+    assert_eq!([names.get(0), names.get(1)], [Some("Ada Lovelace"), Some("Grace Hopper")]);
 }
 
 #[test]
@@ -276,4 +436,35 @@ fn export_nickel_escapes_backslashes_in_column() {
     });
     let nickel = generate_export_nickel("N".into(), &[t], &HashSet::new());
     assert!(nickel.contains(r"path\\to\\col"));
+}
+
+#[test]
+fn serialized_mapping_fill_null_preserves_literal_fields_through_parser_and_executor() {
+    initialize_mapping_registry();
+    let mapping = serde_json::json!({
+        "metadata": {"name": "Literal %{1 + 1}", "version": "1.0"},
+        "source": {"format": "csv"},
+        "target": {"format": "csv"},
+        "mappings": [{
+            "source_field": "Name%{1 + 1}",
+            "target_field": "display",
+            "transformation_type": "FillNull",
+            "params": {"value": "unknown%{1 + 1}"},
+        }],
+    });
+    let nickel = seaglass_config_nickel::mapping_to_nickel_with_stdlib(&mapping)
+        .expect("serialize mapping with literal interpolation");
+    let document = seaglass_mapping::parser::MappingParser::parse(&nickel)
+        .expect("serialized Nickel must satisfy strict contract and registered metadata");
+    let input = polars::df! {
+        "Name%{1 + 1}" => &[Some("Ada"), None],
+    }.expect("create literal-column rows");
+    let output = seaglass_mapping::executor::MappingExecutor::new(document).execute(input)
+        .expect("execute serialized mapping");
+    let names = output.column("display").expect("mapped output column")
+        .str().expect("UTF-8 strings");
+    assert_eq!(
+        [names.get(0), names.get(1)],
+        [Some("Ada"), Some("unknown%{1 + 1}")],
+    );
 }

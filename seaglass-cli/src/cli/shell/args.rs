@@ -33,7 +33,7 @@ pub(super) fn flag(matches: &clap::ArgMatches, argument: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn lib_paths_from_matches(
+pub(crate) fn lib_paths_from_matches(
     matches: &clap::ArgMatches,
 ) -> Outcome<Vec<std::path::PathBuf>> {
     let mut paths: Vec<std::path::PathBuf> = matches
@@ -42,11 +42,16 @@ pub(super) fn lib_paths_from_matches(
         .flatten()
         .map(|vals| vals.map(std::path::PathBuf::from).collect())
         .unwrap_or_default();
-    debug_assert!(paths.iter().all(|path| !path.as_os_str().is_empty()));
 
     for path in &paths {
+        // `--lib-path ''` used to trip a debug assertion (exit 101) before this check.
+        if path.as_os_str().is_empty() {
+            return Err(Error::InvalidRuntimeOptions {
+                reason: "--lib-path must not be empty".to_string(),
+            });
+        }
         if !path.is_dir() {
-            return Err(Error::PipelineConfig {
+            return Err(Error::InvalidRuntimeOptions {
                 reason: format!(
                     "--lib-path '{}' does not exist or is not a directory",
                     path.display()
@@ -55,19 +60,35 @@ pub(super) fn lib_paths_from_matches(
         }
     }
 
-    paths.extend(resolve_env_lib_paths());
+    paths.extend(resolve_env_lib_paths()?);
     debug_assert!(paths.iter().all(|path| path.is_dir()));
     Ok(paths)
 }
 
-fn resolve_env_lib_paths() -> Vec<std::path::PathBuf> {
-    std::env::var("SEAGLASS_LIB_PATH")
+/// Parse `SEAGLASS_LIB_PATH` entries. An empty segment (a stray `:`) is skipped, but a named
+/// entry that is not a directory fails like an invalid `--lib-path`: silently dropping it made a
+/// mistyped environment entry look like a module that vanished.
+fn resolve_env_lib_paths() -> Outcome<Vec<std::path::PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in std::env::var("SEAGLASS_LIB_PATH")
         .unwrap_or_default()
         .split(':')
-        .filter(|path| !path.is_empty())
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_dir())
-        .collect()
+    {
+        if entry.is_empty() {
+            continue;
+        }
+        let path = std::path::PathBuf::from(entry);
+        if !path.is_dir() {
+            return Err(Error::InvalidRuntimeOptions {
+                reason: format!(
+                    "SEAGLASS_LIB_PATH entry '{}' does not exist or is not a directory",
+                    path.display()
+                ),
+            });
+        }
+        paths.push(path);
+    }
+    Ok(paths)
 }
 
 pub(super) fn parse_optional_usize(
@@ -94,7 +115,7 @@ pub(super) fn parse_optional_u32(
         .map_or(Ok(None), |raw| {
             raw.parse::<u32>()
                 .map(Some)
-                .map_err(|error| format!("Invalid {argument} value '{raw}': {error}. Ignoring."))
+                .map_err(|error| format!("Invalid --{argument} value '{raw}': {error}"))
         })
 }
 
@@ -106,7 +127,7 @@ struct ParseNumericInput<'a> {
 fn parse_usize(input: ParseNumericInput<'_>) -> std::result::Result<usize, String> {
     input.raw.parse::<usize>().map_err(|error| {
         format!(
-            "Invalid {} value '{}': {error}. Ignoring.",
+            "Invalid --{} value '{}': {error}",
             input.argument, input.raw
         )
     })
@@ -125,7 +146,7 @@ fn parse_execution_timestamp(
     match chrono::DateTime::parse_from_rfc3339(raw_timestamp) {
         Ok(timestamp) => Ok(Some(timestamp.with_timezone(&chrono::Utc))),
         Err(error) => Err(format!(
-            "Invalid execution-timestamp value '{raw_timestamp}': {error}. Falling back to shell-captured time."
+            "Invalid --execution-timestamp value '{raw_timestamp}': {error}. Use an RFC 3339 timestamp such as 2024-01-01T00:00:00Z"
         )),
     }
 }
@@ -134,4 +155,27 @@ pub(super) fn parse_execution_timestamp_if_present(
     matches: &clap::ArgMatches,
 ) -> std::result::Result<Option<Timestamp>, String> {
     parse_execution_timestamp(matches)
+}
+
+/// Parse the `--on-failure` override into its pipeline enum.
+pub(super) fn validation_failure_mode(
+    matches: &clap::ArgMatches,
+) -> Outcome<Option<seaglass_types::pipeline::config::ValidationFailureMode>> {
+    match matches
+        .try_get_one::<String>("on-failure")
+        .ok()
+        .flatten()
+        .map(String::as_str)
+    {
+        None => Ok(None),
+        Some("keep") => Ok(Some(
+            seaglass_types::pipeline::config::ValidationFailureMode::Keep,
+        )),
+        Some("split") => Ok(Some(
+            seaglass_types::pipeline::config::ValidationFailureMode::Split,
+        )),
+        Some(other) => Err(Error::InvalidArguments {
+            message: format!("--on-failure must be keep or split, got '{other}'"),
+        }),
+    }
 }

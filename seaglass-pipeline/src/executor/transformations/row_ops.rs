@@ -39,6 +39,8 @@ pub(crate) const EXPORT_FORMAT_CSV: &str = "csv";
 pub(crate) const EXPORT_FORMAT_EXCEL: &str = "excel";
 pub(crate) const EXPORT_FORMAT_JSON: &str = "json";
 pub(crate) const EXPORT_FORMAT_PARQUET: &str = "parquet";
+/// Arrow IPC (`arrow`, `.ipc`, `.feather`); native only.
+pub(crate) const EXPORT_FORMAT_ARROW: &str = "arrow";
 
 fn row_count_for_debug(row_count: usize) -> Result<u64, ExecutorError> {
     u64::try_from(row_count).map_err(|_| {
@@ -67,7 +69,6 @@ pub fn apply_filter_transformation(
 ) -> Result<DataFrame, ExecutorError> {
     use crate::debug::TransformationDebugger;
 
-    // AIDEV-NOTE: Filter operates at row level by removing rows that don't match condition
     let condition_expr = get_condition_expr(transformation)?;
 
     let initial_rows = df.height();
@@ -114,6 +115,7 @@ fn parse_optional_bool_param(
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn dataframe_to_json_array_string(df: &DataFrame) -> Result<String, ExecutorError> {
     let mut buffer = std::io::Cursor::new(Vec::new());
     let mut df_clone = df.clone();
@@ -187,6 +189,12 @@ pub fn apply_deduplicate_transformation(
     let params = transformation.params.as_ref().unwrap_or(&empty_params);
     let deduplicate = parse_deduplicate_params(params).map_err(data_param_error)?;
     let unique_keep = deduplicate_keep_strategy(deduplicate.keep);
+    let available: Vec<&str> = df
+        .get_column_names()
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    ensure_deduplicate_columns_exist(&deduplicate.columns, &available)?;
 
     let dataframe = if deduplicate.columns.is_empty() {
         df.lazy()
@@ -198,9 +206,10 @@ pub fn apply_deduplicate_transformation(
             .iter()
             .map(|column| PlSmallStr::from(column.as_str()))
             .collect();
+        // Strict: a misspelled key must fail, not silently dedup on the other keys.
         let selector = Selector::ByName {
             names,
-            strict: false,
+            strict: true,
         };
         df.lazy()
             .unique_stable(Some(selector), unique_keep)
@@ -208,6 +217,22 @@ pub fn apply_deduplicate_transformation(
     };
 
     dataframe.map_err(|e| ExecutorError::TransformationFailed(format!("Deduplicate failed: {e}")))
+}
+
+/// Refuse a deduplicate column the frame does not have with the wording the rest of the
+/// executor uses; Polars' strict selector reported `not found: "x" not found`.
+pub(crate) fn ensure_deduplicate_columns_exist(
+    columns: &[String],
+    available: &[&str],
+) -> Result<(), ExecutorError> {
+    for column in columns {
+        if !available.iter().any(|name| name == column) {
+            return Err(ExecutorError::TransformationFailed(format!(
+                "unable to find column \"{column}\"; valid columns: {available:?}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Validated export configuration extracted from transformation parameters.
@@ -221,9 +246,15 @@ pub struct ExportConfig {
     pub limits: NativeFileSinkLimits,
 }
 
-fn resolve_export_format(params: &HashMap<String, String>) -> String {
+pub(crate) fn resolve_export_format(params: &HashMap<String, String>) -> String {
     match params.get(EXPORT_PARAM_FORMAT) {
-        Some(format) => format.to_lowercase(),
+        // `io.output_format` accepts the Excel extensions as names, so an `Export` that uses
+        // one means Excel too instead of failing as an unsupported export format.
+        Some(format) => match format.to_lowercase().as_str() {
+            "xlsx" | "xls" => EXPORT_FORMAT_EXCEL.to_string(),
+            "ipc" | "feather" => EXPORT_FORMAT_ARROW.to_string(),
+            other => other.to_string(),
+        },
         None => EXPORT_DEFAULT_FORMAT.to_string(),
     }
 }
@@ -248,18 +279,18 @@ fn export_limits_from_params(
 ) -> Result<NativeFileSinkLimits, ExecutorError> {
     let defaults = NativeFileSinkLimits::default();
     Ok(NativeFileSinkLimits {
-        max_rows: parse_optional_usize_param(params, EXPORT_PARAM_MAX_ROWS, defaults.max_rows)?,
-        max_columns: parse_optional_usize_param(
+        max_rows: parse_positive_export_limit(params, EXPORT_PARAM_MAX_ROWS, defaults.max_rows)?,
+        max_columns: parse_positive_export_limit(
             params,
             EXPORT_PARAM_MAX_COLUMNS,
             defaults.max_columns,
         )?,
-        max_schema_fields: parse_optional_usize_param(
+        max_schema_fields: parse_positive_export_limit(
             params,
             EXPORT_PARAM_MAX_SCHEMA_FIELDS,
             defaults.max_schema_fields,
         )?,
-        max_estimated_bytes: parse_optional_usize_param(
+        max_estimated_bytes: parse_positive_export_limit(
             params,
             EXPORT_PARAM_MAX_ESTIMATED_BYTES,
             defaults.max_estimated_bytes,
@@ -267,10 +298,32 @@ fn export_limits_from_params(
     })
 }
 
+fn parse_positive_export_limit(
+    params: &HashMap<String, String>,
+    key: &str,
+    default: usize,
+) -> Result<usize, ExecutorError> {
+    let value = parse_optional_usize_param(params, key, default)?;
+    if value == 0 {
+        return Err(ExecutorError::TransformationFailed(format!(
+            "Export transformation has invalid '{key}' value '0'; expected a positive integer"
+        )));
+    }
+    Ok(value)
+}
+
 fn is_supported_export_format(format: &str) -> bool {
+    // `ipc` and `feather` are the Arrow IPC extensions' names; `resolve_export_format`
+    // maps them to `arrow`, so Export accepts them like `xlsx` for `excel`.
     matches!(
         format,
-        EXPORT_FORMAT_CSV | EXPORT_FORMAT_EXCEL | EXPORT_FORMAT_JSON | EXPORT_FORMAT_PARQUET
+        EXPORT_FORMAT_CSV
+            | EXPORT_FORMAT_EXCEL
+            | EXPORT_FORMAT_JSON
+            | EXPORT_FORMAT_PARQUET
+            | EXPORT_FORMAT_ARROW
+            | "ipc"
+            | "feather"
     )
 }
 
@@ -368,9 +421,13 @@ pub struct ExportSinkRequest<'a> {
     pub config: &'a ExportConfig,
 }
 
-/// Imperative export side-effect boundary.
+/// Imperative export side-effect boundary. Only a successful publication returns
+/// its effective CSV policy; errors must never be recorded as published effects.
 pub trait ExportSink {
-    fn export(&mut self, request: ExportSinkRequest<'_>) -> Result<(), ExecutorError>;
+    fn export(
+        &mut self,
+        request: ExportSinkRequest<'_>,
+    ) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError>;
 }
 
 /// Apply an export transformation to a DataFrame using an explicit side-effect adapter.
@@ -389,7 +446,7 @@ pub(crate) fn export_dataframe_with_sink<S: ExportSink + ?Sized>(
     df: &DataFrame,
     transformation: &Transformation,
     sink: &mut S,
-) -> Result<(), ExecutorError> {
+) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError> {
     let config = build_export_config(transformation)?;
     validate_export_sink_policy(&config, df)?;
     sink.export(ExportSinkRequest {
@@ -414,6 +471,8 @@ pub fn apply_export_transformation(
 /// 1. `transformation.where_clause` (top-level field)
 /// 2. `params["where_clause"]`
 /// 3. `params["condition"]`
+///
+/// More than one non-blank source is refused as ambiguous.
 fn get_condition_expr(transformation: &Transformation) -> Result<Expr, ExecutorError> {
     debug_assert!(
         !transformation.type_name.as_str().trim().is_empty(),
@@ -428,22 +487,35 @@ fn get_condition_expr(transformation: &Transformation) -> Result<Expr, ExecutorE
         "filter parameter keys must not be empty"
     );
 
-    let clause = transformation
+    let top_level = transformation
         .where_clause
         .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| {
-            transformation
-                .params
-                .as_ref()
-                .and_then(|p| p.get("where_clause").or_else(|| p.get("condition")))
-                .map(|s| s.as_str())
-        })
-        .ok_or_else(|| {
-            ExecutorError::TransformationFailed(
-                "Filter requires 'where_clause' field or 'condition' parameter".to_string(),
-            )
-        })?;
+        .filter(|s| !s.trim().is_empty());
+    let params = transformation.params.as_ref();
+    let condition = params
+        .and_then(|p| p.get("condition").map(String::as_str))
+        .filter(|s| !s.trim().is_empty());
+    let alias = params
+        .and_then(|p| p.get("where_clause").map(String::as_str))
+        .filter(|s| !s.trim().is_empty());
+    if condition.is_some() && alias.is_some() {
+        return Err(ExecutorError::TransformationFailed(
+            "Filter parameter 'where_clause': cannot be combined with 'condition'; set only one of them"
+                .to_string(),
+        ));
+    }
+    if top_level.is_some() && (condition.is_some() || alias.is_some()) {
+        return Err(ExecutorError::TransformationFailed(
+            "Filter parameter 'where_clause': cannot be combined with params.condition or params.where_clause; set one predicate"
+                .to_string(),
+        ));
+    }
+
+    let clause = top_level.or(alias).or(condition).ok_or_else(|| {
+        ExecutorError::TransformationFailed(
+            "Filter requires 'where_clause' field or 'condition' parameter".to_string(),
+        )
+    })?;
 
     let adapter = seaglass_sql::WhereClauseAdapter::new();
     adapter.parse_where_clause(clause).map_err(|e| {
@@ -461,6 +533,47 @@ mod tests {
     const SECOND_ROW_VALUE: &str = "bob";
     const OVERSIZE_ROW_LIMIT: &str = "1";
 
+    #[test]
+    fn filter_condition_refuses_conflicting_predicate_sources() {
+        let mut params_conflict = Transformation::new("Filter", "*", "filter");
+        params_conflict.params = Some(HashMap::from([
+            ("condition".to_string(), "id > 0".to_string()),
+            ("where_clause".to_string(), "id > 1".to_string()),
+        ]));
+        let error = get_condition_expr(&params_conflict).expect_err("params conflict");
+        assert!(error.to_string().contains("cannot be combined"), "{error}");
+
+        let mut top_conflict = Transformation::new("Filter", "*", "filter");
+        top_conflict.where_clause = Some("id > 0".to_string());
+        top_conflict.params = Some(HashMap::from([(
+            "condition".to_string(),
+            "id > 1".to_string(),
+        )]));
+        let error = get_condition_expr(&top_conflict).expect_err("top-level conflict");
+        assert!(
+            error
+                .to_string()
+                .contains("params.condition or params.where_clause"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn excel_extension_aliases_resolve_to_the_excel_export_format() {
+        let resolve = |format: &str| {
+            let mut params = HashMap::new();
+            params.insert(EXPORT_PARAM_FORMAT.to_string(), format.to_string());
+            resolve_export_format(&params)
+        };
+
+        for alias in ["excel", "xlsx", "XLSX", "xls", "XLS"] {
+            assert_eq!(resolve(alias), EXPORT_FORMAT_EXCEL, "{alias}");
+        }
+        assert_eq!(resolve("csv"), EXPORT_FORMAT_CSV);
+        assert_eq!(resolve("Parquet"), EXPORT_FORMAT_PARQUET);
+        assert_eq!(resolve("json"), EXPORT_FORMAT_JSON);
+    }
+
     #[derive(Default)]
     struct RecordingExportSink {
         call_count: usize,
@@ -470,12 +583,19 @@ mod tests {
     }
 
     impl ExportSink for RecordingExportSink {
-        fn export(&mut self, request: ExportSinkRequest<'_>) -> Result<(), ExecutorError> {
+        fn export(
+            &mut self,
+            request: ExportSinkRequest<'_>,
+        ) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError>
+        {
             self.call_count = self.call_count.saturating_add(1);
             self.observed_format = Some(request.config.format.clone());
             self.observed_output_path = Some(request.config.output_path.display().to_string());
             self.observed_height = Some(request.dataframe.height());
-            Ok(())
+            Ok(seaglass_platform_core::download::payload::Exported::csv(
+                (),
+                seaglass_platform_core::download::payload::CsvFormulaPolicy::Escape,
+            ))
         }
     }
 
@@ -522,6 +642,18 @@ mod tests {
     }
 
     #[test]
+    fn export_refuses_a_zero_sink_limit() {
+        let transformation = export_transformation_with_row_limit("zero.csv", "0");
+        let error =
+            build_export_config(&transformation).expect_err("a zero Export row limit is invalid");
+        assert!(
+            error.to_string().contains("must be a positive integer")
+                || error.to_string().contains("positive integer"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn export_transformation_with_sink_delegates_after_policy_accepts() {
         let output_path = export_test_output_path("export-policy-accepted");
         remove_test_output_if_present(&output_path);
@@ -560,7 +692,10 @@ mod tests {
         let error = apply_export_transformation_with_sink(input, &transformation, &mut sink)
             .expect_err("oversize export request should fail before shell sink");
 
-        assert!(matches!(error, ExecutorError::MemoryBudgetExceeded { .. }));
+        assert!(matches!(
+            error,
+            ExecutorError::OutputRowLimitExceeded { .. }
+        ));
         assert_eq!(sink.call_count, 0);
         assert!(
             !Path::new(&output_path).exists(),

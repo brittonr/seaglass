@@ -1,6 +1,24 @@
 //! Lowering policy tests.
 
 use super::*;
+
+#[test]
+fn unknown_predicates_lower_to_null_functions() {
+    for (expression, expected) in [
+        ("value IS UNKNOWN", "is_null"),
+        ("value IS NOT UNKNOWN", "is_not_null"),
+    ] {
+        let parsed = parse(expression);
+        let lowered = try_to_validation_expr(&parsed).expect("unknown predicate should lower");
+        match lowered {
+            crate::definitions::ValidationExpression::Function { name, .. } => {
+                assert_eq!(name, expected, "{expression}");
+            }
+            other => panic!("{expression} lowered to {other:?}"),
+        }
+    }
+}
+
 fn parse(expression: &str) -> sqlparser::ast::Expr {
     let dialect = sqlparser::dialect::GenericDialect {};
     let parser = sqlparser::parser::Parser::new(&dialect).try_with_sql(expression);

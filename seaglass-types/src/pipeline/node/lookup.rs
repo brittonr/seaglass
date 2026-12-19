@@ -5,14 +5,13 @@
 
 use crate::common_errors::PipelineError;
 use crate::pipeline::{dag, InputSource, Node};
+use seaglass_kernel::pipeline::NodeId;
 use thiserror::Error;
 
 const BUILT_IN_SOURCE_COUNT: usize = 2;
 const SOURCE_OPTIONS_PER_NODE: usize = 2;
 const ORIGINAL_SOURCE_NAME: &str = "Original";
 const FILE_SOURCE_NAME: &str = "File";
-const UNMATCHED_SOURCE_SUFFIX: &str = " (unmatched)";
-const NODE_ID_PREFIX: &str = "node_";
 const BUILTIN_SOURCE_VALUE_PREFIX: &str = "builtin:";
 const NODE_SOURCE_VALUE_PREFIX: &str = "node:";
 const SOURCE_VALUE_ORIGINAL: &str = "builtin:original";
@@ -23,6 +22,7 @@ const REJECTION_TEXT_SELF_CONNECTION: &str = "A node cannot use itself as an inp
 const REJECTION_TEXT_MISSING_TARGET: &str = "The target node is no longer available";
 const REJECTION_TEXT_MISSING_SOURCE: &str = "The source node is no longer available";
 const REJECTION_TEXT_WOULD_CREATE_CYCLE: &str = "This connection would create a cycle";
+const REJECTION_TEXT_MISSING_SPLIT: &str = "The source node has no ConditionalSplit unmatched output";
 
 /// Errors from pure node lookup operations.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
@@ -44,6 +44,9 @@ pub enum NodeLookupError {
 
     #[error("Source value '{value}' uses unsupported port kind '{kind}'")]
     UnsupportedSourcePortKind { value: String, kind: String },
+
+    #[error("Node '{node_id}' has no ConditionalSplit unmatched output")]
+    UnmatchedWithoutSplit { node_id: String },
 }
 
 /// Stable source selector option: user-facing label plus durable value.
@@ -72,6 +75,7 @@ pub enum NodeConnectionRejectionReason {
     MissingTarget,
     MissingSource,
     WouldCreateCycle,
+    MissingSplit,
 }
 
 impl NodeConnectionRejectionReason {
@@ -89,6 +93,7 @@ impl NodeConnectionRejectionReason {
             Self::MissingTarget => "missing_target",
             Self::MissingSource => "missing_source",
             Self::WouldCreateCycle => "would_create_cycle",
+            Self::MissingSplit => "missing_split",
         }
     }
 
@@ -106,6 +111,7 @@ impl NodeConnectionRejectionReason {
             Self::MissingTarget => REJECTION_TEXT_MISSING_TARGET,
             Self::MissingSource => REJECTION_TEXT_MISSING_SOURCE,
             Self::WouldCreateCycle => REJECTION_TEXT_WOULD_CREATE_CYCLE,
+            Self::MissingSplit => REJECTION_TEXT_MISSING_SPLIT,
         }
     }
 }
@@ -175,14 +181,43 @@ pub fn resolve_input_source_option_from_nodes(
                 )
             })
             .ok_or_else(|| NodeLookupError::NodeNotFound {
-                node_id: node_id.clone(),
+                node_id: node_id.to_string(),
             }),
     }
 }
 
+fn enabled_split(node: &Node) -> Option<&crate::pipeline::Transformation> {
+    let last_enabled = node
+        .transformations
+        .iter()
+        .filter(|transformation| transformation.enabled)
+        .max_by_key(|transformation| transformation.index)?;
+    (last_enabled.type_name == crate::parsed::TransformationType::ConditionalSplit)
+        .then_some(last_enabled)
+}
+
+fn split_branch_label<'a>(node: &'a Node, parameter: &str) -> Option<&'a str> {
+    enabled_split(node)
+        .and_then(|transformation| transformation.params.as_ref())
+        .and_then(|params| params.get(parameter))
+        .map(|label| label.trim())
+        .filter(|label| !label.is_empty())
+}
+
+fn node_has_enabled_split(node_id: &str, nodes: &[Node]) -> bool {
+    nodes
+        .iter()
+        .find(|node| node.id == node_id)
+        .and_then(enabled_split)
+        .is_some()
+}
+
 fn node_source_display_name(input_source: &InputSource, node: &Node) -> String {
     if input_source.is_unmatched() {
-        format!("{}{UNMATCHED_SOURCE_SUFFIX}", node.name)
+        let label = split_branch_label(node, "label_unmatched").unwrap_or("unmatched");
+        format!("{} ({label})", node.name)
+    } else if let Some(label) = split_branch_label(node, "label_matched") {
+        format!("{} ({label})", node.name)
     } else {
         node.name.clone()
     }
@@ -240,6 +275,11 @@ pub fn stable_source_value_to_input_source_from_nodes(
                 node_id: node_id.to_string(),
             });
         }
+        if source.is_unmatched() && !node_has_enabled_split(node_id, nodes) {
+            return Err(NodeLookupError::UnmatchedWithoutSplit {
+                node_id: node_id.to_string(),
+            });
+        }
     }
     Ok(source)
 }
@@ -255,7 +295,18 @@ fn legacy_display_name_to_node_source(
     display_name: &str,
     nodes: &[Node],
 ) -> Result<InputSource, NodeLookupError> {
-    let mut matches = nodes.iter().filter(|node| node.name == display_name);
+    let mut matches = nodes.iter().filter_map(|node| {
+        let matched = node_source_display_name(&InputSource::Node(node.id.clone()), node);
+        let unmatched = node_has_enabled_split(&node.id, nodes)
+            .then(|| node_source_display_name(&InputSource::NodeUnmatched(node.id.clone()), node));
+        if matched == display_name {
+            Some(InputSource::Node(node.id.clone()))
+        } else if unmatched.as_deref() == Some(display_name) {
+            Some(InputSource::NodeUnmatched(node.id.clone()))
+        } else {
+            None
+        }
+    });
     let Some(first) = matches.next() else {
         return Err(NodeLookupError::DisplayNameNotFound {
             display_name: display_name.to_string(),
@@ -268,7 +319,7 @@ fn legacy_display_name_to_node_source(
         });
     }
 
-    Ok(InputSource::Node(first.id.clone()))
+    Ok(first)
 }
 
 #[cfg_attr(
@@ -312,24 +363,17 @@ fn parse_node_source_value(value: &str) -> Result<InputSource, NodeLookupError> 
         .ok_or_else(|| NodeLookupError::MalformedSourceValue {
             value: value.to_string(),
         })?;
-    let Some((node_id, kind)) = remainder.split_once(':') else {
+    let Some((node_id, kind)) = remainder.rsplit_once(':') else {
         return Err(NodeLookupError::MalformedSourceValue {
             value: value.to_string(),
         });
     };
-    if node_id.is_empty() {
-        return Err(NodeLookupError::MissingSourceNodeId {
-            value: value.to_string(),
-        });
-    }
-    if kind.contains(':') {
-        return Err(NodeLookupError::MalformedSourceValue {
-            value: value.to_string(),
-        });
-    }
+    let node_id = NodeId::try_from(node_id).map_err(|_| NodeLookupError::MissingSourceNodeId {
+        value: value.to_string(),
+    })?;
     match kind {
-        SOURCE_VALUE_KIND_MATCHED => Ok(InputSource::Node(node_id.to_string())),
-        SOURCE_VALUE_KIND_UNMATCHED => Ok(InputSource::NodeUnmatched(node_id.to_string())),
+        SOURCE_VALUE_KIND_MATCHED => Ok(InputSource::Node(node_id)),
+        SOURCE_VALUE_KIND_UNMATCHED => Ok(InputSource::NodeUnmatched(node_id)),
         _ => Err(NodeLookupError::UnsupportedSourcePortKind {
             value: value.to_string(),
             kind: kind.to_string(),
@@ -426,21 +470,37 @@ fn connection_rejection_reason(
     input_source: &InputSource,
     nodes: &[Node],
 ) -> Option<NodeConnectionRejectionReason> {
-    if target_node_id.is_empty() || !nodes.iter().any(|node| node.id == target_node_id) {
-        return Some(NodeConnectionRejectionReason::MissingTarget);
+    let Some(source_node_id) = input_source.get_node_id() else {
+        return (!nodes.iter().any(|node| node.id == target_node_id))
+            .then_some(NodeConnectionRejectionReason::MissingTarget);
+    };
+    let reason = connection_rejection_reason_for_node_id(target_node_id, source_node_id, nodes);
+    if reason.is_some() {
+        return reason;
     }
+    if input_source.is_unmatched() && !node_has_enabled_split(source_node_id, nodes) {
+        return Some(NodeConnectionRejectionReason::MissingSplit);
+    }
+    None
+}
 
-    let source_node_id = input_source.get_node_id()?;
-    if source_node_id == target_node_id {
-        return Some(NodeConnectionRejectionReason::SelfConnection);
+fn connection_rejection_reason_for_node_id(
+    target_node_id: &str,
+    source_node_id: &str,
+    nodes: &[Node],
+) -> Option<NodeConnectionRejectionReason> {
+    if !nodes.iter().any(|node| node.id == target_node_id) {
+        return Some(NodeConnectionRejectionReason::MissingTarget);
     }
     if !nodes.iter().any(|node| node.id == source_node_id) {
         return Some(NodeConnectionRejectionReason::MissingSource);
     }
+    if source_node_id == target_node_id {
+        return Some(NodeConnectionRejectionReason::SelfConnection);
+    }
     if dag::has_cycle(nodes, source_node_id, target_node_id) {
         return Some(NodeConnectionRejectionReason::WouldCreateCycle);
     }
-
     None
 }
 
@@ -491,16 +551,12 @@ pub fn can_use_as_input_source_from_nodes(
     potential_source_id: &str,
     nodes: &[Node],
 ) -> bool {
-    if !potential_source_id.starts_with(NODE_ID_PREFIX) {
-        return connection_rejection_reason(node_id, &InputSource::Original, nodes).is_none();
+    if matches!(potential_source_id, "original" | "file" | "Original" | "File")
+        && !nodes.iter().any(|node| node.id == potential_source_id)
+    {
+        return nodes.iter().any(|node| node.id == node_id);
     }
-
-    connection_rejection_reason(
-        node_id,
-        &InputSource::Node(potential_source_id.to_string()),
-        nodes,
-    )
-    .is_none()
+    connection_rejection_reason_for_node_id(node_id, potential_source_id, nodes).is_none()
 }
 
 /// Return execution order as node indices for explicit nodes.
@@ -537,12 +593,12 @@ mod tests {
     const DUPLICATE_NODE_NAME: &str = "Duplicate";
     const RENAMED_NODE_NAME: &str = "Renamed";
     const LEGACY_AVAILABLE_SOURCE_COUNT: usize = 2;
-    const DUPLICATE_SOURCE_OPTION_COUNT: usize = 6;
+    const DUPLICATE_SOURCE_OPTION_COUNT: usize = 4;
     const BUILTIN_CANDIDATE_COUNT: usize = 2;
     const DEPENDENT_CANDIDATE_COUNT: usize = 6;
 
     fn node(id: &str, name: &str, input_source: InputSource) -> Node {
-        let mut node = Node::new(id, name);
+        let mut node = Node::new(NodeId::try_from(id).expect("valid fixture ID"), name);
         node.input_source = input_source;
         node
     }
@@ -553,7 +609,7 @@ mod tests {
             node(
                 TRANSFORM_NODE_ID,
                 TRANSFORM_NODE_NAME,
-                InputSource::Node(FILTER_NODE_ID.to_string()),
+                InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
             ),
         ]
     }
@@ -581,7 +637,7 @@ mod tests {
         let original = resolve_input_source_name_from_nodes(&InputSource::Original, &nodes);
         let file = resolve_input_source_name_from_nodes(&InputSource::File, &nodes);
         let node = resolve_input_source_name_from_nodes(
-            &InputSource::Node(FILTER_NODE_ID.to_string()),
+            &InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
             &nodes,
         );
 
@@ -596,12 +652,12 @@ mod tests {
         let original = resolve_input_source_option_from_nodes(&InputSource::Original, &nodes)
             .expect("original option should resolve");
         let matched = resolve_input_source_option_from_nodes(
-            &InputSource::Node(FILTER_NODE_ID.to_string()),
+            &InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
             &nodes,
         )
         .expect("matched node option should resolve");
         let unmatched = resolve_input_source_option_from_nodes(
-            &InputSource::NodeUnmatched(FILTER_NODE_ID.to_string()),
+            &InputSource::NodeUnmatched(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
             &nodes,
         )
         .expect("unmatched node option should resolve");
@@ -614,9 +670,95 @@ mod tests {
     }
 
     #[test]
+    fn unmatched_source_option_uses_the_split_branch_label() {
+        let mut nodes = dependent_nodes();
+        let mut split = crate::pipeline::Transformation::new("ConditionalSplit", "", "");
+        split.params = Some(std::collections::HashMap::from([(
+            "label_unmatched".to_string(),
+            "minors".to_string(),
+        )]));
+        nodes[0].transformations.push(split);
+
+        let unmatched = resolve_input_source_option_from_nodes(
+            &InputSource::NodeUnmatched(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
+            &nodes,
+        )
+        .expect("unmatched node option should resolve");
+
+        assert_eq!(unmatched.label, "Filter (minors)");
+    }
+
+    #[test]
+    fn stable_unmatched_source_requires_a_split() {
+        let nodes = dependent_nodes();
+        let error = stable_source_value_to_input_source_from_nodes(
+            &stable_source_value_from_input_source(&InputSource::NodeUnmatched(
+                NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"),
+            )),
+            &nodes,
+        )
+        .expect_err("a node without a split has no unmatched source");
+        assert!(matches!(
+            error,
+            NodeLookupError::UnmatchedWithoutSplit { .. }
+        ));
+    }
+
+    #[test]
+    fn legacy_unmatched_display_name_requires_a_split() {
+        let nodes = dependent_nodes();
+        let error = display_name_to_source_id_from_nodes("Filter (unmatched)", &nodes)
+            .expect_err("a node without a split has no unmatched source");
+        assert!(matches!(error, NodeLookupError::DisplayNameNotFound { .. }));
+    }
+
+    #[test]
+    fn legacy_display_names_resolve_split_branch_labels() {
+        let mut nodes = dependent_nodes();
+        let mut split = crate::pipeline::Transformation::new("ConditionalSplit", "", "");
+        split.params = Some(std::collections::HashMap::from([
+            ("label_matched".to_string(), "adults".to_string()),
+            ("label_unmatched".to_string(), "minors".to_string()),
+        ]));
+        nodes[0].transformations.push(split);
+
+        assert_eq!(
+            display_name_to_source_id_from_nodes("Filter (adults)", &nodes),
+            Ok(InputSource::Node(
+                NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")
+            ))
+        );
+        assert_eq!(
+            display_name_to_source_id_from_nodes("Filter (minors)", &nodes),
+            Ok(InputSource::NodeUnmatched(
+                NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")
+            ))
+        );
+    }
+
+    #[test]
+    fn matched_source_option_uses_the_split_branch_label() {
+        let mut nodes = dependent_nodes();
+        let mut split = crate::pipeline::Transformation::new("ConditionalSplit", "", "");
+        split.params = Some(std::collections::HashMap::from([(
+            "label_matched".to_string(),
+            "adults".to_string(),
+        )]));
+        nodes[0].transformations.push(split);
+
+        let matched = resolve_input_source_option_from_nodes(
+            &InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
+            &nodes,
+        )
+        .expect("matched node option should resolve");
+
+        assert_eq!(matched.label, "Filter (adults)");
+    }
+
+    #[test]
     fn rejects_missing_node_source() {
         let error = resolve_input_source_name_from_nodes(
-            &InputSource::Node(MISSING_NODE_ID.to_string()),
+            &InputSource::Node(NodeId::try_from(MISSING_NODE_ID).expect("valid fixture ID")),
             &dependent_nodes(),
         )
         .expect_err("missing node should fail closed");
@@ -639,12 +781,19 @@ mod tests {
 
         assert_eq!(original, Ok(InputSource::Original));
         assert_eq!(file, Ok(InputSource::File));
-        assert_eq!(node, Ok(InputSource::Node(FILTER_NODE_ID.to_string())));
+        assert_eq!(node, Ok(InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"))));
     }
 
     #[test]
     fn stable_source_values_parse_builtins_matched_and_unmatched() {
-        let nodes = dependent_nodes();
+        let mut nodes = dependent_nodes();
+        nodes[0]
+            .transformations
+            .push(crate::pipeline::Transformation::new(
+                "ConditionalSplit",
+                "",
+                "",
+            ));
         let original = source_selection_to_input_source_from_nodes(SOURCE_VALUE_ORIGINAL, &nodes);
         let file = source_selection_to_input_source_from_nodes(SOURCE_VALUE_FILE, &nodes);
         let matched = source_selection_to_input_source_from_nodes("node:node_1:matched", &nodes);
@@ -653,18 +802,71 @@ mod tests {
 
         assert_eq!(original, Ok(InputSource::Original));
         assert_eq!(file, Ok(InputSource::File));
-        assert_eq!(matched, Ok(InputSource::Node(FILTER_NODE_ID.to_string())));
+        assert_eq!(matched, Ok(InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"))));
         assert_eq!(
             unmatched,
-            Ok(InputSource::NodeUnmatched(FILTER_NODE_ID.to_string()))
+            Ok(InputSource::NodeUnmatched(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")))
         );
     }
+    #[test]
+    fn stable_source_selector_round_trips_colon_bearing_node_id() {
+        let source_id = "node_1:unmatched";
+        let mut splitter = node(source_id, "Splitter", InputSource::Original);
+        splitter
+            .transformations
+            .push(crate::pipeline::Transformation::new(
+                "ConditionalSplit",
+                "",
+                "",
+            ));
+        let nodes = vec![
+            splitter,
+            node(CONSUMER_NODE_ID, "Consumer", InputSource::Original),
+        ];
+        let selected = InputSource::NodeUnmatched(NodeId::try_from(source_id).expect("valid fixture ID"));
+        let value = stable_source_value_from_input_source(&selected);
+
+        assert_eq!(value, "node:node_1:unmatched:unmatched");
+        assert_eq!(
+            stable_source_value_to_input_source_from_nodes(&value, &nodes),
+            Ok(selected)
+        );
+        assert_eq!(
+            stable_source_value_to_input_source_from_nodes("node:node_1:unmatched:matched", &nodes),
+            Ok(InputSource::Node(NodeId::try_from(source_id).expect("valid fixture ID")))
+        );
+    }
+
+    #[test]
+    fn stable_source_selector_rejects_missing_id_and_invalid_roles() {
+        let nodes = dependent_nodes();
+        assert_eq!(
+            stable_source_value_to_input_source_from_nodes("node::matched", &nodes),
+            Err(NodeLookupError::MissingSourceNodeId {
+                value: "node::matched".to_string(),
+            })
+        );
+        assert_eq!(
+            stable_source_value_to_input_source_from_nodes("node:node_1", &nodes),
+            Err(NodeLookupError::MalformedSourceValue {
+                value: "node:node_1".to_string(),
+            })
+        );
+        assert_eq!(
+            stable_source_value_to_input_source_from_nodes("node:node_1:unknown", &nodes),
+            Err(NodeLookupError::UnsupportedSourcePortKind {
+                value: "node:node_1:unknown".to_string(),
+                kind: "unknown".to_string(),
+            })
+        );
+    }
+
 
     #[test]
     fn stable_source_values_survive_node_rename() {
         let mut nodes = dependent_nodes();
         let stable_value =
-            stable_source_value_from_input_source(&InputSource::Node(FILTER_NODE_ID.to_string()));
+            stable_source_value_from_input_source(&InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")));
         nodes
             .iter_mut()
             .find(|node| node.id == FILTER_NODE_ID)
@@ -673,7 +875,7 @@ mod tests {
 
         let source = source_selection_to_input_source_from_nodes(&stable_value, &nodes);
 
-        assert_eq!(source, Ok(InputSource::Node(FILTER_NODE_ID.to_string())));
+        assert_eq!(source, Ok(InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"))));
     }
 
     #[test]
@@ -694,9 +896,72 @@ mod tests {
         assert!(sources.contains(&FILE_SOURCE_NAME.to_string()));
         assert!(sources.contains(&ORIGINAL_SOURCE_NAME.to_string()));
         assert!(!sources.contains(&TRANSFORM_NODE_NAME.to_string()));
-        assert!(!sources.contains(&format!("{TRANSFORM_NODE_NAME}{UNMATCHED_SOURCE_SUFFIX}")));
+        assert!(!sources.contains(&format!("{TRANSFORM_NODE_NAME} (unmatched)")));
         assert!(!sources.contains(&FILTER_NODE_NAME.to_string()));
         assert_eq!(sources.len(), LEGACY_AVAILABLE_SOURCE_COUNT);
+    }
+
+    #[test]
+    fn unmatched_candidates_require_the_split_to_be_final() {
+        let mut nodes = dependent_nodes();
+        let mut split = crate::pipeline::Transformation::new("ConditionalSplit", "", "");
+        split.index = 0;
+        let mut later = crate::pipeline::Transformation::new("UpperCase", "name", "");
+        later.index = 1;
+        nodes[0].transformations.extend([split, later]);
+
+        let unmatched = input_source_candidates_from_nodes(1, &nodes)
+            .into_iter()
+            .find(|candidate| {
+                candidate.input_source
+                    == InputSource::NodeUnmatched(
+                        NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"),
+                    )
+            })
+            .expect("unmatched candidate should be present");
+        assert!(!unmatched.available);
+        assert_eq!(
+            unmatched.rejection_reason,
+            Some(NodeConnectionRejectionReason::MissingSplit)
+        );
+    }
+
+    #[test]
+    fn unmatched_candidates_require_a_split_source() {
+        let nodes = dependent_nodes();
+        let unmatched = input_source_candidates_from_nodes(1, &nodes)
+            .into_iter()
+            .find(|candidate| {
+                candidate.input_source
+                    == InputSource::NodeUnmatched(
+                        NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"),
+                    )
+            })
+            .expect("unmatched candidate should be present");
+        assert!(!unmatched.available);
+        assert_eq!(
+            unmatched.rejection_reason,
+            Some(NodeConnectionRejectionReason::MissingSplit)
+        );
+
+        let mut split_nodes = dependent_nodes();
+        split_nodes[0]
+            .transformations
+            .push(crate::pipeline::Transformation::new(
+                "ConditionalSplit",
+                "",
+                "",
+            ));
+        let unmatched = input_source_candidates_from_nodes(1, &split_nodes)
+            .into_iter()
+            .find(|candidate| {
+                candidate.input_source
+                    == InputSource::NodeUnmatched(
+                        NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"),
+                    )
+            })
+            .expect("unmatched candidate should be present");
+        assert!(unmatched.available);
     }
 
     #[test]
@@ -714,7 +979,7 @@ mod tests {
         let upstream = candidates
             .iter()
             .find(|candidate| {
-                candidate.input_source == InputSource::Node(FILTER_NODE_ID.to_string())
+                candidate.input_source == InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"))
             })
             .expect("upstream candidate should be present");
 
@@ -730,13 +995,13 @@ mod tests {
         let self_candidate = candidates
             .iter()
             .find(|candidate| {
-                candidate.input_source == InputSource::Node(FILTER_NODE_ID.to_string())
+                candidate.input_source == InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID"))
             })
             .expect("self candidate should be present");
         let cycle_candidate = candidates
             .iter()
             .find(|candidate| {
-                candidate.input_source == InputSource::Node(TRANSFORM_NODE_ID.to_string())
+                candidate.input_source == InputSource::Node(NodeId::try_from(TRANSFORM_NODE_ID).expect("valid fixture ID"))
             })
             .expect("cycle candidate should be present");
 
@@ -765,12 +1030,12 @@ mod tests {
         let nodes = dependent_nodes();
         let missing_source = connection_candidate_from_input_source(
             TRANSFORM_NODE_ID,
-            InputSource::Node(MISSING_NODE_ID.to_string()),
+            InputSource::Node(NodeId::try_from(MISSING_NODE_ID).expect("valid fixture ID")),
             &nodes,
         );
         let missing_target = connection_candidate_from_input_source(
             MISSING_NODE_ID,
-            InputSource::Node(FILTER_NODE_ID.to_string()),
+            InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
             &nodes,
         );
 
@@ -799,18 +1064,18 @@ mod tests {
             node(
                 TRANSFORM_NODE_ID,
                 TRANSFORM_NODE_NAME,
-                InputSource::Node(FILTER_NODE_ID.to_string()),
+                InputSource::Node(NodeId::try_from(FILTER_NODE_ID).expect("valid fixture ID")),
             ),
             node(
                 CONSUMER_NODE_ID,
                 "Consumer",
-                InputSource::Node(TRANSFORM_NODE_ID.to_string()),
+                InputSource::Node(NodeId::try_from(TRANSFORM_NODE_ID).expect("valid fixture ID")),
             ),
         ];
 
         let candidate = connection_candidate_from_input_source(
             FILTER_NODE_ID,
-            InputSource::Node(CONSUMER_NODE_ID.to_string()),
+            InputSource::Node(NodeId::try_from(CONSUMER_NODE_ID).expect("valid fixture ID")),
             &nodes,
         );
 
@@ -899,6 +1164,24 @@ mod tests {
             TRANSFORM_NODE_ID,
             &nodes,
         ));
+    }
+
+    #[test]
+    fn arbitrary_nonempty_node_ids_require_real_graph_nodes() {
+        let nodes = vec![
+            node("legacy-process", "Legacy", InputSource::Original),
+            node("consumer", "Consumer", InputSource::Original),
+        ];
+        assert!(can_use_as_input_source_from_nodes("consumer", "legacy-process", &nodes));
+        assert!(!can_use_as_input_source_from_nodes("consumer", "unknown-process", &nodes));
+        assert_eq!(
+            stable_source_value_to_input_source_from_nodes("node: :matched", &nodes),
+            Err(NodeLookupError::MissingSourceNodeId { value: "node: :matched".to_string() })
+        );
+        assert_eq!(
+            stable_source_value_to_input_source_from_nodes("node:unknown-process:matched", &nodes),
+            Err(NodeLookupError::NodeNotFound { node_id: "unknown-process".to_string() })
+        );
     }
 
     #[test]

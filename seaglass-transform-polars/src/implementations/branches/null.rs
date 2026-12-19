@@ -60,6 +60,8 @@ impl TransformationDefinition for ConditionalNullTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        reject_unknown_branch_params(params, &["condition"])?;
+        reject_blank_condition(params)?;
         if !params.contains_key("condition") {
             return Err(ParamValidationError::MissingParameter(
                 "condition".to_string(),

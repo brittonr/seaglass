@@ -2,7 +2,7 @@
 
 #![allow(dead_code)]
 use dioxus::prelude::*;
-use seaglass_ui::components::button::{Button, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonVariant};
 use seaglass_validation_viewmodel::validation_editor_models::ValidationRule;
 use seaglass_validation_viewmodel::validation_editor_models::ValidationRuleDef;
 use seaglass_viewmodel::display::format_helpers::format_condition;

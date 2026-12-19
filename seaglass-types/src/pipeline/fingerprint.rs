@@ -147,7 +147,7 @@ impl Pipeline {
             .iter()
             .map(|node| {
                 Ok(NodeFingerprint {
-                    node_id: node.id.clone(),
+                    node_id: node.id.to_string(),
                     fingerprint: ContentFingerprint::try_for_value(&canonical_node(node))?,
                 })
             })
@@ -198,7 +198,7 @@ fn compatibility_identity(pipeline: &Pipeline) -> PipelineIdentity {
         .pipeline
         .iter()
         .map(|node| NodeFingerprint {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
             fingerprint: ContentFingerprint::for_value(&canonical_node(node)),
         })
         .collect();
@@ -231,7 +231,7 @@ fn validation_fingerprints(
         .iter()
         .map(|validation| {
             Ok(ValidationFingerprint {
-                node_id: node.id.clone(),
+                node_id: node.id.to_string(),
                 index: validation.index,
                 fingerprint: ContentFingerprint::try_for_value(&canonical_validation(validation))?,
             })
@@ -243,7 +243,7 @@ fn compatibility_validation_fingerprints(node: &Node) -> Vec<ValidationFingerpri
     node.validations
         .iter()
         .map(|validation| ValidationFingerprint {
-            node_id: node.id.clone(),
+            node_id: node.id.to_string(),
             index: validation.index,
             fingerprint: ContentFingerprint::for_value(&canonical_validation(validation)),
         })
@@ -300,7 +300,7 @@ fn canonical_validation(validation: &Validation) -> CanonicalValidation<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pipeline::{Position, Transformation};
+    use crate::pipeline::{NodeId, Position, Transformation};
 
     #[test]
     fn metadata_and_ui_state_do_not_change_pipeline_identity() {
@@ -376,7 +376,7 @@ mod tests {
 
     fn sample_pipeline() -> Pipeline {
         let mut pipeline = Pipeline::new();
-        let mut node = Node::new("node_1", "Display name");
+        let mut node = Node::new(NodeId::try_from("node_1").expect("valid fixture ID"), "Display name");
         node.transformations
             .push(Transformation::new("uppercase", "customer", "Uppercase customer").with_index(0));
         node.validations.push(

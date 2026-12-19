@@ -1,6 +1,5 @@
 impl RuleCollectionService {
     /// Batch import multiple rule files into collections with an explicit timestamp.
-    /// Tiger Style: Control flow in parent, processing logic in helpers.
     pub fn batch_import_at(
         &mut self,
         request: BatchImportRequest<'_>,

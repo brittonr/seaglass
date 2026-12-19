@@ -196,7 +196,7 @@ fn make_transform(spec: TransformSpec<'_>) -> Transformation {
 fn build_simple_pipeline() -> Pipeline {
     let mut pipeline = Pipeline::new();
 
-    let mut node = Node::new(NODE_ID, NODE_LABEL);
+    let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_LABEL);
     node.input_source = InputSource::Original;
     node.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_NAME,

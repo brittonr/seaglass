@@ -210,14 +210,13 @@ mod tests {
 
     const REPORT_PATH: &str = "report.json";
     const RECEIPT_PATH: &str = "receipt.json";
-    const NODE_ID: &str = "node";
     const RUNTIME_REASON: &str = "runtime failed";
     const VALIDATION_DETAILS: &str = "invalid pipeline";
     const OUTPUT_PATH: &str = "out.csv";
 
     fn runtime_exit_code() -> i32 {
         determine_exit_code(&Error::ExecutionFailure {
-            node_id: NODE_ID.to_string(),
+            stage: crate::cli::errors::FailedStage::Execution,
             reason: RUNTIME_REASON.to_string(),
         })
     }

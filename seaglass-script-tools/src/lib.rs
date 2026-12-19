@@ -25,13 +25,19 @@ pub(crate) fn assert_source_file_path(path: &str) {
 }
 
 pub mod advisory {
+    #[path = "example/pipeline/advisory.rs"]
+    pub mod example_pipeline_loop;
     pub mod review;
 }
+pub use advisory::example_pipeline_loop as advisory_example_pipeline_loop;
 pub use advisory::review as advisory_review;
+
+pub mod agent_text;
 
 pub mod architecture {
     pub mod dependency_guard;
     pub mod services_retirement;
+    pub mod source_rules;
     pub mod validation_core_boundary;
     pub mod registry {
         pub mod connectors {
@@ -53,26 +59,6 @@ pub mod benchmark {
 }
 
 pub mod dogfood {
-    pub(crate) const CLI_INPUT: &str = "name\nalice\nbob\n";
-    pub(crate) const CLI_PIPELINE: &str = r#"{
-  io = {
-    delimiter = ",", has_header = true,
-    input_files = ["input.csv"], input_format = "csv",
-    output_file = "output.csv", output_format = "csv"
-  },
-  metadata = {
-    author = "dogfood", created_at = "2025-01-01T00:00:00Z",
-    description = "generated CLI contract fixture"
-  },
-  pipeline = [{
-    id = "node_1", input_source = "Original", name = "uppercase",
-    transformations = [{
-      column = "name", description = "uppercase", enabled = true,
-      index = 0, type = "UpperCase"
-    }]
-  }],
-  version = "0.1.0"
-}"#;
     pub mod vm {
         pub mod app {
             pub mod matrix;
@@ -104,6 +90,7 @@ pub use cairn::policy::cli::compatibility as cairn_policy_cli_compatibility;
 pub use cairn::sync::archive::hygiene as cairn_sync_archive_hygiene;
 #[path = "changed/test/selection.rs"]
 pub mod changed_test_selection;
+pub mod changelog_entry;
 #[path = "checked/view.rs"]
 pub mod checked_view;
 #[path = "clean/head/verification/checkpoint.rs"]
@@ -138,6 +125,18 @@ pub mod css {
 }
 pub mod coverage {
     pub mod ratchet;
+}
+pub mod example {
+    pub mod fixture {
+        pub mod coverage;
+    }
+    pub mod surface {
+        pub mod classification;
+    }
+    pub mod true_e2e_demo {
+        pub mod exports;
+        pub mod packet;
+    }
 }
 #[path = "dogfood/browser/matrix.rs"]
 pub mod dogfood_browser_matrix;
@@ -183,11 +182,11 @@ pub mod inventory;
 #[path = "live/external/integration/gates.rs"]
 pub mod live_external_integration_gates;
 pub mod markers;
+#[path = "generated/mutation_oracle_policy.rs"]
+pub mod mutation_oracle_policy;
 pub mod openspec {
     pub mod lifecycle;
 }
-#[path = "nickel/facade/imports.rs"]
-pub mod nickel_facade_imports;
 pub mod octet {
     pub mod policy;
     pub mod precommit {
@@ -236,6 +235,7 @@ pub mod retry {
 }
 #[path = "review/evidence/hygiene.rs"]
 pub mod review_evidence_hygiene;
+pub mod rustfmt_ratchet;
 #[path = "steel/comparison/readiness.rs"]
 pub mod steel_comparison_readiness;
 pub mod stress {

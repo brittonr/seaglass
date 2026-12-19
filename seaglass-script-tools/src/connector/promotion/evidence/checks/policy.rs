@@ -122,16 +122,7 @@ pub(super) const S3_RAW_NAMESPACE_MARKERS: &[&str] = &[
     "raw_object_key",
 ];
 
-pub(super) const S3_REQUIRED_DOC_MARKERS: &[&str] = &[
-    "data lake catalog integration",
-    "broad bucket enumeration",
-    "root scans",
-    "raw access keys",
-    "production_supported=false",
-    "eligible_for_promotion=true",
-];
-
-pub(super) const S3_FORBIDDEN_DOC_MARKERS: &[&str] = &[
+pub(super) const S3_FORBIDDEN_FIXTURE_MARKERS: &[&str] = &[
     "access_key=",
     "secret_access_key",
     "session_token=",

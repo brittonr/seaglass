@@ -47,7 +47,6 @@ pub fn select_mapping_transformations(
 // =============================================================================
 
 /// Maximum number of source or target columns the canvas will display.
-/// Tiger Style: fixed upper bound to prevent unbounded computation.
 const MAX_CANVAS_COLUMNS: usize = 200;
 
 /// Default row height in pixels for field items in the canvas.

@@ -22,30 +22,20 @@ type HashMap<K, V> = std::collections::HashMap<K, V>;
 fn require_boolean(value: AdapterValue) -> Result<bool> {
     match value {
         AdapterValue::Boolean(b) => Ok(b),
-        AdapterValue::Null
-        | AdapterValue::Integer(_)
+        // A validation predicate is satisfied only when it is true; SQL NULL is a violation.
+        AdapterValue::Null => Ok(false),
+        AdapterValue::Integer(_)
+        | AdapterValue::Unsigned(_) | AdapterValue::Unsigned128(_)
         | AdapterValue::Float(_)
         | AdapterValue::String(_)
         | AdapterValue::Date(_)
         | AdapterValue::DateTime(_)
+        | AdapterValue::Time(_)
+        | AdapterValue::Struct(_)
         | AdapterValue::List(_) => Err(ExpressionError::TypeMismatch(
             "Validation expression must return boolean".to_string(),
         )),
     }
-}
-
-/// Convert a SQL LIKE pattern to an anchored regex while escaping regex metacharacters.
-fn validation_like_pattern_to_regex(pattern: &str) -> String {
-    let mut regex_pattern = String::from("^");
-    for ch in pattern.chars() {
-        match ch {
-            '%' => regex_pattern.push_str(".*"),
-            '_' => regex_pattern.push('.'),
-            _ => regex_pattern.push_str(&regex::escape(&ch.to_string())),
-        }
-    }
-    regex_pattern.push('$');
-    regex_pattern
 }
 
 /// Bundles the repeated evaluation parameters (row data, context, recursion depth)
@@ -56,7 +46,7 @@ struct EvalFrame<'a> {
     depth: u32,
 }
 
-/// Tiger Style: fixed recursion bound for user-authored validation expressions.
+/// Fixed recursion bound for user-authored validation expressions.
 pub const MAX_VALIDATION_EXPRESSION_DEPTH: u32 = 64;
 
 const MAX_PRECOMPUTED_CONTEXT_VALUES: usize = 1_000;

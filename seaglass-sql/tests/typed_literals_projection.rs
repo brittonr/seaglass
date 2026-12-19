@@ -57,6 +57,32 @@ fn date_literal_compares_against_date_column() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
+fn cast_date_layouts_follow_documented_inference() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut engine, events) = sample_engine()?;
+    engine.register_table("events", &events)?;
+    let result = engine.execute_sql(
+        "select CAST('01/02/2024' AS DATE) as day_first, \
+                CAST('2024/01/02' AS DATE) as year_first, \
+                CAST('01.02.2024' AS DATE) as dotted, \
+                CAST('01/02/24' AS DATE) as short_year from events limit 1",
+    )?;
+    let row = result
+        .get_row(0)
+        .map_err(|error| format!("first row: {error}"))?;
+    let values: Vec<String> = row.0.iter().map(ToString::to_string).collect();
+    assert_eq!(values, ["2024-02-01", "2024-01-02", "2024-02-01", "0024-02-01"]);
+
+    let error = engine
+        .execute_sql("select CAST('03/25/2024' AS DATE) as month_first from events limit 1")
+        .expect_err("a month-first slashed date must fail day-first inference");
+    assert!(
+        error.to_string().contains("Invalid date format"),
+        "unexpected error: {error}"
+    );
+    Ok(())
+}
+
+#[test]
 fn timestamp_literal_translates_to_datetime() -> Result<(), Box<dyn std::error::Error>> {
     let (mut engine, events) = sample_engine()?;
     engine.register_table("events", &events)?;
@@ -76,20 +102,16 @@ fn timestamp_literal_translates_to_datetime() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
-fn unsupported_typed_literal_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+fn time_typed_literal_is_supported() -> Result<(), Box<dyn std::error::Error>> {
     let (mut engine, events) = sample_engine()?;
     engine.register_table("events", &events)?;
-    let result = engine.execute_sql("select TIME '10:30:00' as v from events limit 1");
-    match result {
-        Err(error) => {
-            assert!(
-                error.to_string().contains("TIME"),
-                "error must name the unsupported type: {error}"
-            );
-            Ok(())
-        }
-        Ok(_) => Err("TIME literal must fail closed but the query succeeded".into()),
-    }
+    let result = engine.execute_sql("select TIME '10:30:00' as v from events limit 1")?;
+    assert_eq!(result.height(), 1);
+    assert_eq!(
+        result.column("v")?.dtype(),
+        &polars::prelude::DataType::Time
+    );
+    Ok(())
 }
 
 #[test]

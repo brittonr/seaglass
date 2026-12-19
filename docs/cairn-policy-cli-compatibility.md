@@ -1,6 +1,6 @@
 # Cairn policy CLI compatibility
 
-The generated policy bundle is at `cairn-policy/generated/cairn-policy.json`. This public checkout does not distribute private lifecycle packages. The `.cairn/` native layout described by the compatibility wrapper applies only when an operator supplies a separate lifecycle workspace; it is not a prerequisite for ordinary product use.
+Seaglass stores native lifecycle content under `.cairn/`. The generated policy bundle is at `cairn-policy/generated/cairn-policy.json`.
 
 The repository flake pins the compatible Cairn source. Do not use an ambient host `cairn` binary for lifecycle work.
 

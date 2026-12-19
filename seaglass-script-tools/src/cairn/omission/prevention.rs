@@ -1,6 +1,5 @@
-const METRICS_DOC: &str = "docs/review-metrics-omission-prevention.md";
 const ACTIVE_CHANGES_DIR: &str = ".cairn/changes";
-const SUCCESS_MESSAGE: &str = "cairn omission prevention ok: metrics traceability evidence";
+const SUCCESS_MESSAGE: &str = "cairn omission prevention ok: active change traceability";
 const TASK_FILE_NAME: &str = "tasks.md";
 const DESIGN_FILE_NAME: &str = "design.md";
 const REQUIREMENT_REFERENCE_MARKER: &str = "r[";
@@ -21,7 +20,6 @@ const REQUIRED_DESIGN_MARKERS: &[&str] = &[
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    pub metrics_doc: &'static str,
     pub active_changes_checked: usize,
     pub task_files_checked: usize,
     pub design_files_checked: usize,
@@ -86,13 +84,11 @@ pub fn check(repo_root: &std::path::Path) -> Result<Report, Error> {
     }
 
     Ok(Report {
-        metrics_doc: METRICS_DOC,
         active_changes_checked: changes.len(),
         task_files_checked,
         design_files_checked,
     })
 }
-
 
 fn active_changes(repo_root: &std::path::Path) -> Result<Vec<std::path::PathBuf>, Error> {
     debug_assert!(!repo_root.as_os_str().is_empty());

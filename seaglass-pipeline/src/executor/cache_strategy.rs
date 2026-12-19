@@ -125,7 +125,7 @@ pub fn try_cache_lookup(
             CacheDebugger::log_key_generation(&node.id, 0, 0);
             match cache
                 .lookup(&CacheLookupRequest {
-                    node_id: node.id.clone(),
+                    node_id: node.id.to_string(),
                     input_hash: hashes.current_input_hash,
                     config_hash: hashes.config_hash,
                     now_secs,

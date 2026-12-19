@@ -15,7 +15,7 @@ mod tests {
     const TARGET_NODE_ID: &str = "target";
 
     fn node(id: &str) -> Node {
-        Node::new(id, id)
+        Node::new((id).try_into().expect("valid fixture ID"), id)
     }
 
     fn two_node_pipeline() -> Vec<Node> {

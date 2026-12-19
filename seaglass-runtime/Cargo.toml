@@ -10,11 +10,16 @@ workspace = true
 
 [dependencies]
 seaglass-pipeline = { path = "../seaglass-pipeline" }
+seaglass-platform-core = { path = "../seaglass-platform-core" }
 seaglass-kernel = { path = "../seaglass-kernel" }
+seaglass-registry-model = { path = "../seaglass-registry-model" }
 seaglass-types = { path = "../seaglass-types" }
 chrono = { workspace = true }
 polars = { workspace = true }
 thiserror = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+seaglass-plugin-host = { path = "../seaglass-plugin-host" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 seaglass-platform = { path = "../seaglass-platform" }
@@ -22,9 +27,11 @@ serde_json = { workspace = true }
 
 [features]
 default = []
+no-sample-data = []
 steel-engine = ["seaglass-pipeline/steel-engine"]
 
 [dev-dependencies]
 seaglass-runtime-fixtures = { path = "../test-support/seaglass-runtime-fixtures" }
 tempfile = "3.10"
+csv = "1.3.0"
 serde_json = { workspace = true }

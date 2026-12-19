@@ -21,14 +21,14 @@ impl BatchConverter {
         self
     }
 
-    /// Convert multiple DataFrames to CSV strings in parallel.
-    pub fn to_csv_strings(
+    /// Convert multiple DataFrames to CSV exports with formula-policy metadata.
+    pub fn to_csv_exports(
         &self,
         dataframes: &[DataFrame],
-    ) -> DataFrameConversionResult<Vec<String>> {
+    ) -> DataFrameConversionResult<Vec<Exported<String>>> {
         dataframes
             .iter()
-            .map(|dataframe| dataframe.to_csv_string(self.separator_ascii))
+            .map(|dataframe| dataframe.to_csv_export(self.separator_ascii))
             .collect()
     }
 

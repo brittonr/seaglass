@@ -45,18 +45,19 @@ impl super::FileImportService {
         )
     }
 
-    pub(super) fn ensure_native_excel_path_is_xlsx(
+    pub(super) fn ensure_native_excel_path_is_supported(
         file_path: &str,
     ) -> Result<(), super::FileImportError> {
         let extension = std::path::Path::new(file_path)
             .extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase);
-        if extension.as_deref() == Some("xlsx") {
+            .and_then(|extension| extension.to_str());
+        if extension.is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("xlsx") || extension.eq_ignore_ascii_case("xls")
+        }) {
             Ok(())
         } else {
             Err(super::FileImportError::UnsupportedFormat(
-                "only native .xlsx Excel sources are supported; legacy .xls and macro-enabled .xlsm workbooks remain unsupported".to_string(),
+                "only native .xlsx and bounded BIFF .xls Excel sources are supported; .xlsm is unsupported".to_string(),
             ))
         }
     }

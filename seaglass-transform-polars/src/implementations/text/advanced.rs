@@ -37,7 +37,7 @@ impl TransformationDefinition for RemoveNonAlphanumericTransformation {
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
         // Use map for proper regex replacement with null handling
-        Ok(col(&args.column).map(
+        Ok(crate::implementations::text::common::text_source(&args.column).map(
             |s| {
                 let chunked_array = s.str()?;
                 // Use cached regex to remove all non-alphanumeric characters.
@@ -55,10 +55,9 @@ impl TransformationDefinition for RemoveNonAlphanumericTransformation {
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        // No parameters to validate
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -88,7 +87,7 @@ impl TransformationDefinition for NormalizeWhitespaceTransformation {
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
         // Use custom function for proper whitespace normalization with regex
-        Ok(col(&args.column).map(
+        Ok(crate::implementations::text::common::text_source(&args.column).map(
             |s| {
                 let chunked_array = s.str()?;
                 // Use cached regex to replace all whitespace sequences with one space.
@@ -108,9 +107,8 @@ impl TransformationDefinition for NormalizeWhitespaceTransformation {
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        // No parameters to validate
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }

@@ -96,9 +96,10 @@ fn matches_becomes_similar_to(tc: hegel::TestCase) {
     tc.assume(!col.contains('\'') && !col.is_empty());
     // Filter out identifiers that contain MATCHES as a substring
     tc.assume(!col.to_uppercase().contains("MATCHES"));
-    // Backticks are normalized before MATCHES, so a backtick in the column
-    // name swallows the MATCHES keyword into the quoted identifier
+    // An opening backtick or double quote swallows the rest of the statement
+    // into the quoted identifier, so the keyword is legitimately untouched
     tc.assume(!col.contains('`'));
+    tc.assume(!col.contains('"'));
     let pattern = tc.draw(text().min_size(1).max_size(20));
     tc.assume(!pattern.contains('\''));
 
@@ -121,8 +122,9 @@ fn in_brackets_become_parens(tc: hegel::TestCase) {
     tc.assume(!col.contains('[') && !col.contains(']') && !col.contains('\''));
     // Filter out identifiers ending with IN
     tc.assume(!col.to_uppercase().ends_with("IN"));
-    // Backticks swallow everything until the next backtick
+    // Backticks and double quotes swallow everything until the closing quote
     tc.assume(!col.contains('`'));
+    tc.assume(!col.contains('"'));
 
     let vals: Vec<i32> = tc.draw(vecs(integers::<i32>()).min_size(1).max_size(5));
     let val_str = vals

@@ -29,19 +29,10 @@ impl PolarsMappingBackend {
     ) -> Result<LazyFrame, MappingExecutorError> {
         let mut result = dataframe;
         let mut select_exprs = Vec::with_capacity(plan.transform_intents().len());
-        let mut existing_columns = result
-            .collect_schema()?
-            .iter()
-            .map(|(name, _)| name.to_string())
-            .collect::<Vec<_>>();
 
         for intent in plan.transform_intents() {
             let expr = TransformGenerator::generate_polars_expr_from_intent(intent)?;
             select_exprs.push(expr);
-
-            if !existing_columns.contains(&intent.target_field) {
-                existing_columns.push(intent.target_field.clone());
-            }
         }
 
         if !select_exprs.is_empty() {
@@ -66,21 +57,26 @@ impl PolarsMappingBackend {
 }
 
 fn apply_validation(
-    dataframe: LazyFrame,
+    mut dataframe: LazyFrame,
     validation: &ValidationConfig,
 ) -> Result<LazyFrame, MappingExecutorError> {
-    debug_assert!(
-        validation
-            .validation_rules
-            .as_ref()
-            .is_none_or(|rules| !rules.is_empty()),
-        "validation rules should not be empty if present"
-    );
 
+    let mut existing_columns = if matches!(validation.on_error, ErrorHandling::Fail)
+        && validation.validation_rules.as_ref().is_some_and(|rules| !rules.is_empty())
+    {
+        dataframe
+            .collect_schema()?
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     let mut result = dataframe;
+    let mut fail_flags = Vec::new();
 
     if let Some(rules) = &validation.validation_rules {
-        for rule in rules {
+        for (index, rule) in rules.iter().enumerate() {
             let validation_expr = create_validation_expr(rule)?;
 
             match validation.on_error {
@@ -88,8 +84,13 @@ fn apply_validation(
                     result = result.filter(validation_expr);
                 }
                 ErrorHandling::Fail => {
-                    result =
-                        result.with_column(validation_expr.alias(format!("_valid_{}", rule.field)));
+                    let mut flag = format!("_seaglass_valid_{index}");
+                    while existing_columns.contains(&flag) {
+                        flag.push('_');
+                    }
+                    existing_columns.push(flag.clone());
+                    result = result.with_column(validation_expr.alias(&flag));
+                    fail_flags.push((flag, rule.field.clone()));
                 }
                 ErrorHandling::Default => {
                     let default_lit = default_value_lit(rule)?;
@@ -103,7 +104,32 @@ fn apply_validation(
         }
     }
 
-    Ok(result)
+    if fail_flags.is_empty() {
+        return Ok(result);
+    }
+
+    // Keep checks before target projection and block pushdowns across this
+    // materialization boundary so even lazy consumers cannot skip invalid rows.
+    let optimizations = OptFlags::default()
+        & !OptFlags::PROJECTION_PUSHDOWN
+        & !OptFlags::PREDICATE_PUSHDOWN
+        & !OptFlags::SLICE_PUSHDOWN;
+    Ok(result.map(
+        move |dataframe| {
+            for (flag, field) in &fail_flags {
+                let values = dataframe.column(flag)?.bool()?;
+                if values.null_count() > 0 || !values.all() {
+                    return Err(PolarsError::ComputeError(
+                        format!("mapping validation failed for field `{field}`").into(),
+                    ));
+                }
+            }
+            Ok(dataframe)
+        },
+        optimizations,
+        None,
+        Some("seaglass mapping validation"),
+    ))
 }
 
 fn create_validation_expr(rule: &ValidationRule) -> Result<Expr, MappingExecutorError> {
@@ -114,7 +140,6 @@ fn create_validation_expr(rule: &ValidationRule) -> Result<Expr, MappingExecutor
         MappingCheckType::Regex => regex_validation_expr(&column_expr, rule)?,
         MappingCheckType::Range => range_validation_expr(&column_expr, rule)?,
         MappingCheckType::Length => length_validation_expr(&column_expr, rule)?,
-        MappingCheckType::Type => lit(true),
     };
 
     Ok(expr)

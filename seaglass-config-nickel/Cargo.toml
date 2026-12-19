@@ -15,14 +15,19 @@ registry-contracts = ["dep:regex", "dep:seaglass-registry-model", "dep:seaglass-
 
 [dependencies]
 regex = { workspace = true, optional = true }
+seaglass-kernel = { path = "../seaglass-kernel" }
 seaglass-nickel-eval = { path = "../seaglass-nickel-eval" }
 seaglass-registry-model = { path = "../seaglass-registry-model", optional = true }
 seaglass-types = { path = "../seaglass-types", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tempfile = "3"
+
 [dev-dependencies]
 tempfile = "3"
+seaglass-types = { path = "../seaglass-types" }
 
 [lints]
 workspace = true

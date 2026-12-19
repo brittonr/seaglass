@@ -44,7 +44,10 @@ struct GraphNodeSpec<'a> {
 }
 
 fn make_project() -> seaglass_document::project::ProjectDocument {
-    seaglass_document::project::ProjectDocument::new()
+    must_ok(
+        seaglass_document::project::ProjectDocument::new(),
+        "create empty project",
+    )
 }
 
 fn materialize_cached(

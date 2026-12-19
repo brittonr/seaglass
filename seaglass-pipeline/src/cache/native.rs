@@ -245,7 +245,6 @@ fn atomic_cache_file(
     Ok(())
 }
 
-// AIDEV-NOTE: Parquet format with optional Snappy compression for efficient cache storage
 /// Imperative shell: write a DataFrame to a Parquet file.
 fn write_parquet_file(
     path: &std::path::Path,
@@ -359,7 +358,6 @@ impl PipelineCache {
         })
     }
 
-    // AIDEV-NOTE: Cache key combines node ID, input data hash, and config hash for uniqueness
     /// Get cache key for a node.
     fn get_cache_key(node_id: &str, input_hash: u64, config_hash: u64) -> CacheKey {
         cache_key_from_parts(CacheKeyParts {
@@ -514,7 +512,6 @@ impl PipelineCache {
         persist_metadata(&self.metadata, &self.metadata_path)
     }
 
-    // AIDEV-NOTE: LRU-style cache eviction when size limit exceeded - removes oldest entries first
     /// Clean up old or oversized cache entries.
     /// Orchestrator: uses pure eviction policy, then performs I/O to remove files.
     fn cleanup_if_needed(&mut self) -> Result<(), CacheError> {
@@ -638,11 +635,36 @@ impl CachePort for NativeCacheAdapter {
                 reason: format!("cache artifact '{}' is missing", key.as_str()),
             });
         }
-        let data = read_parquet_file(&cache_path, self.cache.config.compress).map_err(|error| {
-            CachePortError::AdapterFailure {
-                reason: format!("native cache payload read failed: {error}"),
+        let data = match read_parquet_file(&cache_path, self.cache.config.compress) {
+            Ok(data) => data,
+            Err(CacheError::Polars(error)) if is_malformed_parquet_error(&error) => {
+                let metadata = fs::metadata(&cache_path).map_err(|io_error| {
+                    CachePortError::AdapterFailure {
+                        reason: format!("native cache payload metadata read failed: {io_error}"),
+                    }
+                })?;
+                if !metadata.is_file() {
+                    return Err(CachePortError::AdapterFailure {
+                        reason: format!(
+                            "native cache artifact '{}' is not a regular file",
+                            key.as_str()
+                        ),
+                    });
+                }
+                self.cache.cache_misses = self.cache.cache_misses.saturating_add(1);
+                return Ok(CacheLookupOutcome::Corrupt {
+                    reason: format!(
+                        "native cache artifact '{}' is malformed: {error}",
+                        key.as_str()
+                    ),
+                });
             }
-        })?;
+            Err(error) => {
+                return Err(CachePortError::AdapterFailure {
+                    reason: format!("native cache payload read failed: {error}"),
+                });
+            }
+        };
         let table =
             crate::backend::polars::data_frame_to_runtime_table(&data).map_err(|error| {
                 CachePortError::AdapterFailure {
@@ -706,6 +728,25 @@ impl CachePort for NativeCacheAdapter {
     }
 }
 
+/// Polars 0.55.2 erases its ParquetError variant when converting to PolarsError:
+/// OutOfSpec becomes a ComputeError with this prefix. Exclude its conversions
+/// from I/O and allocation failures; those are operational errors, not cache
+/// corruption. Other Polars errors also remain operational errors.
+fn is_malformed_parquet_error(error: &PolarsError) -> bool {
+    match error {
+        PolarsError::ComputeError(message) => message
+            .as_ref()
+            .strip_prefix("parquet: File out of specification: ")
+            .is_some_and(|detail| {
+                !detail.starts_with("underlying IO error:") && !detail.starts_with("OOM:")
+            }),
+        PolarsError::Context { error, .. } | PolarsError::ExprContext { error, .. } => {
+            is_malformed_parquet_error(error)
+        }
+        _ => false,
+    }
+}
+
 fn native_adapter_error(error: CacheError) -> CachePortError {
     CachePortError::AdapterFailure {
         reason: error.to_string(),
@@ -746,6 +787,9 @@ mod tests {
     const PATH_INPUT_HASH: u64 = 10;
     const PATH_CONFIG_HASH: u64 = 20;
     const EXPECTED_PATH_KEY: &str = "_nested_.._.._outside_10_20";
+    const TYPED_ROW_COUNT: usize = 1;
+    const TYPED_DAY: i32 = 19_000;
+    const TYPED_COUNT: i32 = 7;
 
     #[test]
     fn future_timestamp_is_not_expired() {
@@ -898,6 +942,93 @@ mod tests {
             })
             .count();
         assert_eq!(temp_count, 0);
+    }
+
+    #[test]
+    fn native_adapter_roundtrip_preserves_frame_dtypes() {
+        let tmp = TempDir::new().unwrap();
+        let mut adapter = NativeCacheAdapter::new(test_cache_config(&tmp, CACHE_EXPIRATION_SECS))
+            .expect("native cache adapter should initialize");
+        let day = Series::new("day".into(), [TYPED_DAY])
+            .cast(&DataType::Date)
+            .expect("day column casts to Date");
+        let data = DataFrame::new(
+            TYPED_ROW_COUNT,
+            vec![
+                day.into(),
+                Series::new("count".into(), [TYPED_COUNT]).into(),
+            ],
+        )
+        .expect("typed dataframe should build");
+        let table = crate::backend::polars::data_frame_to_runtime_table(&data)
+            .expect("typed dataframe should wrap as runtime table");
+
+        adapter
+            .write(CachePortWriteRequest {
+                node_id: NODE_ID.to_string(),
+                input_hash: INPUT_HASH,
+                config_hash: CONFIG_HASH,
+                output_hash: OUTPUT_HASH,
+                now_secs: WRITE_TIMESTAMP_SECS,
+                artifact: CacheArtifact {
+                    table,
+                    provenance: None,
+                },
+            })
+            .expect("typed cache write should succeed");
+        let outcome = adapter
+            .lookup(&CacheLookupRequest {
+                node_id: NODE_ID.to_string(),
+                input_hash: INPUT_HASH,
+                config_hash: CONFIG_HASH,
+                now_secs: HIT_NOW_SECS,
+            })
+            .expect("typed cache lookup should succeed");
+        let artifact = match outcome {
+            CacheLookupOutcome::Hit(artifact) => artifact,
+            other => panic!("expected cache hit, got {other:?}"),
+        };
+        let cached = crate::backend::polars::runtime_table_to_data_frame(artifact.table)
+            .expect("cached table should unwrap to its frame");
+
+        assert_eq!(cached.dtypes(), data.dtypes());
+        assert!(cached.equals_missing(&data));
+    }
+
+    #[test]
+    fn native_adapter_preserves_payload_read_io_failures() {
+        let tmp = TempDir::new().expect("cache tempdir");
+        let mut adapter = NativeCacheAdapter::new(test_cache_config(&tmp, CACHE_EXPIRATION_SECS))
+            .expect("native cache adapter should initialize");
+        let data = df!("value" => [1_i64]).expect("test dataframe");
+        adapter
+            .cache
+            .put_with_provenance_at(
+                NODE_ID,
+                INPUT_HASH,
+                CONFIG_HASH,
+                OUTPUT_HASH,
+                &data,
+                None,
+                WRITE_TIMESTAMP_SECS,
+            )
+            .expect("cache write");
+        let key = PipelineCache::get_cache_key(NODE_ID, INPUT_HASH, CONFIG_HASH);
+        let artifact = cache_artifact_path(&adapter.cache.config.cache_dir, key.as_str())
+            .expect("safe artifact path");
+        fs::remove_file(&artifact).expect("remove artifact");
+        fs::create_dir(&artifact).expect("replace artifact with unreadable directory");
+
+        let result = adapter.lookup(&CacheLookupRequest {
+            node_id: NODE_ID.to_string(),
+            input_hash: INPUT_HASH,
+            config_hash: CONFIG_HASH,
+            now_secs: HIT_NOW_SECS,
+        });
+        assert!(
+            matches!(result, Err(CachePortError::AdapterFailure { .. })),
+            "filesystem read failure must not be classified as corrupt: {result:?}"
+        );
     }
 
     fn test_cache_config(tmp: &TempDir, expiration_seconds: u64) -> CacheConfig {

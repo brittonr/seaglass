@@ -541,7 +541,7 @@ pub fn node_durable_snapshot_from_node(
     node: &seaglass_types::pipeline::Node,
 ) -> NodeDurableSnapshot {
     NodeDurableSnapshot {
-        node_id: node.id.clone(),
+        node_id: node.id.to_string(),
         label: node.name.clone(),
         input_source: node.input_source.display_string(),
         join_source: node

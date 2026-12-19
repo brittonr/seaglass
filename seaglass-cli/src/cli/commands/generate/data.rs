@@ -1,3 +1,5 @@
+use crate::cli::shell::destinations::{admit_requested_files, RequestedFile};
+use seaglass_platform_core::download::payload::{CsvFormulaPolicy, Exported};
 use seaglass_sample_data_provider::synthetic_data;
 
 type Error = crate::cli::errors::Error;
@@ -19,6 +21,7 @@ struct Options {
     mode: synthetic_data::SyntheticGenerationMode,
     out_path: std::path::PathBuf,
     summary_path: Option<std::path::PathBuf>,
+    overwrite: bool,
 }
 
 impl Options {
@@ -39,6 +42,7 @@ struct Summary {
     rows: usize,
     mode: synthetic_data::SyntheticGenerationMode,
     output_format: String,
+    csv_formula_policy: CsvFormulaPolicy,
     columns: Vec<String>,
     warnings: Vec<synthetic_data::SyntheticGenerationWarning>,
     output: String,
@@ -46,34 +50,13 @@ struct Summary {
 
 pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
     let options = extract_options(matches)?;
-    let has_schema_path = options.schema_path.is_some();
-    let has_pipeline_path = options.pipeline_path.is_some();
-    assert_ne!(has_schema_path, has_pipeline_path);
-    assert_eq!(
-        usize::from(has_schema_path).saturating_add(usize::from(has_pipeline_path)),
-        1
-    );
-    let (spec, inference_warnings) = load_spec(&options)?;
-    let request = synthetic_data::SyntheticGenerationRequest {
-        spec: spec.clone(),
-        seed: options.seed,
-        rows: options.rows,
-        mode: options.mode,
-    };
-    let result = synthetic_data::generate_synthetic_dataset(request).map_err(
-        |error| Error::InvalidArguments {
-            message: error.to_string(),
-        },
-    )?;
-    let bytes = synthetic_data::synthetic_dataset_to_csv(&spec, &result.rows)
-        .map_err(|error| Error::OutputWrite {
-            path: options.out_path.clone(),
-            source: Box::new(std::io::Error::other(error.to_string())),
-        })?;
-    write_output(&options.out_path, &bytes)?;
+    validate_output_paths(&options)?;
+    // Refuse both destinations before publishing either: writing `--out` and then failing on an
+    // existing `--summary-json` left a new CSV beside the error.
+    ensure_destinations_absent(&options)?;
+    let (result, bytes) = generate(&options)?;
+    write_output(&options.out_path, &bytes.content, options.overwrite)?;
 
-    let mut warnings = inference_warnings;
-    warnings.extend(result.summary.warnings.iter().cloned());
     let generation_summary = result.summary;
     let summary = Summary {
         dataset: generation_summary.dataset,
@@ -82,15 +65,30 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
         rows: generation_summary.rows,
         mode: generation_summary.mode,
         output_format: CSV_FORMAT_LABEL.to_string(),
+        csv_formula_policy: bytes
+            .csv_formula_policy
+            .expect("CSV export declares its formula policy"),
         columns: generation_summary.columns,
-        warnings,
+        warnings: generation_summary.warnings,
         output: options.out_path.display().to_string(),
     };
     write_summary(&options, &summary)?;
-    println!(
+    if options.summary_path.is_some() {
+        // With --summary-json the summary (and its warnings) goes only to the file; surface the
+        // warnings on stderr so a run that fell back to a default column does not look clean.
+        for warning in &summary.warnings {
+            eprintln!(
+                "Warning: {}",
+                crate::cli::results::console::escape_control_chars(&warning.message)
+            );
+        }
+    }
+    // Stdout carries the machine-readable summary when --summary-json is
+    // absent, so the human confirmation belongs on stderr.
+    eprintln!(
         "[OK] Generated {} synthetic rows at {}",
         summary.rows,
-        options.out_path.display()
+        crate::cli::results::console::escape_control_chars(&options.out_path.display().to_string())
     );
     Ok(())
 }
@@ -123,11 +121,10 @@ fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
     Ok(Options {
         pipeline_path,
         schema_path,
-        import_paths: matches
-            .get_many::<String>("lib-path")
-            .map(|values| values.map(std::path::PathBuf::from).collect())
-            .unwrap_or_default(),
-        rows: parse_usize(matches, "rows", DEFAULT_ROWS)?,
+        // Reuse the shared resolution so --lib-path is validated and
+        // SEAGLASS_LIB_PATH applies here exactly as it does to pipeline runs.
+        import_paths: crate::cli::shell::args::lib_paths_from_matches(matches)?,
+        rows: parse_rows(matches)?,
         seed: parse_u64(matches, "seed", DEFAULT_SEED)?,
         mode: matches
             .get_one::<String>("mode")
@@ -135,54 +132,105 @@ fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
             .unwrap_or("valid")
             .parse()
             .map_err(
-                |error: synthetic_data::SyntheticDataError| {
-                    Error::InvalidArguments {
-                        message: error.to_string(),
-                    }
+                |error: synthetic_data::SyntheticDataError| Error::InvalidArguments {
+                    message: error.to_string(),
                 },
             )?,
         out_path,
         summary_path: matches
             .get_one::<String>("summary-json")
             .map(std::path::PathBuf::from),
+        overwrite: matches.get_flag("overwrite"),
     })
 }
 
-fn load_spec(
+fn generate(
     options: &Options,
-) -> Result<(
-    synthetic_data::SyntheticDatasetSpec,
-    Vec<synthetic_data::SyntheticGenerationWarning>,
-)> {
-    let has_schema_path = options.schema_path.is_some();
-    let has_pipeline_path = options.pipeline_path.is_some();
-    assert_ne!(has_schema_path, has_pipeline_path);
-    assert_eq!(
-        usize::from(has_schema_path).saturating_add(usize::from(has_pipeline_path)),
-        1
-    );
+) -> Result<(synthetic_data::SyntheticGenerationResult, Exported<Vec<u8>>)> {
     if let Some(schema_path) = &options.schema_path {
-        let bytes = std::fs::read(schema_path).map_err(|error| Error::PipelineLoad {
-            path: schema_path.clone(),
-            source: Box::new(error),
+        let bytes =
+            std::fs::read(schema_path).map_err(|error| Error::read_failure(schema_path, error))?;
+        let spec = serde_json::from_slice::<synthetic_data::SyntheticDatasetSpec>(
+            crate::cli::commands::strip_utf8_bom(&bytes),
+        )
+        .map_err(|error| Error::InvalidArguments {
+            message: format!("invalid --schema file '{}': {error}", schema_path.display()),
         })?;
-        let spec = serde_json::from_slice::<synthetic_data::SyntheticDatasetSpec>(&bytes)?;
-        return Ok((spec, Vec::new()));
+        let result = synthetic_data::generate_synthetic_dataset(
+            synthetic_data::SyntheticGenerationRequest {
+                spec: spec.clone(),
+                seed: options.seed,
+                rows: options.rows,
+                mode: options.mode,
+            },
+        )
+        .map_err(|error| Error::InvalidArguments {
+            message: error.to_string(),
+        })?;
+        // The in-memory writer only fails on schema/data problems (escaped header collisions,
+        // formula-policy conflicts), so report them as invalid configuration rather than an
+        // output-write failure that names a file nothing has tried to write yet.
+        let csv =
+            synthetic_data::synthetic_dataset_to_csv(&spec, &result.rows).map_err(|error| {
+                Error::InvalidArguments {
+                    message: error.to_string(),
+                }
+            })?;
+        return Ok((result, csv));
     }
 
-    let Some(pipeline_path) = options.pipeline_path.as_ref() else {
-        return Err(Error::InvalidArguments {
+    let pipeline_path = options
+        .pipeline_path
+        .as_ref()
+        .ok_or_else(|| Error::InvalidArguments {
             message: "provide --pipeline when --schema is absent".to_string(),
-        });
-    };
+        })?;
+    // A missing --pipeline file is a missing file (exit 2), as for a run and as --schema
+    // already reports; a load failure in an existing file stays a configuration error.
+    if !pipeline_path.is_file() {
+        return Err(crate::cli::errors::Error::pipeline_load(
+            pipeline_path.clone(),
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "pipeline file does not exist or is not a regular file",
+            ),
+        ));
+    }
     let pipeline =
         seaglass_pipeline_io::service::load_pipeline_file(pipeline_path, &options.import_paths)
             .map_err(|error| Error::PipelineConfig {
-                reason: error.to_string(),
+                // An unresolved Nickel import is a missing `--lib-path`, as for a run.
+                reason: crate::cli::pipeline::execution::import_hint(error.to_string()),
             })?;
-    Ok(synthetic_data::infer_synthetic_dataset_spec_from_pipeline_adapter(
+    let fixture = synthetic_data::generate_synthetic_dataset_from_pipeline_adapter(
         &pipeline,
-    ))
+        options.seed,
+        options.rows,
+        options.mode,
+    )
+    .map_err(|error| Error::InvalidArguments {
+        message: error.to_string(),
+    })?;
+    Ok((fixture.generation, fixture.csv))
+}
+
+/// Maximum rows one `generate-data` invocation materializes.
+///
+/// The generator builds every row in memory before it writes the CSV, and the tool exists
+/// for local fixtures. The bound matches the default execution sink row limit, so a
+/// mistyped `--rows 100000000` fails instead of filling the heap and the disk.
+const MAX_GENERATE_ROWS: usize = 1_000_000;
+
+fn parse_rows(matches: &clap::ArgMatches) -> Result<usize> {
+    let rows = parse_usize(matches, "rows", DEFAULT_ROWS)?;
+    if rows > MAX_GENERATE_ROWS {
+        return Err(Error::InvalidArguments {
+            message: format!(
+                "--rows {rows} exceeds the maximum {MAX_GENERATE_ROWS} generated rows; generate a smaller fixture"
+            ),
+        });
+    }
+    Ok(rows)
 }
 
 fn parse_usize(matches: &clap::ArgMatches, name: &str, default_value: usize) -> Result<usize> {
@@ -211,31 +259,144 @@ fn parse_u64(matches: &clap::ArgMatches, name: &str, default_value: u64) -> Resu
         .unwrap_or(Ok(default_value))
 }
 
-fn write_output(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-    if path.extension().and_then(|extension| extension.to_str()) != Some(CSV_EXTENSION) {
+fn validate_output_paths(options: &Options) -> Result<()> {
+    crate::cli::shell::destinations::reject_stdio_path("--out", &options.out_path)?;
+    if let Some(summary_path) = &options.summary_path {
+        crate::cli::shell::destinations::reject_stdio_path("--summary-json", summary_path)?;
+    }
+    ensure_csv_output_extension(&options.out_path)?;
+    ensure_destination_shapes(options)?;
+    ensure_input_parent_shapes(options)?;
+    let mut files = vec![RequestedFile::artifact("--out", &options.out_path)];
+    if let Some(summary_path) = &options.summary_path {
+        files.push(RequestedFile::artifact("--summary-json", summary_path));
+    }
+    if let Some(schema_path) = &options.schema_path {
+        files.push(RequestedFile::protected_source(
+            "the --schema file",
+            schema_path,
+        ));
+    }
+    if let Some(pipeline_path) = &options.pipeline_path {
+        files.push(RequestedFile::protected_source(
+            "the --pipeline file",
+            pipeline_path,
+        ));
+    }
+    admit_requested_files(&files)
+}
+
+/// Imperative shell: refuse an existing destination before either artifact is written.
+fn ensure_destination_shapes(options: &Options) -> Result<()> {
+    for path in std::iter::once(&options.out_path).chain(options.summary_path.as_ref()) {
+        if path.is_dir() {
+            return Err(Error::InvalidArguments {
+                message: format!(
+                    "Output file '{}' must name a file, not a directory",
+                    path.display()
+                ),
+            });
+        }
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() && parent.exists() && !parent.is_dir() {
+                return Err(Error::InvalidArguments {
+                    message: format!("Output parent is not a directory: '{}'", path.display()),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Imperative shell: refuse an existing destination before either artifact is written.
+fn ensure_input_parent_shapes(options: &Options) -> Result<()> {
+    for (label, path) in [
+        ("--schema", options.schema_path.as_ref()),
+        ("--pipeline", options.pipeline_path.as_ref()),
+    ] {
+        let Some(path) = path else {
+            continue;
+        };
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() && parent.exists() && !parent.is_dir() {
+                return Err(Error::InvalidArguments {
+                    message: format!("{label} parent is not a directory: '{}'", path.display()),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn ensure_destinations_absent(options: &Options) -> Result<()> {
+    if options.overwrite {
+        return Ok(());
+    }
+    for path in std::iter::once(&options.out_path).chain(options.summary_path.as_ref()) {
+        // A dangling symlink has no target, so `exists()` reports false; the entry itself is
+        // what an overwrite would replace (matching the platform's publication check).
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(Error::OutputExists {
+                path: path.to_path_buf(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Publication class for a generated artifact: replacing an existing file needs `--overwrite`.
+fn publication_class(
+    overwrite: bool,
+) -> seaglass_platform::output_publication::OutputPublicationClass {
+    use seaglass_platform::output_publication::OutputPublicationClass;
+
+    if overwrite {
+        OutputPublicationClass::UserExport
+    } else {
+        OutputPublicationClass::NewUserExport
+    }
+}
+
+/// Map a publication failure: an existing destination without `--overwrite` is a user error.
+fn publication_error(path: &std::path::Path, error: std::io::Error) -> Error {
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        return Error::OutputExists {
+            path: path.to_path_buf(),
+        };
+    }
+    Error::OutputWrite {
+        path: path.to_path_buf(),
+        source: Box::new(error),
+    }
+}
+
+fn ensure_csv_output_extension(path: &std::path::Path) -> Result<()> {
+    if !path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(CSV_EXTENSION))
+    {
         return Err(Error::InvalidArguments {
             message: "generate-data currently supports CSV output paths only".to_string(),
         });
     }
+    Ok(())
+}
+
+fn write_output(path: &std::path::Path, bytes: &[u8], overwrite: bool) -> Result<()> {
+    ensure_csv_output_extension(path)?;
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
         std::fs::create_dir_all(parent)?;
     }
-    crate::cli::shell::publication::publish(
-        path,
-        bytes,
-        seaglass_platform::output_publication::OutputPublicationClass::UserExport,
-    )
-    .map_err(|error| Error::OutputWrite {
-        path: path.to_path_buf(),
-        source: Box::new(error),
-    })
+    crate::cli::shell::publication::publish(path, bytes, publication_class(overwrite))
+        .map_err(|error| publication_error(path, error))
 }
 
 fn write_summary(options: &Options, summary: &Summary) -> Result<()> {
-    let json = serde_json::to_vec_pretty(summary)?;
+    let mut json = serde_json::to_vec_pretty(summary)?;
     if let Some(path) = &options.summary_path {
         if let Some(parent) = path
             .parent()
@@ -243,17 +404,11 @@ fn write_summary(options: &Options, summary: &Summary) -> Result<()> {
         {
             std::fs::create_dir_all(parent)?;
         }
-        crate::cli::shell::publication::publish(
-            path,
-            &json,
-            seaglass_platform::output_publication::OutputPublicationClass::UserExport,
-        )
-        .map_err(|error| Error::OutputWrite {
-            path: path.clone(),
-            source: Box::new(error),
-        })?;
+        crate::cli::shell::publication::publish(path, &json, publication_class(options.overwrite))
+            .map_err(|error| publication_error(path, error))?;
     } else {
-        println!("{}", String::from_utf8_lossy(&json));
+        json.push(b'\n');
+        crate::cli::shell::write_stdout(&json)?;
     }
     Ok(())
 }

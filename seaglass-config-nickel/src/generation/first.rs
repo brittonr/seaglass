@@ -1,7 +1,7 @@
 #[cfg(feature = "registry-contracts")]
 const PARAMS_CONTRACT_LITERAL_BYTES: usize = {
-    let empty = "# Contract for \n{ params | { .. } | optional }".len();
-    let non_empty = "# Contract for \n{\n  params | {\n    ,\n  },\n}".len();
+    let empty = "# Contract for \n{ params | { .. } | optional, .. }".len();
+    let non_empty = "# Contract for \n{\n  params | {\n    ,\n  },\n  ..\n}".len();
     if non_empty > empty {
         non_empty
     } else {
@@ -54,28 +54,32 @@ const TRANSFORMATION_VALIDATOR_LITERAL_BYTES: usize = {
 const DYNAMIC_PIPELINE_CONTRACT_LITERAL_BYTES: usize = concat!(
     "\n\n  _TransformationParamsValidator = ,\n",
     "\n\n  _TransformationStrictDynamic = fun label value =>\n",
-    "    let checked = value | _TransformationStrict in\n",
+    "    let checked = value | _TransformationStepStrict in\n",
     "    _TransformationParamsValidator label checked,\n",
-    "\n\n  _TransformationDynamic = fun label value =>\n",
-    "    let checked = value | Transformation in\n",
-    "    _TransformationParamsValidator label checked,\n"
 )
 .len();
 
 #[cfg(feature = "registry-contracts")]
-const DYNAMIC_PIPELINE_ARRAY_REFERENCE_BYTES: usize = concat!(
-    "transformations | Array _TransformationStrictDynamic | optional,",
-    "transformations | Array _TransformationDynamic | optional,"
-)
-.len();
+const DYNAMIC_PIPELINE_ARRAY_REFERENCE_BYTES: usize =
+    "transformations | Array _TransformationStrictDynamic | optional,".len();
 
 #[cfg(feature = "registry-contracts")]
 const PARAMS_CONTRACT_FIELD_SEPARATOR_BYTES: usize = ",\n    ".len();
 
 #[cfg(feature = "registry-contracts")]
+const PARAMS_BLOCK_OPTIONAL_LITERAL_BYTES: usize = "{ params | {  } | optional, .. }".len();
+
+#[cfg(feature = "registry-contracts")]
+const PARAMS_BLOCK_CUSTOM_WRAPPER_BYTES: usize =
+    "std.contract.custom (fun label value => if std.record.has_field \"params\" value then 'Ok (value | "
+        .len()
+        .saturating_add(") else 'Error { message = \"params are required\" })".len());
+
+#[cfg(feature = "registry-contracts")]
 const PARAMS_BLOCK_LITERAL_BYTES: usize = {
-    let empty = "{ params | { .. } | optional }".len();
-    let non_empty = "{ params | {  } }".len();
+    let empty = "{ params | { .. } | optional, .. }".len();
+    let non_empty =
+        PARAMS_BLOCK_OPTIONAL_LITERAL_BYTES.saturating_add(PARAMS_BLOCK_CUSTOM_WRAPPER_BYTES);
     if non_empty > empty {
         non_empty
     } else {
@@ -121,25 +125,12 @@ const TRANSFORMATION_STRICT_DEFINITION_MARKER: &str = "_TransformationStrict = {
 const TRANSFORMATION_STRICT_DEFINITION_PREFIX: &str = "_TransformationStrict = ";
 
 #[cfg(feature = "registry-contracts")]
-const TRANSFORMATION_DEFINITION_MARKER: &str = "Transformation = {";
-
-#[cfg(feature = "registry-contracts")]
-const TRANSFORMATION_DEFINITION_PREFIX: &str = "Transformation = ";
-
-#[cfg(feature = "registry-contracts")]
 const TRANSFORMATION_STRICT_ARRAY_REFERENCE: &str =
-    "transformations | Array _TransformationStrict | optional,";
+    "transformations | Array _TransformationStepStrict | optional,";
 
 #[cfg(feature = "registry-contracts")]
 const TRANSFORMATION_STRICT_DYNAMIC_ARRAY_REFERENCE: &str =
     "transformations | Array _TransformationStrictDynamic | optional,";
-
-#[cfg(feature = "registry-contracts")]
-const TRANSFORMATION_ARRAY_REFERENCE: &str = "transformations | Array Transformation | optional,";
-
-#[cfg(feature = "registry-contracts")]
-const TRANSFORMATION_DYNAMIC_ARRAY_REFERENCE: &str =
-    "transformations | Array _TransformationDynamic | optional,";
 
 #[cfg(feature = "registry-contracts")]
 const DEFINITION_SEPARATOR: &str = ",";
@@ -158,7 +149,13 @@ const USIZE_LIMITS_MATCH_U32: bool = usize::BITS >= u32::BITS;
 struct U32Limit(u32);
 
 #[cfg(feature = "registry-contracts")]
-#[cfg_attr(any(dylint, dylint_lib = "tigerstyle"), allow(tigerstyle::missing_const_fn, reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"))]
+#[cfg_attr(
+    any(dylint, dylint_lib = "tigerstyle"),
+    allow(
+        tigerstyle::missing_const_fn,
+        reason = "pinned compiler lacks const support for required iterator, string, allocation, or trait operations"
+    )
+)]
 fn limit_u32_to_usize(limit: U32Limit) -> usize {
     assert!(
         USIZE_LIMITS_MATCH_U32,
@@ -192,7 +189,9 @@ fn max_transformation_name_bytes_usize() -> usize {
 }
 
 #[cfg(feature = "registry-contracts")]
-fn assert_metadata_list_within_bounds(metadata_list: &[seaglass_registry_model::TransformationMetadata]) {
+fn assert_metadata_list_within_bounds(
+    metadata_list: &[seaglass_registry_model::TransformationMetadata],
+) {
     assert!(metadata_list.len() <= max_contract_output_entries_usize());
 }
 

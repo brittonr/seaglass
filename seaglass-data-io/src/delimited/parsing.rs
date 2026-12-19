@@ -38,11 +38,16 @@ pub fn read_csv_to_dataframe_with_delimiter(
     read_csv_to_dataframe_with_config(csv_data, &config)
 }
 
-/// Read CSV data with automatic format detection
+/// Read CSV data with automatic format detection.
+///
+/// Skip empty or whitespace-only records before a detected header without changing
+/// quoted header content or the reader's handling of blank data records.
+/// Returned column metadata uses the DataFrame's resolved names, including names
+/// disambiguated by the reader; standalone detection retains source header names.
 pub fn read_csv_with_auto_detection(
     csv_data: &str,
 ) -> Result<(DataFrame, crate::csv::config::CsvDetectionResult), PolarsError> {
-    let detection_result = crate::delimited::detection::detect_csv_format(csv_data);
+    let mut detection_result = crate::delimited::detection::detect_csv_format(csv_data);
 
     let config = crate::csv::config::CsvConfig {
         separator_byte: detection_result.separator_byte,
@@ -51,9 +56,49 @@ pub fn read_csv_with_auto_detection(
         ..Default::default()
     };
 
-    let dataframe = read_csv_to_dataframe_with_config(csv_data, &config)?;
+    let mut input = csv_data;
+    if detection_result.has_header {
+        input = input.strip_prefix('\u{feff}').unwrap_or(input);
+        // Detection chooses the first nonblank record as the header.
+        // Only discard the blank prefix; later blank records remain data rows.
+        let prefix_bytes = input
+            .split_inclusive('\n')
+            .take_while(|line| line.trim().is_empty())
+            .map(str::len)
+            .sum::<usize>();
+        input = &input[prefix_bytes..];
+    }
+    let dataframe = read_csv_to_dataframe_with_config(input, &config)?;
 
     debug_assert!(dataframe.width() > 0, "DataFrame should have columns");
+    // Ragged records can widen or narrow the result past the sampled first
+    // record, so describe the frame the reader actually produced.
+    let width = dataframe.width();
+    detection_result.columns_detected = width;
+    detection_result.column_types.truncate(width);
+    for (column_index, column) in dataframe.columns().iter().enumerate() {
+        let name = column.name().as_str();
+        match detection_result.column_types.get_mut(column_index) {
+            Some(column_info) => {
+                if column_info.name != name {
+                    name.clone_into(&mut column_info.name);
+                }
+            }
+            None => detection_result
+                .column_types
+                .push(crate::delimited::inference::ColumnTypeInfo {
+                    name: name.to_string(),
+                    detected_type:
+                        crate::delimited::inference::DetectedColumnType::from_polars_dtype(
+                            column.dtype(),
+                        ),
+                    confidence: 0.0,
+                    sample_values: Vec::new(),
+                    values_analyzed: 0,
+                    null_count: column.null_count(),
+                }),
+        }
+    }
     debug_assert_eq!(
         detection_result.columns_detected,
         dataframe.width(),
@@ -63,15 +108,23 @@ pub fn read_csv_with_auto_detection(
     Ok((dataframe, detection_result))
 }
 
-/// Read CSV data to DataFrame with custom configuration
+/// Read CSV data into a `DataFrame` using custom configuration.
+///
+/// Advanced inference trims surrounding Unicode whitespace only for selected
+/// scalar conversions; text/mixed columns remain unchanged.
+///
+/// # Errors
+/// Returns [`PolarsError::ComputeError`] for settings rejected by
+/// [`validate_csv_config`] before parsing. CSV parsing and type-conversion errors
+/// are propagated unchanged.
+/// Advanced casts reject unconvertible non-null values,
+/// including rows outside their type-inference sample.
 pub fn read_csv_to_dataframe_with_config(
     csv_data: &str,
     config: &crate::csv::config::CsvConfig,
 ) -> Result<DataFrame, PolarsError> {
-    debug_assert!(
-        config.separator_byte.is_ascii(),
-        "delimiter should be ASCII"
-    );
+    validate_csv_config(config)
+        .map_err(|error| PolarsError::ComputeError(error.to_string().into()))?;
 
     let cursor = std::io::Cursor::new(csv_data.as_bytes());
 
@@ -100,17 +153,24 @@ pub fn read_csv_to_dataframe_with_config(
     parse_options = parse_options.with_try_parse_dates(config.try_parse_dates);
 
     // Set comment prefix
-    if let Some(ref comment_prefix) = config.comment_prefix {
-        if let Some(first_char) = comment_prefix.chars().next() {
-            parse_options =
-                parse_options.with_comment_prefix(Some(CommentPrefix::Single(first_char as u8)));
-        }
+    if let Some(prefix) = config.comment_prefix.as_deref() {
+        parse_options = parse_options.with_comment_prefix(match prefix.as_bytes() {
+            [] => None,
+            [byte] => Some(CommentPrefix::Single(*byte)),
+            _ => Some(CommentPrefix::Multi(prefix.into())),
+        });
     }
+
+    // A limit larger than the input byte count covers all possible records.
+    // Use full-input inference instead of letting Polars preallocate that many rows.
+    let schema_inference_rows = config
+        .schema_inference_rows
+        .filter(|&rows| rows <= csv_data.len());
 
     let reader = crate::delimited::defaults::csv_read_options()
         .with_parse_options(parse_options)
         .with_has_header(config.has_header)
-        .with_infer_schema_length(config.schema_inference_rows)
+        .with_infer_schema_length(schema_inference_rows)
         .into_reader_with_file_handle(cursor);
 
     // Read the DataFrame
@@ -137,22 +197,20 @@ pub fn read_csv_to_dataframe_with_config(
     Ok(dataframe)
 }
 
-/// Validate CSV configuration
+/// Validate CSV configuration.
+///
+/// Delimiters must be printable ASCII or horizontal tab.
+///
+/// Rejected settings return [`crate::errors::CsvConfigError`], including non-finite
+/// confidence thresholds and zero schema inference rows.
 pub fn validate_csv_config(
     config: &crate::csv::config::CsvConfig,
 ) -> Result<(), crate::errors::CsvConfigError> {
-    debug_assert!(
-        config.type_confidence_threshold.is_finite(),
-        "confidence must be finite"
-    );
-    debug_assert!(
-        config.schema_inference_rows.is_none_or(|rows| rows > 0),
-        "schema inference rows should be non-zero when configured"
-    );
-
-    if !config.separator_byte.is_ascii() || config.separator_byte.is_ascii_control() {
+    if !config.separator_byte.is_ascii()
+        || (config.separator_byte.is_ascii_control() && config.separator_byte != b'\t')
+    {
         return Err(crate::errors::CsvConfigError::InvalidConfig(format!(
-            "Invalid delimiter: {} (must be printable ASCII)",
+            "Invalid delimiter: {} (must be printable ASCII or horizontal tab)",
             config.separator_byte
         )));
     }
@@ -188,6 +246,15 @@ pub fn validate_csv_config(
             ));
         }
     }
+
+    debug_assert!(
+        config.type_confidence_threshold.is_finite(),
+        "confidence must be finite"
+    );
+    debug_assert!(
+        config.schema_inference_rows.is_none_or(|rows| rows > 0),
+        "schema inference rows should be non-zero when configured"
+    );
 
     Ok(())
 }

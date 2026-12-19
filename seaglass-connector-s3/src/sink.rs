@@ -2,7 +2,7 @@ macro_rules! s3_sink_methods {
     () => {
         /// Write a bounded approved Parquet or Arrow payload with explicit S3 write mode.
         pub fn sink(&self, request: &SinkRequest) -> RegistryResult<SinkResponse> {
-            if request.provider != S3_OBJECT_STORE_PROVIDER_NAME
+            if request.provider != self.policy.backend.provider_name()
                 || request.endpoint != S3_OBJECT_STORE_SINK_ENDPOINT
             {
                 return Err(local_endpoint_failed("s3 sink", "unknown S3 sink endpoint"));
@@ -63,6 +63,7 @@ macro_rules! s3_sink_methods {
                 Some(request.input.data_hash.clone()),
             );
             receipt.endpoint_ref = Some(s3_receipt_endpoint_ref(S3ReceiptFacts {
+            backend: self.policy.backend,
                 target: &target,
                 etag: object.etag.as_deref(),
                 version: object.version.as_deref(),

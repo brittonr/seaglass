@@ -61,9 +61,49 @@ If `psql` needs resolved credential material, provide it through host-owned `psq
 
 ## Rust network adapter
 
-Seaglass also includes an experimental host-owned Rust network adapter behind the existing `PostgresClient` seam. The adapter is constructed only from host-resolved authority: endpoint identity, database, credential reference, resolved credential wrapper, `tls_mode = require`, explicit connect/statement timeouts, and row/payload limits. Endpoint params, docs, fixtures, logs, and receipts remain credential-reference-only.
+Seaglass also includes an experimental host-owned Rust network adapter behind the existing `PostgresClient` seam. The adapter is constructed only from host-resolved authority: endpoint identity, database, credential reference, resolved credential wrapper, `tls_mode = require`, explicit connect/statement timeouts, and row/payload limits. Endpoint params, docs, fixtures, logs, and receipts remain credential-reference-only. Public Nickel, JSON, Preserves text/binary, and `.sg` pipeline codecs reject inline credentials on import or export; `.sg` document materialization enforces the same boundary. This includes sensitive parameter names, raw credential URIs in `_ref` values, provider names, or endpoint identities, and bare values under credential-bearing `_ref` keys; errors omit the secret. Use a non-empty opaque reference such as `dsn_ref = "cred://postgres/source"` for host resolution. Rejected document IO updates leave the existing saved bytes intact.
+
+Endpoint credential detection also covers header-style parameter names such as `X-API-Key` and `access-key`, plus percent-encoded sensitive URL query keys such as `pa%73sword`. Credential-bearing `*_ref` values must be non-empty `cred://...` references without inline authority; unrelated `_ref` metadata may remain ordinary strings.
+
+The direct `pipeline_to_nickel*` and `nickel_to_pipeline*` helpers and the concrete `NickelPipelineCodec` adapter apply the same checks. The web editor's styled Nickel preview therefore reports a redacted error rather than displaying an inline credential. Applying a Nickel edit also uses the guarded importer: an inline credential is rejected without changing the pipeline, while a credential reference remains editable.
+
+Browser migration from the legacy `global_radio_data` key must encode and store a guarded Automerge document before the pipeline is used or the old key is removed. Credential-bearing legacy JSON is not loaded; its key remains for recovery or explicit clearing. Opaque credential references migrate and survive reload. Browser project autosave remains opt-in.
+
+Strict authored Nickel evaluation rejects inline endpoint credentials in both source text and `.ncl` files before returning a pipeline or JSON projection. This covers daemon `PUT /pipeline` and CLI/file imports; rejection omits the credential and leaves an already loaded daemon pipeline unchanged.
 
 The Rust adapter supports bounded table/read-only-query source counts, schema discovery, and prevalidated row-codec append/overwrite/upsert sink writes through the provider seam. Row-codec sink writes remain host-gated and schema-aware; they are supported only inside the accepted Postgres target and do **not** create a complete public database connector.
+
+### Cursor windows
+
+A `cursor_window` read counts the rows whose cursor value lies in the half-open window `[start, end)`. The adapter asks the server to describe the cursor column of the approved table or query (no rows are read) and casts both bounds to that type (`cursor >= $1::text::<type> AND cursor < $2::text::<type>`), so the window follows the column's value order: `9 < 10` for integer and numeric cursors, and instants rather than text renderings for timestamptz. Supported cursor column types are `smallint`, `integer`, `bigint`, `numeric`, `date`, `timestamp`, `timestamptz`, `text`, and `varchar`; any other type is refused with `LocalEndpointDenied` before the window query runs. A bound the type cannot parse fails in the server.
+
+The row window is `page_rows × max_pages`, capped at the host `max_rows`. The adapter reads at most one row past it; when the window holds more rows than that, the read is refused (`narrow the window bounds`) and returns no bookmark, so a later window never starts past rows that were not read. Ties on a non-unique cursor column are safe without a keyset tiebreaker: the window is bounded by value, every row with a value in `[start, end)` is counted or the read is refused, and the next window starts at `end`, so equal values are never split across two windows. The `ordering` parameter is part of the bookmark identity only; the count does not depend on row order.
+
+The adapter applies the host statement timeout as a connection startup option (`-c statement_timeout=<ms>`).
+
+### Sink loading
+
+Append and overwrite (truncate-then-append) writes have no conflict clause and load rows with `COPY ... FROM STDIN (FORMAT binary)` through the `postgres` crate's `BinaryCopyInWriter`, inside the same single transaction as the optional `TRUNCATE`. Each value is sent in its own binary type: `Int64` as `bigint`, `Float64` as `double precision` (including NaN, ±Infinity, and -0), `Boolean` as `boolean`, and `Utf8` as `text`; `Date`, `DateTime`, and `Time` travel as text and are cast by the server. Inside the transaction the adapter reads the target's column types from `pg_catalog.pg_attribute`:
+
+- When every target column has exactly the bound type, rows are copied straight into the target.
+- Otherwise (date/time columns, or target types such as `integer` or `varchar(n)`), rows are copied into a temporary `seaglass_sink_stage` table (`ON COMMIT DROP`) and moved by one `INSERT ... SELECT ... ORDER BY` input position. That statement applies the same casts (`::date`, `::timestamptz`, `::time`) and assignment coercions as the INSERT path, so a value the target cannot hold fails the whole write.
+
+Upserts need `ON CONFLICT` and keep one INSERT per row, through a statement prepared once per batch. Parameters bind in the same binary types (`$n::bigint`, `$n::text::date`, typed nulls). Both paths report the rows the database added as the material row count; the transaction reference and schema hash do not depend on the path, so receipts are identical. The live tests compare table contents (`SELECT t::text ... ORDER BY id`) after append, overwrite, and upsert of the same generated rows on both a direct-copy table and a staged table.
+
+A bounded opt-in benchmark, `postgres_rust_adapter_live_sink_bench_copy_and_insert` (`SEAGLASS_POSTGRES_RUST_ADAPTER_LIVE_BENCH=1` plus the live variables below, `--no-capture`), writes 20,000 generated rows per path and prints rows/sec. Measured on 2026-11-09 against a local PostgreSQL 18.6 over TLS on loopback, release profile, three runs on a shared 32-core host under load (load average ~90):
+
+| Table | COPY (append) rows/sec | Prepared INSERT (upsert) rows/sec |
+| --- | --- | --- |
+| native types (direct COPY) | 191,000–281,000 | 17,900–23,000 |
+| integer/varchar/date/timestamptz/time (staged COPY) | 117,000–136,000 | 18,700–22,500 |
+
+### Live scratch tests
+
+The crate's ignored `postgres_rust_adapter_live_*` tests generate their tables and rows at test time; nothing is committed as fixture data. They need `SEAGLASS_POSTGRES_RUST_ADAPTER_LIVE_SMOKE=1`, `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and `SEAGLASS_POSTGRES_SCRATCH_SCHEMA`, a schema in which the tests may create and drop `seaglass_live_*` tables. The adapter requires TLS with a certificate the host trusts (for a local server with a self-signed certificate, `SSL_CERT_FILE=<cert>`). The command below leaves out the table-read smoke (which needs `SEAGLASS_POSTGRES_ALLOWED_*`) and the benchmark.
+
+```bash
+cargo nextest run -p seaglass-connector-postgres --run-ignored only -E 'test(/live_/) - test(live_smoke) - test(live_sink_bench)'
+```
 
 Default local evidence remains no-network:
 

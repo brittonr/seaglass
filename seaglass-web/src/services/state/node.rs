@@ -26,11 +26,12 @@ pub fn add_with_commands(
 
     let free_position = seaglass_ui_model::flow::node_layout::find_free_position(&nodes);
     let node_id = crate::ids::node_id();
-    debug_assert!(!node_id.is_empty());
 
+    let typed_node_id = seaglass_kernel::pipeline::NodeId::try_from(node_id.as_str())
+        .map_err(|error| crate::commands::CommandError::InvalidState(error.to_string()))?;
     let node = seaglass_viewmodel::display::state_construction::build_new_node(
         seaglass_viewmodel::display::state_construction::NewNodeInput {
-            node_id: &node_id,
+            node_id: typed_node_id,
             file_loaded,
             position: seaglass_viewmodel::display::state_construction::NewNodePosition {
                 x: free_position.x,

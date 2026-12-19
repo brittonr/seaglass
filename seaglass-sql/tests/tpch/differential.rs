@@ -2,10 +2,10 @@
 ///
 /// Each supported query becomes one admitted differential case from the
 /// pinned `differential-execution-core` crate. The SQL engine result and the
-/// official answer set are admitted as observations from two independent
-/// backends, compared pairwise, and classified against the official-answer
-/// oracle fixture. Agreement plus an exact oracle match yields the pass
-/// verdict; any divergence names its bounded mismatch surface.
+/// selected TPC-H reference (HF artifact or TPC q17 validation sample) are
+/// compared under the same oracle classification rules. Agreement plus an
+/// exact oracle match yields the pass verdict; any divergence names its
+/// bounded mismatch surface.
 ///
 /// Normalization profile `answer-grid-snap-v1`: cells are compared under the
 /// historical tolerance rules (`cells_match`). Engine cells that match their
@@ -17,13 +17,15 @@ const DIFFERENTIAL_IDENTITY_DOMAIN: &[u8] = b"seaglass.tpch.differential.v1";
 const CANONICAL_VALUE_SCHEMA_NAME: &[u8] = b"tpch-result-rows-v1";
 const NORMALIZER_NAME: &[u8] = b"answer-grid-snap-v1";
 const ENGINE_BACKEND_NAME: &[u8] = b"seaglass-sql-engine";
-const ORACLE_BACKEND_NAME: &[u8] = b"tpch-official-answers";
+const ORACLE_BACKEND_NAME: &[u8] = b"tpch-selected-reference";
 const ADAPTER_NAME: &[u8] = b"tpch-answer-rail-adapter-v1";
 /// Bound on ordered semantic events per observation; this rail emits none.
 const MAX_OBSERVATION_EVENTS: u32 = 1024;
-/// Bound on framed result bytes per observation; the largest supported
-/// answer set (q10, 20 rows) stays far below one mebibyte.
+/// Bound on framed result bytes per observation; large result sets are admitted
+/// in ordered chunks rather than weakening this one-mebibyte limit.
 const MAX_OBSERVATION_VALUE_BYTES: u32 = 1_048_576;
+/// Bounded ordered row windows keep each admitted observation small.
+const MAX_ROWS_PER_OBSERVATION: usize = 1_000;
 /// Bound on set-valued metadata entries; this rail emits none.
 const MAX_OBSERVATION_SET_METADATA: u32 = 64;
 
@@ -200,8 +202,36 @@ fn compare_result_rows(
     answer_bytes: &[u8],
     pair: &ResultSetPair<'_>,
 ) -> Result<DifferentialOutcome, String> {
+    if pair.actual_rows.len() != pair.expected_rows.len() {
+        return Err(format!(
+            "row count {} != expected {}",
+            pair.actual_rows.len(),
+            pair.expected_rows.len()
+        ));
+    }
     let case = admit_tpch_case(query_id, sql, answer_bytes)?;
+    for offset in (0..pair.expected_rows.len()).step_by(MAX_ROWS_PER_OBSERVATION) {
+        let end = offset.saturating_add(MAX_ROWS_PER_OBSERVATION).min(pair.expected_rows.len());
+        let chunk = ResultSetPair {
+            actual_rows: &pair.actual_rows[offset..end],
+            expected_headers: pair.expected_headers,
+            expected_rows: &pair.expected_rows[offset..end],
+            column_map: pair.column_map,
+        };
+        compare_result_chunk(query_id, &case, &chunk, offset)?;
+    }
+    Ok(DifferentialOutcome {
+        case_identity_hex: case.identity().to_hex(),
+        matched_rows: pair.expected_rows.len(),
+    })
+}
 
+fn compare_result_chunk(
+    query_id: &str,
+    case: &differential_execution_core::ExecutionCase,
+    pair: &ResultSetPair<'_>,
+    row_offset: usize,
+) -> Result<(), String> {
     let oracle_rows: Vec<Vec<String>> = pair
         .expected_rows
         .iter()
@@ -226,13 +256,13 @@ fn compare_result_rows(
     }
 
     let engine_observation = build_observation(
-        &case,
+        case,
         ENGINE_BACKEND_NAME,
         pair.expected_headers,
         &engine_rows,
     )?;
     let oracle_observation = build_observation(
-        &case,
+        case,
         ORACLE_BACKEND_NAME,
         pair.expected_headers,
         &oracle_rows,
@@ -256,20 +286,17 @@ fn compare_result_rows(
         (
             differential_execution_core::ComparisonVerdict::Agreement,
             differential_execution_core::OracleClassification::ExactMatch,
-        ) => Ok(DifferentialOutcome {
-            case_identity_hex: case.identity().to_hex(),
-            matched_rows: oracle_rows.len(),
-        }),
+        ) => Ok(()),
         (verdict, classification) => Err(format!(
             "{query_id}: differential verdict {verdict:?} with oracle {classification:?}; {}",
-            first_divergence(query_id, pair)
+            first_divergence(query_id, pair, row_offset)
                 .unwrap_or_else(|| "no per-cell divergence found".to_string())
         )),
     }
 }
 
 /// Locates the first cell the historical tolerance rules reject.
-fn first_divergence(query_id: &str, pair: &ResultSetPair<'_>) -> Option<String> {
+fn first_divergence(query_id: &str, pair: &ResultSetPair<'_>, row_offset: usize) -> Option<String> {
     for (row_index, expected_row) in pair.expected_rows.iter().enumerate() {
         let actual_row = &pair.actual_rows[row_index];
         for (column_index, expected_cell) in expected_row.iter().enumerate() {
@@ -282,8 +309,9 @@ fn first_divergence(query_id: &str, pair: &ResultSetPair<'_>) -> Option<String> 
                     .map(String::as_str)
                     .unwrap_or("?");
                 return Some(format!(
-                    "{query_id} first divergent cell at row {row_index} column \
-                     '{header}': '{actual_cell}' != '{expected_cell}'"
+                    "{query_id} first divergent cell at row {} column \
+                     '{header}': '{actual_cell}' != '{expected_cell}'",
+                    row_offset + row_index
                 ));
             }
         }

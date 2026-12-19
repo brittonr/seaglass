@@ -70,25 +70,42 @@ macro_rules! transformation_support {
                     parameter: $parameter.to_string(),
                 }
             })?;
-            param_str.parse::<f64>().map_err(|_| {
+            let parsed = param_str.parse::<f64>().map_err(|_| {
                 seaglass_types::errors::SchemaError::InvalidParameterValue {
                     parameter: $parameter.to_string(),
                     value: param_str.clone(),
                     reason: "must be a valid number".to_string(),
                 }
-            })?
+            })?;
+            // `NaN`, `inf`, and an overflowing literal (`1e400`) parse but poison every value.
+            if !parsed.is_finite() {
+                return Err(seaglass_types::errors::SchemaError::InvalidParameterValue {
+                    parameter: $parameter.to_string(),
+                    value: param_str.clone(),
+                    reason: "must be finite".to_string(),
+                });
+            }
+            parsed
         }
     };
 
     (@extract_param $args:ident, $transform:literal, $parameter:literal, Number, $default:literal) => {
         if let Some(param_str) = $args.params.get($parameter) {
-            param_str.parse::<f64>().map_err(|_| {
+            let parsed = param_str.parse::<f64>().map_err(|_| {
                 seaglass_types::errors::SchemaError::InvalidParameterValue {
                     parameter: $parameter.to_string(),
                     value: param_str.clone(),
                     reason: "must be a valid number".to_string(),
                 }
-            })?
+            })?;
+            if !parsed.is_finite() {
+                return Err(seaglass_types::errors::SchemaError::InvalidParameterValue {
+                    parameter: $parameter.to_string(),
+                    value: param_str.clone(),
+                    reason: "must be finite".to_string(),
+                });
+            }
+            parsed
         } else {
             $default
         }
@@ -129,11 +146,20 @@ macro_rules! transformation_support {
     // Type validation helpers that generate code fragments
     (@validate_type_check $value:ident, $parameter:literal, String) => { };
     (@validate_type_check $value:ident, $parameter:literal, Number) => {
-        if $value.parse::<f64>().is_err() {
-            return Err($crate::registry::ParamValidationError::InvalidParameter {
-                parameter: $parameter.to_string(),
-                message: "must be a valid number".to_string(),
-            });
+        match $value.parse::<f64>() {
+            Ok(parsed) if parsed.is_finite() => {}
+            Ok(_) => {
+                return Err($crate::registry::ParamValidationError::InvalidParameter {
+                    parameter: $parameter.to_string(),
+                    message: "must be finite".to_string(),
+                });
+            }
+            Err(_) => {
+                return Err($crate::registry::ParamValidationError::InvalidParameter {
+                    parameter: $parameter.to_string(),
+                    message: "must be a valid number".to_string(),
+                });
+            }
         }
     };
     (@validate_type_check $value:ident, $parameter:literal, Integer) => {

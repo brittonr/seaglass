@@ -2,3 +2,4 @@
 
 #[path = "pipeline/io/service.rs"]
 pub mod pipeline_io_service;
+pub mod schema_sample_data;

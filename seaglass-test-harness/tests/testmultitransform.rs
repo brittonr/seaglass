@@ -24,10 +24,9 @@ fn interaction_multi_transform_two_applied() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
 
                         ctx.step("verify initial mixed-case data");
@@ -71,7 +70,7 @@ fn interaction_multi_transform_two_applied() {
 
                         ctx.step("verify row count preserved");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(3))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(3))
                             .await?;
                         ctx.harness
                             .wait_for_no_panic(std::time::Duration::from_secs(2))
@@ -98,10 +97,9 @@ fn interaction_multi_transform_remove_one_apply_other() {
                 seaglass_test_harness::browser_test::TestIsolationMode::FreshTab,
                 |ctx| {
                     Box::pin(async move {
-                        common::import_workflow_data(&ctx.harness).await?;
                         ctx.step("wait for data");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(5))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
                             .await?;
 
                         ctx.step("add Uppercase on name");
@@ -145,7 +143,7 @@ fn interaction_multi_transform_remove_one_apply_other() {
 
                         ctx.step("verify row count preserved");
                         ctx.harness
-                            .wait_for_text("3 rows", std::time::Duration::from_secs(3))
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(3))
                             .await?;
                         ctx.harness
                             .wait_for_no_panic(std::time::Duration::from_secs(2))

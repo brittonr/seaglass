@@ -1,6 +1,7 @@
 //! Functional core: node comparison and diffing logic
 // Node comparison implementations for Seaglass
 use super::Node;
+use polars::prelude::DataFrame;
 use std::collections::BTreeSet;
 use web_time::SystemTime;
 
@@ -54,9 +55,6 @@ impl NodeComparisonResult {
     )
 )]
 pub fn compare_nodes(node1: &Node, node2: &Node, level: ComparisonLevel) -> NodeComparisonResult {
-    debug_assert!(!node1.id.is_empty(), "first node ID must not be empty");
-    debug_assert!(!node2.id.is_empty(), "second node ID must not be empty");
-
     let mut result = NodeComparisonResult::new();
 
     match level {
@@ -87,9 +85,6 @@ pub fn compare_nodes(node1: &Node, node2: &Node, level: ComparisonLevel) -> Node
 
 /// Compare node configurations
 fn compare_configuration(node1: &Node, node2: &Node, result: &mut NodeComparisonResult) {
-    debug_assert!(!node1.id.is_empty(), "first node ID must not be empty");
-    debug_assert!(!node2.id.is_empty(), "second node ID must not be empty");
-
     // Basic properties
     if node1.id != node2.id {
         result.add_difference(format!("ID: '{}' vs '{}'", node1.id, node2.id));
@@ -147,53 +142,51 @@ fn compare_configuration(node1: &Node, node2: &Node, result: &mut NodeComparison
     }
 }
 
-/// Compare node data (input/output DataFrames)
+/// Compare node data (input/output DataFrames).
 fn compare_data(node1: &Node, node2: &Node, result: &mut NodeComparisonResult) {
-    debug_assert!(!node1.id.is_empty(), "first node ID must not be empty");
-    debug_assert!(!node2.id.is_empty(), "second node ID must not be empty");
-
-    // Compare input DataFrames using hashes
     match (&node1.input_df, &node2.input_df) {
         (None, None) => {}
         (Some(_), None) | (None, Some(_)) => {
             result.add_difference("Input data presence mismatch".to_string());
         }
-        (Some(df1), Some(df2)) => {
-            let hash1 = hash_dataframe(df1);
-            let hash2 = hash_dataframe(df2);
-
-            if hash1 != hash2 {
-                result.add_difference(format!(
-                    "Input data hash mismatch: {} vs {} (shape: {:?} vs {:?})",
-                    hash1,
-                    hash2,
-                    df1.shape(),
-                    df2.shape()
-                ));
-            }
-        }
+        (Some(first), Some(second)) => compare_frames(first, second, "Input", result),
     }
 
-    // Compare output DataFrames using hashes
     match (&node1.output_df, &node2.output_df) {
         (None, None) => {}
         (Some(_), None) | (None, Some(_)) => {
             result.add_difference("Output data presence mismatch".to_string());
         }
-        (Some(df1), Some(df2)) => {
-            let hash1 = hash_dataframe(df1);
-            let hash2 = hash_dataframe(df2);
+        (Some(first), Some(second)) => compare_frames(first, second, "Output", result),
+    }
+}
 
-            if hash1 != hash2 {
-                result.add_difference(format!(
-                    "Output data hash mismatch: {} vs {} (shape: {:?} vs {:?})",
-                    hash1,
-                    hash2,
-                    df1.shape(),
-                    df2.shape()
-                ));
-            }
+fn compare_frames(
+    first: &DataFrame,
+    second: &DataFrame,
+    label: &str,
+    result: &mut NodeComparisonResult,
+) {
+    match (try_hash_dataframe(first), try_hash_dataframe(second)) {
+        (Ok(first_hash), Ok(second_hash)) if first_hash != second_hash => {
+            result.add_difference(format!(
+                "{label} data hash mismatch: {first_hash} vs {second_hash} (shape: {:?} vs {:?})",
+                first.shape(),
+                second.shape()
+            ));
         }
+        (Err(first_error), Err(second_error)) => {
+            result.add_difference(format!(
+                "{label} data digest unavailable: left: {first_error}; right: {second_error}"
+            ));
+        }
+        (Err(error), _) => {
+            result.add_difference(format!("{label} data digest unavailable on left: {error}"));
+        }
+        (_, Err(error)) => {
+            result.add_difference(format!("{label} data digest unavailable on right: {error}"));
+        }
+        _ => {}
     }
 }
 
@@ -206,9 +199,6 @@ fn compare_data(node1: &Node, node2: &Node, result: &mut NodeComparisonResult) {
     )
 )]
 fn compare_state(node1: &Node, node2: &Node, result: &mut NodeComparisonResult) {
-    debug_assert!(!node1.id.is_empty(), "first node ID must not be empty");
-    debug_assert!(!node2.id.is_empty(), "second node ID must not be empty");
-
     if node1.dirty != node2.dirty {
         result.add_difference(format!("Dirty flag: {} vs {}", node1.dirty, node2.dirty));
     }
@@ -249,7 +239,8 @@ pub struct NodeDataHistory {
 #[derive(Debug, Clone)]
 pub struct DataSnapshot {
     pub timestamp: SystemTime,
-    pub data_hash: u64,
+    /// `None` when the captured frame has no supported content digest.
+    pub data_hash: Option<u64>,
     pub row_count: u64,
     pub column_count: u32,
     pub columns: Vec<String>,
@@ -272,7 +263,7 @@ impl NodeDataHistory {
             );
             let snapshot = DataSnapshot {
                 timestamp: now,
-                data_hash: hash_dataframe(df),
+                data_hash: try_hash_dataframe(df).ok(),
                 row_count: df.height() as u64,
                 column_count: df.width() as u32,
                 columns: df
@@ -290,17 +281,19 @@ impl NodeDataHistory {
         self.capture_snapshot_at(node, now);
     }
 
-    /// Check if the current data matches any previous version
+    /// Check if the current, digestible data matches any previous version.
+    /// An unavailable digest never matches, including the legacy zero sentinel.
     pub fn find_matching_version(&self, current_hash: u64) -> Option<&DataSnapshot> {
-        self.versions.iter().find(|v| v.data_hash == current_hash)
+        self.versions.iter().find(|v| v.data_hash == Some(current_hash))
     }
 
-    /// Get all unique data hashes in chronological order
+    /// Get distinct digestible data hashes in chronological order, keeping
+    /// every snapshot with an unavailable digest as a separate version.
     pub fn unique_versions(&self) -> Vec<&DataSnapshot> {
         let mut seen_hashes = BTreeSet::new();
         self.versions
             .iter()
-            .filter(|v| seen_hashes.insert(v.data_hash))
+            .filter(|v| v.data_hash.is_none_or(|hash| seen_hashes.insert(hash)))
             .collect()
     }
 }

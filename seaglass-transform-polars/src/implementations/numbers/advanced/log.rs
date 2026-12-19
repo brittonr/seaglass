@@ -13,8 +13,8 @@ impl TransformationDefinition for LogTransformation {
                     max: None,
                 },
                 required: false,
-                default_value: Some("e".to_string()),
-                description: "Logarithm base (default: e for natural log)".to_string(),
+                default_value: Some("2.718281828459045".to_string()),
+                description: "Logarithm base as a number (default: e's value)".to_string(),
                 validation: None,
                 ui_hint: UiHint::NumberInput,
             }],
@@ -33,34 +33,33 @@ impl TransformationDefinition for LogTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        // Get base parameter, default to natural log if not specified
-        let base = args
-            .params
-            .get(super::common::PARAM_BASE)
-            .map(|s| s.as_str())
-            .unwrap_or("e");
-
-        if base == "e" || base.is_empty() {
-            // Natural logarithm
-            // Natural log using map
-            Ok(col(&args.column).cast(DataType::Float64).map(
-                |s| {
-                    Ok(s.f64()?
-                        .apply(|opt_val| opt_val.map(|v| v.ln()))
-                        .into_column())
-                },
+        // Omit base for the natural logarithm; an explicit value is always numeric.
+        let Some(base) = args.params.get(super::common::PARAM_BASE) else {
+            return Ok(col(&args.column).strict_cast(DataType::Float64).map(
+                |s| Ok(s.f64()?.apply_values(f64::ln).into_column()),
                 |_, _| Ok(Field::new("".into(), DataType::Float64)),
-            ))
-        } else {
+            ));
+        };
+
+        {
             // Parse the base
             let base_value =
                 base.parse::<f64>()
                     .map_err(|_| SchemaError::InvalidParameterValue {
                         parameter: super::common::PARAM_BASE.to_string(),
                         value: base.to_string(),
-                        reason: "must be a valid number or 'e'".to_string(),
+                        reason: "must be a valid number".to_string(),
                     })?;
 
+            // `NaN` compares false with everything, so the range check alone let it (and an
+            // overflowing literal such as `1e400`) reach `log` and turn the column into NaN.
+            if !base_value.is_finite() {
+                return Err(SchemaError::InvalidParameterValue {
+                    parameter: super::common::PARAM_BASE.to_string(),
+                    value: base.to_string(),
+                    reason: "must be finite".to_string(),
+                });
+            }
             if base_value <= 0.0 || base_value == 1.0 {
                 return Err(SchemaError::InvalidParameterValue {
                     parameter: super::common::PARAM_BASE.to_string(),
@@ -70,10 +69,10 @@ impl TransformationDefinition for LogTransformation {
             }
 
             // Log with custom base using map
-            Ok(col(&args.column).cast(DataType::Float64).map(
+            Ok(col(&args.column).strict_cast(DataType::Float64).map(
                 move |s| {
                     Ok(s.f64()?
-                        .apply(|opt_val| opt_val.map(|v| v.log(base_value)))
+                        .apply_values(move |v| v.log(base_value))
                         .into_column())
                 },
                 |_, _| Ok(Field::new("".into(), DataType::Float64)),
@@ -92,23 +91,36 @@ impl TransformationDefinition for LogTransformation {
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        if let Some(key) = params
+            .keys()
+            .find(|key| key.as_str() != super::common::PARAM_BASE)
+        {
+            return Err(ParamValidationError::InvalidParameter {
+                parameter: key.clone(),
+                message: "unknown parameter".to_string(),
+            });
+        }
         if let Some(base) = params.get(super::common::PARAM_BASE) {
-            if base != "e" && !base.is_empty() {
-                match base.parse::<f64>() {
-                    Ok(v) if v <= 0.0 || v == 1.0 => {
-                        return Err(ParamValidationError::InvalidParameter {
-                            parameter: super::common::PARAM_BASE.to_string(),
-                            message: "must be positive and not equal to 1".to_string(),
-                        });
-                    }
-                    Err(_) => {
-                        return Err(ParamValidationError::InvalidParameter {
-                            parameter: super::common::PARAM_BASE.to_string(),
-                            message: "must be a valid number or 'e'".to_string(),
-                        });
-                    }
-                    Ok(_) => {}
+            match base.parse::<f64>() {
+                Ok(v) if !v.is_finite() => {
+                    return Err(ParamValidationError::InvalidParameter {
+                        parameter: super::common::PARAM_BASE.to_string(),
+                        message: "must be finite".to_string(),
+                    });
                 }
+                Ok(v) if v <= 0.0 || v == 1.0 => {
+                    return Err(ParamValidationError::InvalidParameter {
+                        parameter: super::common::PARAM_BASE.to_string(),
+                        message: "must be positive and not equal to 1".to_string(),
+                    });
+                }
+                Err(_) => {
+                    return Err(ParamValidationError::InvalidParameter {
+                        parameter: super::common::PARAM_BASE.to_string(),
+                        message: "must be a valid number".to_string(),
+                    });
+                }
+                Ok(_) => {}
             }
         }
 

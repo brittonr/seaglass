@@ -33,35 +33,8 @@ const MAX_RATIO: f64 = 1.0;
 const EXPECTED_SINGLE_VIOLATION_COUNT: usize = 1;
 const EXPECTED_TYPE_VIOLATION_COUNT: usize = 3;
 const EXPECTED_ABI_VIOLATION_COUNT: usize = 2;
-const STRICT_DYNAMIC_TRANSFORM_WRAPPER: &str = "_TransformationStrictDynamic";
-const COMPAT_DYNAMIC_TRANSFORM_WRAPPER: &str = "_TransformationDynamic";
-const STRICT_BASE_COMPOSITION: &str = "let checked = value | _TransformationStrict";
-const COMPAT_BASE_COMPOSITION: &str = "let checked = value | Transformation";
-const STRICT_DYNAMIC_ARRAY_REFERENCE: &str =
-    "transformations | Array _TransformationStrictDynamic | optional";
-const COMPAT_DYNAMIC_ARRAY_REFERENCE: &str =
-    "transformations | Array _TransformationDynamic | optional";
-const HAND_COPIED_TRANSFORM_RECORD: &str = "let checked = value | {\n      \"type\" | String";
 const DECLARED_PLUGIN_TRANSFORM: &str = "plugin:tests.PluginOwned";
 const LEGACY_UNKNOWN_PLUGIN_TRANSFORM: &str = "PluginOwned";
-const OPTIONAL_PARAM: &str = "optional_hint";
-const OPTIONAL_DEFAULT_VALUE: &str = "fallback";
-const REGEX_REPLACE_TRANSFORM: &str = "RegexReplace";
-const SPLIT_TRANSFORM: &str = "Split";
-const JOIN_TRANSFORM: &str = "Join";
-const COMPUTED_COLUMN_TRANSFORM: &str = "ComputedColumn";
-const PATTERN_FIELD: &str = "pattern";
-const REPLACEMENT_FIELD: &str = "replacement";
-const DELIMITER_FIELD: &str = "delimiter";
-const INDEX_FIELD: &str = "index";
-const JOIN_TYPE_FIELD: &str = "join_type";
-const LEFT_ON_FIELD: &str = "left_on";
-const RIGHT_ON_FIELD: &str = "right_on";
-const EXPRESSION_FIELD: &str = "expression";
-const OUTPUT_COLUMN_FIELD: &str = "output_column";
-const STDLIB_TRANSFORMS_SOURCE: &str = include_str!("../src/stdlib/transforms.ncl");
-const NICKEL_OPTIONAL_MARKER: &str = "optional";
-const STALE_HELPER_PARAM: &str = "stale_name";
 
 fn metadata(
     name: &str,
@@ -153,83 +126,6 @@ fn parameter_field(
     }
 }
 
-struct HelperDriftCase {
-    transformation: &'static str,
-    parameters: &'static [&'static str],
-}
-
-const HELPER_DRIFT_CASES: &[HelperDriftCase] = &[
-    HelperDriftCase {
-        transformation: REGEX_REPLACE_TRANSFORM,
-        parameters: &[PATTERN_FIELD, REPLACEMENT_FIELD],
-    },
-    HelperDriftCase {
-        transformation: SPLIT_TRANSFORM,
-        parameters: &[DELIMITER_FIELD, INDEX_FIELD],
-    },
-    HelperDriftCase {
-        transformation: RENAME_COLUMN_TRANSFORM,
-        parameters: &[NEW_NAME_PARAM],
-    },
-    HelperDriftCase {
-        transformation: JOIN_TRANSFORM,
-        parameters: &[JOIN_TYPE_FIELD, LEFT_ON_FIELD, RIGHT_ON_FIELD],
-    },
-    HelperDriftCase {
-        transformation: COMPUTED_COLUMN_TRANSFORM,
-        parameters: &[EXPRESSION_FIELD, OUTPUT_COLUMN_FIELD],
-    },
-];
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::assertion_density,
-        reason = "aggregate oracle checks the complete fixture matrix or returned diagnostic set"
-    )
-)]
-fn helper_drift_failures(source: &str, cases: &[HelperDriftCase]) -> Vec<String> {
-    let failure_slots = cases.iter().fold(0usize, |total, case| {
-        total.saturating_add(case.parameters.len().saturating_add(1))
-    });
-    let mut failures = Vec::with_capacity(failure_slots);
-    for case in cases {
-        if !source.contains(case.transformation) {
-            failures.push(format!("missing helper for {}", case.transformation));
-        }
-        let generated = seaglass_config_nickel::generation::generate_params_contract(&metadata(
-            case.transformation,
-            case.parameters
-                .iter()
-                .map(|name| required_string(name))
-                .collect(),
-        ));
-        for parameter in case.parameters {
-            if !generated.contains(parameter) || !source.contains(parameter) {
-                failures.push(format!(
-                    "helper drift for {}.{}",
-                    case.transformation, parameter
-                ));
-            }
-        }
-    }
-    failures
-}
-
-#[cfg_attr(
-    any(dylint, dylint_lib = "tigerstyle"),
-    allow(
-        tigerstyle::ambiguous_params,
-        reason = "bounded fixture helper immediately constructs named request fields"
-    )
-)]
-fn optional_string(name: &str, default_value: &str) -> seaglass_registry_model::ParameterDef {
-    let mut param = required_string(name);
-    param.required = false;
-    param.default_value = Some(default_value.to_string());
-    param
-}
-
 fn pipeline_with_transform(type_name: &str, params: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
         "version": PIPELINE_VERSION,
@@ -248,3 +144,4 @@ fn pipeline_with_params(params: serde_json::Value) -> serde_json::Value {
 include!("support/mod.rs");
 include!("registrycontracts/first.rs");
 include!("registrycontracts/second.rs");
+include!("registrycontracts/third.rs");

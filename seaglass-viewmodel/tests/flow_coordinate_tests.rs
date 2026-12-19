@@ -28,6 +28,7 @@ fn make_state(input: StateCase) -> VisualGraphState {
     VisualGraphState {
         currently_dragging: None,
         connecting_from: None,
+        connecting_from_role: None,
         connecting_from_unmatched: false,
         mouse_position: UiPoint::new(0.0, 0.0),
         snapped_position: None,

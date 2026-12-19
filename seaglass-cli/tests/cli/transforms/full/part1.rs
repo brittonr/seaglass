@@ -16,7 +16,7 @@ fn run_transform(csv: &str, transforms: Vec<TransformConfig>) -> (bool, String, 
         NodeConfig {
             id: "n1".into(),
             name: "n1".into(),
-            input_source: "Original".into(),
+            input_source: "original".into(),
             transformations: transforms,
             validations: vec![],
         },
@@ -92,6 +92,31 @@ fn transform_contains() {
     assert!(content.contains("has_hello"), "new column: {content}");
     assert!(content.contains("true"), "should find hello: {content}");
     assert!(content.contains("false"), "foo bar has no hello: {content}");
+}
+
+#[test]
+fn transform_contains_matches_the_substring_literally() {
+    // A needle is text: regex metacharacters match themselves instead of
+    // matching everything (`.`) or failing the run (`+`).
+    let (ok, content, stderr) = run_transform(
+        "text\na.b\nab\na+b\n",
+        vec![
+            TransformConfig::with_params("Contains", "text", &[("substring", ".")])
+                .custom_column("has_dot"),
+        ],
+    );
+    assert!(ok, "Contains with a dot: {stderr}");
+    assert_eq!(content, "text,has_dot\na.b,true\nab,false\na+b,false\n");
+
+    let (ok, content, stderr) = run_transform(
+        "text\na+b\nab\n(x)\n",
+        vec![
+            TransformConfig::with_params("Contains", "text", &[("substring", "+")])
+                .custom_column("has_plus"),
+        ],
+    );
+    assert!(ok, "Contains with a plus sign: {stderr}");
+    assert_eq!(content, "text,has_plus\na+b,true\nab,false\n(x),false\n");
 }
 
 #[test]
@@ -224,4 +249,62 @@ fn transform_add() {
     assert!(content.contains("15"), "10+5=15: {content}");
     assert!(content.contains("25"), "20+5=25: {content}");
     assert!(content.contains("35"), "30+5=35: {content}");
+}
+
+#[test]
+fn runner_applies_stable_index_order_in_lazy_and_nonlazy_modes() {
+    let dir = temp_dir();
+    let input = create_csv(dir.path(), "quantity.csv", "quantity\n1\n");
+    let pipeline = dir.path().join("ordered.ncl");
+    let source = r#"{
+          version = "0.1.0",
+          metadata = { description = "Stable index order" },
+          io = { has_header = true },
+          pipeline = [{
+            id = "ordered",
+            name = "Ordered",
+            input_source = "original",
+            transformations = [
+              { "type" = "Add", column = "renamed", description = "Add ten", index = 10, params = { value = "10" } },
+              { "type" = "Multiply", column = "quantity", description = "Double", index = 0, params = { value = "2" } },
+              { "type" = "Add", column = "quantity", description = "Add three", params = { value = "3" } },
+              { "type" = "Multiply", column = "renamed", description = "Multiply four", index = 10, params = { value = "4" } },
+              { "type" = "Add", column = "quantity", description = "Disabled", index = 0, enabled = false, params = { value = "1000" } },
+              { "type" = "RenameColumn", column = "quantity", description = "Rename after index-zero arithmetic", index = 5, params = { new_name = "renamed" } },
+            ],
+          }],
+        }"#;
+    write_text(&pipeline, source, "write indexed runner pipeline");
+
+    for no_lazy in [false, true] {
+        let output_file = dir
+            .path()
+            .join(if no_lazy { "nonlazy.csv" } else { "lazy.csv" });
+        let mut command = runner();
+        command.args([
+            "-p",
+            pipeline.utf8_or_abort("indexed pipeline path"),
+            "-i",
+            input.utf8_or_abort("indexed input path"),
+            "-o",
+            output_file.utf8_or_abort("indexed output path"),
+        ]);
+        if no_lazy {
+            command.arg("--no-lazy");
+        }
+        let output = command.output_or_abort("run stable index pipeline");
+        assert!(
+            output.status.success(),
+            "runner failed in no-lazy={no_lazy}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let csv = read_text(&output_file, "read indexed output CSV");
+        assert_eq!(csv.lines().next(), Some("renamed"), "executor-managed rename must run between numeric operations in no-lazy={no_lazy}: {csv}");
+        let value = csv.lines().nth(1).and_then(|line| line.parse::<f64>().ok());
+        assert_eq!(
+            value,
+            Some(60.0),
+            "index/tie/default/disabled/managed order wrong in no-lazy={no_lazy}: {csv}"
+        );
+    }
 }

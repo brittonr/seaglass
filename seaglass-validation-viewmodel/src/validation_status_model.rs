@@ -87,8 +87,8 @@ pub mod status_adapters {
         validation_report: Option<&Report>,
         has_validation: bool,
     ) -> StatusFacts {
-        let error_count = validation_report.map_or(0, |report| report.errors.len());
-        let warning_count = validation_report.map_or(0, |report| report.warnings.len());
+        let error_count = validation_report.map_or(0, |report| report.issue_counts().errors);
+        let warning_count = validation_report.map_or(0, |report| report.issue_counts().warnings);
         let row_level_errors = validation_report.map_or(0, |report| {
             report
                 .errors
@@ -135,10 +135,16 @@ pub fn badge(node: &Node, summary: Option<&Report>) -> Option<Badge> {
     let status = status_data_from_facts(facts).ok().flatten()?;
     let row_errors = status.row_level_errors as u32;
     let aggregate_errors = status.aggregate_errors as u32;
-    let compact_label =
-        crate::validation_display::format_error_summary_compact(row_errors, aggregate_errors);
-    let full_label =
-        crate::validation_display::format_error_summary_full(row_errors, aggregate_errors);
+    let (compact_label, full_label) = if summary.is_some_and(|report| {
+        report.omitted_issue_counts().errors > 0
+    }) {
+        (status.message.clone(), status.message.clone())
+    } else {
+        (
+            crate::validation_display::format_error_summary_compact(row_errors, aggregate_errors),
+            crate::validation_display::format_error_summary_full(row_errors, aggregate_errors),
+        )
+    };
 
     Some(Badge {
         icon: status.icon.to_string(),
@@ -208,7 +214,10 @@ fn validate_status_facts(facts: StatusFacts) -> Result<(), StatusFactError> {
 }
 
 fn validation_error_status(facts: StatusFacts) -> StatusData {
-    let message = if facts.aggregate_errors > 0 && facts.row_level_errors > 0 {
+    let sampled_count = facts.row_level_errors.saturating_add(facts.aggregate_errors);
+    let message = if sampled_count < facts.error_count {
+        format!("{} validation error(s) (details truncated)", facts.error_count)
+    } else if facts.aggregate_errors > 0 && facts.row_level_errors > 0 {
         format!(
             "{} errors ({} row, {} aggregate)",
             facts.error_count, facts.row_level_errors, facts.aggregate_errors
@@ -266,11 +275,11 @@ pub fn total_counts(summaries: &[(String, Report)]) -> Counts {
     Counts {
         errors: summaries
             .iter()
-            .map(|(_, report)| report.errors.len())
+            .map(|(_, report)| report.issue_counts().errors)
             .sum(),
         warnings: summaries
             .iter()
-            .map(|(_, report)| report.warnings.len())
+            .map(|(_, report)| report.issue_counts().warnings)
             .sum(),
     }
 }
@@ -375,7 +384,7 @@ mod tests {
 
     #[test]
     fn badge_rejects_missing_status_facts() {
-        let node = Node::new(NODE_ID, NODE_NAME);
+        let node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
 
         assert_eq!(badge(&node, None), None);
     }
@@ -467,6 +476,27 @@ mod tests {
     }
 
     #[test]
+    fn sampled_report_badge_uses_exact_totals_and_discloses_omissions() {
+        let mut report = Report::new();
+        for _ in 0..3 {
+            report.absorb_bounded(mixed_report(), 1);
+        }
+        let node = node_with_validation();
+        let badge = badge(&node, Some(&report)).expect("sampled report has validation status");
+        assert_eq!(badge.error_count, 6);
+        assert_eq!(badge.warning_count, 6);
+        assert!(badge.display_label.contains("6 validation error(s)"));
+        assert!(badge.tooltip_text.contains("details truncated"));
+        assert_eq!(
+            total_counts(&[(NODE_ID.to_string(), report)]),
+            Counts {
+                errors: 6,
+                warnings: 6
+            }
+        );
+    }
+
+    #[test]
     fn should_render_pipeline_accepts_nonempty_counts() {
         assert!(should_render_pipeline(Counts {
             errors: 0,
@@ -538,7 +568,7 @@ mod tests {
     }
 
     fn node_with_validation() -> Node {
-        let mut node = Node::new(NODE_ID, NODE_NAME);
+        let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
         node.validations.push(Validation::new(
             VALIDATION_NAME,
             CONDITION_TEXT,

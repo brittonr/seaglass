@@ -9,12 +9,16 @@ use crate::commands::CommandHistory;
 use crate::models::DataChannel;
 #[cfg(target_arch = "wasm32")]
 use crate::services::app_bootstrap::{ConfiguredTheme, ThemeBootstrapAction, ThemePreferenceFact};
-use crate::services::app_bootstrap::{PersistedPipelineFact, PipelineBootstrapAction};
+use crate::services::app_bootstrap::{
+    DemoLaunchSetting, PersistedPipelineFact, PipelineBootstrapAction, SampleDataSetting,
+};
 use crate::theme::{init_theme, ThemeChannel, ThemeState};
 use dioxus_radio::prelude::*;
 use dioxus_sdk::storage::{LocalStorage, StorageBacking};
 use seaglass_types::pipeline::Pipeline;
+use serde::{de::DeserializeOwned, Serialize};
 
+const SAMPLE_DATA_ENV_VAR: &str = "SEAGLASS_SAMPLE_DATA";
 const INITIAL_NODE_NAME: &str = "Node 1";
 #[cfg(target_arch = "wasm32")]
 const TERMINAL_THEME_STORAGE_KEY: &str = "terminal-theme";
@@ -86,13 +90,31 @@ impl AppController {
         use_init_radio_station::<CommandHistory, DataChannel>(|| CommandHistory::new());
     }
 
-    /// Imperative shell: restore the user's pipeline, otherwise start blank.
+    /// Imperative shell: load pipeline state based on environment configuration.
     fn load_pipeline_state() -> Pipeline {
+        let sample_data_setting =
+            SampleDataSetting::from_env_value(std::env::var(SAMPLE_DATA_ENV_VAR).ok().as_deref());
+        let demo_launch_setting = Self::demo_launch_setting();
+
+        if matches!(sample_data_setting, SampleDataSetting::Fresh)
+            || matches!(demo_launch_setting, DemoLaunchSetting::TrueE2eDemo)
+        {
+            let action = crate::services::app_bootstrap::plan_pipeline_bootstrap_with_demo(
+                demo_launch_setting,
+                sample_data_setting,
+                PersistedPipelineFact::NotChecked,
+            );
+            return Self::pipeline_from_bootstrap_action(action, None);
+        }
+
         let persisted_pipeline = crate::services::document_persistence::load_pipeline_document();
         let persisted_pipeline_fact =
             PersistedPipelineFact::from_availability(persisted_pipeline.is_some());
-        let action =
-            crate::services::app_bootstrap::plan_pipeline_bootstrap(persisted_pipeline_fact);
+        let action = crate::services::app_bootstrap::plan_pipeline_bootstrap_with_demo(
+            demo_launch_setting,
+            sample_data_setting,
+            persisted_pipeline_fact,
+        );
 
         Self::pipeline_from_bootstrap_action(action, persisted_pipeline)
     }
@@ -112,15 +134,54 @@ impl AppController {
                     Self::create_empty_pipeline()
                 }
             },
+            PipelineBootstrapAction::UseSampleData => seaglass_runtime::export::with_sample_data(),
+            PipelineBootstrapAction::UseTrueE2eDemo => {
+                seaglass_runtime::export::with_true_e2e_demo_data()
+            }
             PipelineBootstrapAction::CreateEmptyPipeline => Self::create_empty_pipeline(),
         }
     }
 
+    fn demo_launch_setting() -> DemoLaunchSetting {
+        DemoLaunchSetting::from_query(Self::browser_query_string().as_deref())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn browser_query_string() -> Option<String> {
+        web_sys::window()?.location().search().ok()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn browser_query_string() -> Option<String> {
+        None
+    }
+
     /// Imperative shell: create an empty pipeline with a shell-owned timestamp.
-    pub(crate) fn create_empty_pipeline() -> Pipeline {
+    fn create_empty_pipeline() -> Pipeline {
         let mut pipeline = Pipeline::create_pipeline(crate::time::rfc3339_timestamp());
-        pipeline.add_node(Some(INITIAL_NODE_NAME.to_string()), None);
+        pipeline.add_node(Some(INITIAL_NODE_NAME.to_string()), None)
+            .expect("first generated node has a nonempty ID and original source");
         pipeline
+    }
+
+    /// Imperative shell: loads previously saved state from LocalStorage under the given key.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_persistent_state<
+        T: 'static + Serialize + DeserializeOwned + Default + Clone + Send + Sync,
+    >(
+        key: &str,
+        init_fn: impl FnOnce() -> T,
+    ) -> T {
+        crate::services::storage::get::<T>(key).unwrap_or_else(init_fn)
+    }
+
+    /// Imperative shell: loads previously saved state from LocalStorage under the given key (WASM version).
+    #[cfg(target_arch = "wasm32")]
+    fn load_persistent_state<T: 'static + Serialize + DeserializeOwned + Default + Clone>(
+        key: &str,
+        init_fn: impl FnOnce() -> T,
+    ) -> T {
+        crate::services::storage::get::<T>(key).unwrap_or_else(init_fn)
     }
 
     /// Imperative shell: save theme preference to localStorage.

@@ -203,7 +203,6 @@ impl StringUtils {
 
     /// Clean column name by removing backticks and normalizing
     pub fn clean_column_name(name: &str) -> String {
-        // Tiger Style: Decompose compound condition with early returns
         if name.len() <= 1 {
             return Self::normalize_whitespace(name);
         }

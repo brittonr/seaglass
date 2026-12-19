@@ -1,6 +1,17 @@
 use polars::prelude::*;
 use seaglass_dataframe_model::polars_engine::InMemoryCollect;
 
+/// Apply confident inferred types without discarding unconvertible values.
+///
+/// Selected scalar casts trim surrounding Unicode whitespace, matching inference.
+/// Text/mixed columns and existing nulls are preserved.
+///
+/// Inferred booleans accept `true`/`false`, `yes`/`no` (ASCII case-insensitive),
+/// and `1`/`0`.
+///
+/// # Errors
+/// Selected casts reject unconvertible non-null values,
+/// including values outside the inference sample.
 pub fn apply_detected_types_to_dataframe(
     dataframe: DataFrame,
     config: &crate::csv::config::CsvConfig,
@@ -11,39 +22,37 @@ pub fn apply_detected_types_to_dataframe(
         "confidence threshold should be valid"
     );
 
+    let row_count = dataframe.height();
     let sample_rows = config
         .type_inference_rows
         .or(config.schema_inference_rows)
-        .unwrap_or(super::inference::DEFAULT_TYPE_SAMPLE_ROWS)
-        .min(dataframe.height());
+        .unwrap_or(row_count)
+        .min(row_count);
 
     if sample_rows == 0 {
         return Ok(dataframe);
     }
 
-    let sample_dataframe = dataframe.head(Some(sample_rows));
     let mut lazy_frame = dataframe.clone().lazy();
     let mut applied_conversions = 0;
 
-    for column in sample_dataframe.get_column_names() {
-        let Ok(series) = sample_dataframe.column(column) else {
+    for column in dataframe.get_column_names() {
+        let Ok(series) = dataframe.column(column) else {
             continue;
         };
         if !matches!(series.dtype(), DataType::String) {
             continue;
         }
 
-        let sample_values = collect_type_samples(series)?;
-        if sample_values.is_empty() {
-            continue;
-        }
-
-        let (detected_type, confidence) = super::inference::analyze_column_type(&sample_values);
+        let string_series = series.str()?;
+        let sample_values = string_series.iter().take(sample_rows).flatten();
+        let (detected_type, confidence) = super::inference::analyze_column_type(sample_values);
         if confidence < config.type_confidence_threshold {
             continue;
         }
 
-        let (next_frame, did_apply) = apply_detected_cast(lazy_frame, column, detected_type);
+        let (next_frame, did_apply) =
+            apply_detected_cast(lazy_frame, column, string_series, detected_type)?;
         lazy_frame = next_frame;
         if did_apply {
             applied_conversions += 1;
@@ -51,19 +60,6 @@ pub fn apply_detected_types_to_dataframe(
     }
 
     finalize_casts(dataframe, lazy_frame, applied_conversions)
-}
-
-fn collect_type_samples(series: &Column) -> Result<Vec<String>, PolarsError> {
-    let string_series = series
-        .str()
-        .map_err(|e| PolarsError::ComputeError(format!("Failed to get string data: {e}").into()))?;
-
-    Ok(string_series
-        .iter()
-        .flatten()
-        .take(super::inference::TYPE_SAMPLE_STRING_LIMIT)
-        .map(str::to_owned)
-        .collect())
 }
 
 #[cfg_attr(
@@ -83,31 +79,37 @@ fn collect_type_samples(series: &Column) -> Result<Vec<String>, PolarsError> {
 fn apply_detected_cast(
     lazy_frame: LazyFrame,
     column: &PlSmallStr,
+    string_series: &StringChunked,
     detected_type: super::inference::DetectedColumnType,
-) -> (LazyFrame, bool) {
-    match detected_type {
+) -> PolarsResult<(LazyFrame, bool)> {
+    let trimmed_column = || col(column.as_str()).str().strip_chars(lit(Null {}));
+    Ok(match detected_type {
         super::inference::DetectedColumnType::Integer => (
-            lazy_frame.with_columns([col(column.as_str())
-                .cast(DataType::Int64)
+            lazy_frame.with_columns([trimmed_column()
+                .strict_cast(DataType::Int64)
                 .alias(column.as_str())]),
             true,
         ),
         super::inference::DetectedColumnType::Float => (
-            lazy_frame.with_columns([col(column.as_str())
-                .cast(DataType::Float64)
+            lazy_frame.with_columns([trimmed_column()
+                .strict_cast(DataType::Float64)
                 .alias(column.as_str())]),
             true,
         ),
-        super::inference::DetectedColumnType::Boolean => (lazy_frame, false),
+        super::inference::DetectedColumnType::Boolean => (
+            lazy_frame
+                .with_columns([lit(parse_boolean_column(string_series)?).alias(column.as_str())]),
+            true,
+        ),
         super::inference::DetectedColumnType::Date => (
-            lazy_frame.with_columns([col(column.as_str())
+            lazy_frame.with_columns([trimmed_column()
                 .str()
                 .to_date(crate::delimited::defaults::strptime_options())
                 .alias(column.as_str())]),
             true,
         ),
         super::inference::DetectedColumnType::DateTime => (
-            lazy_frame.with_columns([col(column.as_str())
+            lazy_frame.with_columns([trimmed_column()
                 .str()
                 .to_datetime(
                     Some(TimeUnit::Microseconds),
@@ -120,7 +122,28 @@ fn apply_detected_cast(
         ),
         super::inference::DetectedColumnType::Text
         | super::inference::DetectedColumnType::Mixed => (lazy_frame, false),
-    }
+    })
+}
+
+fn parse_boolean_column(values: &StringChunked) -> PolarsResult<Series> {
+    let parsed = values
+        .iter()
+        .map(|value| match value {
+            None => Ok(None),
+            Some(value) => super::inference::parse_boolean(value.trim())
+                .map(Some)
+                .ok_or_else(|| {
+                    PolarsError::ComputeError(
+                        format!(
+                            "conversion from `str` to `bool` failed in column '{}' for value {value:?}",
+                            values.name()
+                        )
+                        .into(),
+                    )
+                }),
+        })
+        .collect::<PolarsResult<BooleanChunked>>()?;
+    Ok(parsed.into_series())
 }
 
 fn finalize_casts(

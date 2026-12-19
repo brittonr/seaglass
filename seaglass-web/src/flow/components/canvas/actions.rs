@@ -51,9 +51,13 @@ fn execute_add_node(
     debug_assert!(position.y.is_finite());
 
     let node_id = crate::ids::node_id();
+    let Ok(node_id) = seaglass_kernel::pipeline::NodeId::try_from(node_id) else {
+        tracing::error!("Generated node ID is empty");
+        return;
+    };
     let node = seaglass_viewmodel::display::state_construction::build_new_node(
         seaglass_viewmodel::display::state_construction::NewNodeInput {
-            node_id: &node_id,
+            node_id,
             file_loaded: false,
             position: seaglass_viewmodel::display::state_construction::NewNodePosition {
                 x: position.x,

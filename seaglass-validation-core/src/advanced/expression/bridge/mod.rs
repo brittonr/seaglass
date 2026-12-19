@@ -62,13 +62,15 @@ fn to_validation_expr_unchecked(
         sqlparser::ast::Expr::UnaryOp { op, expr } => {
             conversion::to_validation_expr_unary_op(op, expr)
         }
-
         // Boolean tests
-        sqlparser::ast::Expr::IsNull(inner) => conversion::to_validation_expr_is_null(inner),
-        sqlparser::ast::Expr::IsNotNull(inner) => conversion::to_validation_expr_is_not_null(inner),
+        sqlparser::ast::Expr::IsNull(inner) | sqlparser::ast::Expr::IsUnknown(inner) => {
+            conversion::to_validation_expr_is_null(inner)
+        }
+        sqlparser::ast::Expr::IsNotNull(inner) | sqlparser::ast::Expr::IsNotUnknown(inner) => {
+            conversion::to_validation_expr_is_not_null(inner)
+        }
         sqlparser::ast::Expr::IsTrue(inner) => conversion::to_validation_expr_is_true(inner),
         sqlparser::ast::Expr::IsFalse(inner) => conversion::to_validation_expr_is_false(inner),
-
         // Collection operations
         sqlparser::ast::Expr::InList {
             expr,
@@ -81,7 +83,6 @@ fn to_validation_expr_unchecked(
             low,
             high,
         } => conversion::to_validation_expr_between(expr, *negated, low, high),
-
         // Pattern matching
         sqlparser::ast::Expr::Like {
             negated,
@@ -95,7 +96,6 @@ fn to_validation_expr_unchecked(
             pattern,
             ..
         } => conversion::to_validation_expr_similar_to(*negated, expr, pattern),
-
         // Special cases
         sqlparser::ast::Expr::Function(func) => conversion::convert_function(func),
         sqlparser::ast::Expr::Case {
@@ -128,6 +128,8 @@ fn reject_unsupported_expr(
         sqlparser::ast::Expr::Nested(inner)
         | sqlparser::ast::Expr::IsNull(inner)
         | sqlparser::ast::Expr::IsNotNull(inner)
+        | sqlparser::ast::Expr::IsUnknown(inner)
+        | sqlparser::ast::Expr::IsNotUnknown(inner)
         | sqlparser::ast::Expr::IsTrue(inner)
         | sqlparser::ast::Expr::IsFalse(inner) => reject_unsupported_expr(inner),
         sqlparser::ast::Expr::UnaryOp { op, expr } => {

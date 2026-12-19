@@ -6,7 +6,7 @@ use dioxus::prelude::*;
         reason = "the web composition imports Seaglass UI adapters instead of crossing the boundary into Rats"
     )
 )]
-use seaglass_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use seaglass_ui::components::buttons::{Button, ButtonSize, ButtonVariant};
 #[cfg_attr(
     any(dylint, dylint_lib = "tigerstyle"),
     allow(
@@ -14,7 +14,7 @@ use seaglass_ui::components::button::{Button, ButtonSize, ButtonVariant};
         reason = "the web composition imports the Seaglass input adapter instead of crossing the boundary into Rats"
     )
 )]
-use seaglass_ui::components::input::Input;
+use seaglass_ui::components::inputs::Input;
 use seaglass_viewmodel::display::aggregation_logic::*;
 use seaglass_viewmodel::display::style_builders;
 

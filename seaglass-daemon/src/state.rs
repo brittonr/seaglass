@@ -6,6 +6,8 @@ use seaglass_types::pipeline::Pipeline;
 use tokio::sync::RwLock;
 use web_time::Instant;
 
+use crate::ports::{AttachedProcessSession, ProcessPortHostAuthority};
+
 /// Pipeline loaded into the daemon with its metadata.
 pub struct LoadedPipeline {
     /// The evaluated pipeline definition.
@@ -30,6 +32,10 @@ pub struct PipelineMetadata {
 pub struct AppState {
     /// Currently loaded pipeline, if any.
     pub pipeline: RwLock<Option<LoadedPipeline>>,
+    /// Host-authorized persistent process-port session, if attached.
+    pub process_ports: RwLock<Option<AttachedProcessSession>>,
+    /// Explicit host authorization policy for dynamic process-port attach/detach.
+    pub process_port_authority: ProcessPortHostAuthority,
     /// Daemon start time for uptime reporting.
     pub started_at: Instant,
     /// Total requests processed (relaxed ordering — informational only).
@@ -39,10 +45,21 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Create initial state with no pipeline loaded.
+    /// Create initial state with no pipeline loaded and deny-all dynamic process-port authority.
     pub fn new_at(node_id: String, started_at: Instant) -> Self {
+        Self::new_with_authority(node_id, started_at, ProcessPortHostAuthority::deny_all())
+    }
+
+    /// Create initial state with an explicit host authorization policy for process ports.
+    pub fn new_with_authority(
+        node_id: String,
+        started_at: Instant,
+        process_port_authority: ProcessPortHostAuthority,
+    ) -> Self {
         Self {
             pipeline: RwLock::new(None),
+            process_ports: RwLock::new(None),
+            process_port_authority,
             started_at,
             requests_processed: AtomicU64::new(0),
             node_id,

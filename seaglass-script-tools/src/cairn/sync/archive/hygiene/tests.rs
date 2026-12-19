@@ -257,6 +257,44 @@ fn durable_spec_text_validator_rejects_change_reference() {
 }
 
 #[test]
+fn durable_spec_text_validator_rejects_legacy_archive_reference() {
+    let mut input = clean_input();
+    input.accepted_specs[0].content.push_str(
+        "\n- THEN raw outputs stay under `openspec/changes/archive/2026-04-14-demo/evidence/`\n",
+    );
+
+    let error =
+        validate_durable_spec_texts(&input.accepted_specs).expect_err("legacy archive reference");
+
+    assert!(matches!(
+        error,
+        Error::DurableSpecForbiddenMarker {
+            marker: "openspec/changes/archive/",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn durable_spec_text_validator_rejects_process_template_steps() {
+    let mut input = clean_input();
+    input.accepted_specs[0]
+        .content
+        .push_str("\n- WHEN a migration slice is selected\n");
+
+    let error =
+        validate_durable_spec_texts(&input.accepted_specs).expect_err("process template step");
+
+    assert!(matches!(
+        error,
+        Error::DurableSpecForbiddenMarker {
+            marker: "migration slice is selected",
+            ..
+        }
+    ));
+}
+
+#[test]
 fn active_change_policy_accepts_default_active_changes() {
     validate_active_change_policy(
         &["demo-active-change".to_string()],
@@ -285,6 +323,101 @@ fn active_change_policy_rejects_final_closeout_active_changes() {
     .expect_err("active changes on final closeout");
 
     assert!(matches!(error, Error::ActiveChangesRemain { .. }));
+}
+
+#[test]
+fn durable_spec_text_validator_rejects_trace_marker() {
+    let mut input = clean_input();
+    input.accepted_specs[0]
+        .content
+        .push_str("\nTrace: Proposal SC-02, SC-04\n");
+
+    let error = validate_durable_spec_texts(&input.accepted_specs).expect_err("trace marker");
+
+    assert_eq!(
+        error,
+        Error::DurableSpecForbiddenLineMarker {
+            relative_spec_path: SPEC_PATH.to_string(),
+            line: 5,
+            marker: "Trace:",
+        }
+    );
+}
+
+#[test]
+fn durable_spec_text_validator_rejects_verification_marker() {
+    let mut input = clean_input();
+    input.accepted_specs[0]
+        .content
+        .push_str("Verification: focused tests\n");
+
+    let error = validate(&input, &Options::default_gate()).expect_err("verification marker");
+
+    assert!(matches!(
+        error,
+        Error::DurableSpecForbiddenLineMarker {
+            marker: "Verification:",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn durable_spec_text_validator_rejects_template_bullet_markers() {
+    let mut input = clean_input();
+    input.accepted_specs[0]
+        .content
+        .push_str("\n- Trace: Proposal SC-01\n");
+
+    let error = validate_durable_spec_texts(&input.accepted_specs).expect_err("bulleted trace");
+
+    assert_eq!(
+        error,
+        Error::DurableSpecForbiddenLineMarker {
+            relative_spec_path: SPEC_PATH.to_string(),
+            line: 5,
+            marker: "Trace:",
+        }
+    );
+}
+
+#[test]
+fn durable_spec_text_validator_accepts_inline_trace_word() {
+    let mut input = clean_input();
+    input.accepted_specs[0]
+        .content
+        .push_str("Templates reserve literal `Trace:` lines in delta specs.\n");
+
+    validate_durable_spec_texts(&input.accepted_specs)
+        .expect("inline mention is not a line marker");
+}
+
+#[test]
+fn archived_tasks_policy_accepts_archive_references() {
+    let input = clean_input();
+
+    super::rules::validate_archived_task_references(&ArchivedTasksPolicy {
+        archived_tasks: &input.archived_tasks,
+    })
+    .expect("archive path reference");
+}
+
+#[test]
+fn archived_tasks_policy_rejects_active_change_reference() {
+    let mut input = clean_input();
+    input.archived_tasks[0]
+        .content
+        .push_str("- [x] see `.cairn/changes/demo/evidence/verification.md`\n");
+
+    let error = validate(&input, &Options::default_gate()).expect_err("active change reference");
+
+    assert_eq!(
+        error,
+        Error::ArchivedTasksActiveChangeReference {
+            archive: ARCHIVE.to_string(),
+            line: 4,
+        }
+    );
 }
 
 include!("tests/input.rs");

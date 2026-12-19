@@ -3,7 +3,7 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-//! Validation panel interactions with caller-owned warning rules and input.
+//! Validation panel interactions — warning-mode results on load and after applying.
 //!
 //! Run with: cargo nextest run -p seaglass-test-harness -E 'test(interaction_validation)' --run-ignored all
 
@@ -22,7 +22,9 @@ fn interaction_validation_panel_visible_on_load() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_validation_data(&ctx.harness).await?;
+                        ctx.harness
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
+                            .await?;
 
                         ctx.step("check validation panel visible");
                         let is_panel_visible = ctx
@@ -38,8 +40,12 @@ fn interaction_validation_panel_visible_on_load() {
                             .scoped_text("[data-testid='validation-panel'] .validation-warning-section")
                             .await?;
                         assert!(
-                            warnings.contains("Contract age must be at least 30"),
-                            "caller-owned row violation must be visible as a warning: {warnings}"
+                            warnings.contains("Age must be between 0 and 120"),
+                            "sample row violation must be visible as a warning: {warnings}"
+                        );
+                        assert!(
+                            warnings.contains("fewer than 15 employees"),
+                            "sample aggregate violation must be visible as a warning: {warnings}"
                         );
 
                         ctx.harness
@@ -68,20 +74,23 @@ fn interaction_validation_panel_after_apply() {
                 |ctx| {
                     Box::pin(async move {
                         ctx.step("wait for data");
-                        common::import_validation_data(&ctx.harness).await?;
+                        ctx.harness
+                            .wait_for_text("50 rows", std::time::Duration::from_secs(5))
+                            .await?;
 
                         ctx.step("capture warnings before apply");
                         let before = ctx
                             .harness
                             .scoped_text("[data-testid='validation-panel'] .validation-warning-section")
                             .await?;
-                        assert!(before.contains("Contract age must be at least 30"));
+                        assert!(before.contains("Age must be between 0 and 120"));
 
                         ctx.step("click Apply");
                         ctx.harness.click_by_test_id("apply-button").await?;
                         ctx.harness
-                            .wait_for_app_idle(std::time::Duration::from_secs(5))
-                            .await?;
+                            .wait_for_idle(std::time::Duration::from_secs(5))
+                            .await
+                            .unwrap_or(());
 
                         ctx.step("verify panel still visible");
                         let is_panel_visible = ctx

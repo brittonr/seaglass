@@ -10,7 +10,54 @@ The default operator artifact remains JSON. Internally, already-redacted success
 
 Canonicalization rejects unsupported receipt schema versions and material that still resembles credentials, tokens, cookies, raw rows, sensitive columns, absolute private paths, or raw URLs. This check reinforces the type-level receipt boundary; it does not make canonicalization a redaction engine. Callers must redact before requesting durable identity bytes.
 
-The commands below use caller-owned `pipeline.ncl` and `input.csv`; no sample payloads are distributed. For deterministic contract coverage, run `cargo test -p seaglass-cli --test audit_receipt_acceptance`. For bounded generated inputs, see [Synthetic data generator](synthetic-data-generator.md).
+Receipt builders replace credential-like assignments (including `X-API-Key=` and `PWD=`), mixed-case `Bearer`/`Basic` and `Cookie`/`Set-Cookie` header values, recognized raw-row and sensitive-column markers (`raw_row=` and `sensitive_column=`), raw URLs, and private paths in failure `error` and success/failure `diagnostics` with `redacted:sensitive_diagnostic` before returning public JSON DTOs; benign diagnostics remain available. Marker matching is ASCII case-insensitive, including within Unicode diagnostics. Ordinary labels such as `Basic Data Processing` remain publishable; recognizable Base64 Basic credentials remain forbidden. Both builders reject unsafe material in other receipt fields, including node labels, rather than publishing a receipt, and the refusal names the field's JSON path (`audit receipt contains non-redacted material: /nodes/0/node_name: raw URL is present`). File artifact identities are the exception: the authored relative path is published when the guard accepts it, and `blake3:<hex>` replaces any name the guard would refuse (an absolute path, a URL, or a Linux file literally named `C:/x.csv`), so a run whose input list names one still produces a receipt. Canonicalization and packed decoding repeat this check for externally supplied receipts. Arbitrary secrets without recognizable structure are not detected, so callers must keep receipt inputs free of raw authority.
+
+Embedded POSIX, Windows-drive, and UNC paths are screened at whitespace, quote, and message-separator boundaries, including `input_path=/...` and `input:/...`. Relative paths such as `input.csv`, regex escapes (`\d+ \w+`), timestamps, and ordinary division diagnostics remain publishable. Screening borrows the diagnostic text and does not resolve paths against the filesystem.
+
+Execution receipts use `schema_version = 3`. Version 2 introduced DataFrame content digests (node and final `output_digest` values) computed with domain `seaglass.dataframe.v1` and canonicalization `seaglass.dataframe-typed-columns.v1`: each scalar column is reduced to a chunk-layout-independent BLAKE3 digest of its typed values (null count and validity, little-endian native values with nulls zeroed, canonical NaN bits, length-prefixed strings and binaries) instead of the version 1 per-cell string rendering. Receipts store those digests without their canonicalization label, so DataFrame digests from version 1 and later receipts are not comparable; the exact encoding is documented on `seaglass_types::pipeline::node::dataframe_content_digest`. The published Nickel contract for the receipt shape is `seaglass-config-nickel/src/contracts/generated/receipt.ncl`; it is generated from the receipt DTO field lists and both fixtures under `seaglass-config-nickel/tests/fixtures/rust-derived-contracts/` are receipts from real runs (one success, one failure), so a field the executor writes without adding it to the derivation fails that suite. Version 3 adds `plan.csv_formula_policy = "escape"` to primary native and streaming CSV file sinks. The field is absent for non-CSV and provider sinks. The effective policy is fixed for these primary CSV sinks (no pipeline Preserve/Reject option), participates in the stable receipt run identity, and covers string-typed data cells only; CSV column headers are not neutralized by this policy.
+
+A source-bounded streaming run never materializes its whole output table, so its
+`output_digest` is not the `seaglass.dataframe-typed-columns.v1` whole-table digest:
+it is a digest over the ordered per-chunk dataframe digests and row counts (domain
+`seaglass.streamed-output.v1`), and the receipt's `diagnostics` says so. Two
+different streamed outputs therefore have different `output_digest` values, the same
+output repeats its digest, and the value does not equal an in-memory run's digest for
+the same data. Because the chunks are part of the input, the digest also follows
+`--streaming-chunk-size`: the same published bytes under a different chunk size
+produce a different `output_digest`. For an identity that does not depend on the
+layout, use `facts.file_artifacts`' `sink` entry, whose `digest` is the plain BLAKE3
+of the published file (`b3sum out.csv`) and is identical for both chunk sizes.
+Compare streamed receipts with streamed receipts.
+
+`rejected_output` appears only when the run published rejected rows. It records `rows` and a
+`digest` of the rejected table — the node columns plus `_seaglass_node`, `_seaglass_rules`, and
+`_seaglass_row` — so a receipt can attest the artifact beside the primary output without
+naming a path. Pipelines without a rejected output omit the field, and their run ids are
+unchanged: the rejected digest participates in `run_id` only when the field is present.
+
+The `plan.csv_formula_policy` field describes only the **primary** planned
+native or streaming CSV file sink. `export_effects` separately lists observed
+successful Export transformation publications, not merely configured exports.
+Each entry identifies the execution position (`chunk_index`, `node_index`,
+`node_id`, and enabled `transformation_index`), requested `format`, and
+effective `csv_formula_policy` (for CSV bytes, otherwise omitted). Entries are
+sorted by chunk, node, and transformation position even when scheduled nodes
+finish in parallel; they contribute to the deterministic `run_id`. A memory
+or non-CSV primary sink does not acquire a primary CSV policy just because an
+Export transformation published CSV.
+
+These entries are publication history, not an inventory of files still present:
+an authorized later chunk can overwrite an earlier export at the same path.
+
+Failure receipts also include any Export effects that were successfully
+published **before** the failure: file writes cannot be rolled back when a
+later transformation, validation, or primary sink fails. In a browser,
+publication means the download trigger succeeded, not that a user saved
+the file. An export that fails before publication is absent; absence does
+not claim rollback of an attempted partial write. Direct effect-only
+`ExportSink` calls do not create a pipeline receipt.
+
+For a runnable fixture, use [`examples/audit-receipts/`](../examples/audit-receipts/). It contains a tiny `pipeline.ncl`, intentional `bad-pipeline.ncl`, `input.csv`, and copyable CLI/headless/cache/failure commands.
 
 For the cross-crate taxonomy that separates replay-safe semantic facts from shell convenience wrappers, see [Deterministic execution boundary](deterministic-execution-boundary.md).
 
@@ -127,6 +174,16 @@ cargo run -p seaglass-cli --bin seaglass-run -- \
   --report-json headless-summary.json
 ```
 
+The status document carries the cache counters (`cache_hits`, `cache_misses`)
+and the validation totals and whether the recorded details are complete: `validation_errors`, `validation_warnings`,
+`validation_details_truncated`, `validation_errors_omitted`, and
+`validation_warnings_omitted`. A collection limit
+(`validation.max_errors_count`/`max_warnings_count`) stops the details while the
+totals keep counting, so a summary with `validation_warnings: 3` and
+`validation_warnings_omitted: 1` recorded two warning details. On failure the
+omitted counts are `null` (the failure receipt keeps the totals and the
+truncation flag only).
+
 The status document includes receipt metadata so a scheduler can locate the artifact without parsing human logs:
 
 ```json
@@ -162,7 +219,7 @@ Expected failure metadata:
 }
 ```
 
-- `failure-receipt.json.schema_version = 1`.
+- `failure-receipt.json.schema_version = 3`.
 - `failure-receipt.json.failed_phase` is `validation` or `execution`.
 - `failure-receipt.json.pipeline_digest.hex` is the receipt identity used by status summaries and browser handoff.
 - `failure-summary.json.receipt.kind = "failure"`.
@@ -173,8 +230,9 @@ Expected failure metadata:
 
 `seaglass-run` exposes the same receipt replay controls needed by automation:
 
-- It supports `--audit-receipt`, `--report-json`, `--enable-cache`, `--cache-dir`, `--execution-timestamp`, `--enable-streaming`, `--no-lazy`, and `--verbose`.
+- It supports `--audit-receipt`, `--report-json`, `--enable-cache`, `--cache-dir`, `--execution-timestamp`, `--enable-streaming`, `--no-lazy`, and `--verbose`. `--verbose` prints the plan decisions to stderr (`Plan: scheduler=... sink=... materialization=... streaming=...`, plus `Plan downgraded: <reason>`), because the runner installs no tracing subscriber and the CLI's info lines are invisible there. When `--enable-streaming` is requested but source-bounded streaming is not selected, it also prints `Plan: streaming fallback: <reason>` (for example a barrier transformation that falls back to chunked-output compatibility).
 - If you need `--skip-unchanged`, `--enable-type-inference`, `--dry-run`, `--show-data-preview`, `--profile`, `--validate-contracts`, `--track-memory`, `--enable-memory-budget`, `--memory-budget-mb`, `--enable-parallel`, `--parallel-threads`, `--streaming-chunk-size`, or `--streaming-threshold-mb`, use `seaglass-cli` instead; those controls remain compatibility-only.
+- `--report-json` is written for a failure the runner can classify, including a missing input file (exit 2) and a parse or configuration error (exit 3). Its `receipt` block describes the receipt **artifact**: `available` is `false` with an `unavailable_reason` when the failure happened before the core receipt boundary, and `path` names the receipt file only when `--audit-receipt` asked for one (it stays `null` otherwise).
 - `--audit-receipt` requires explicit `--execution-timestamp` so success and failure receipts remain replayable instead of silently capturing wall time.
 - Use a stable `--cache-dir` when byte-identical CI replay receipts include cache evidence.
 
@@ -231,7 +289,7 @@ Do not paste raw data files or unrelated logs when the receipt digest is enough.
 
 ## Regression coverage
 
-The operator examples above are guarded by `seaglass-cli/tests/audit_receipt_acceptance.rs`:
+The operator examples above are guarded by `seaglass-cli/tests/audit/receipt/acceptance.rs`:
 
 - `cli_fixed_timestamp_receipts_replay_byte_identically` proves fixed CLI replay receipts are byte-identical.
 - `headless_status_report_points_to_written_success_receipt` proves headless status JSON points at the written receipt.

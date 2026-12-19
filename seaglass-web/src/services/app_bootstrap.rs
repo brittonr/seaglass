@@ -3,12 +3,85 @@
 //! This module is the deterministic core for application startup decisions. It
 //! consumes explicit facts gathered by the web shell and returns typed actions
 //! for that shell to perform. Browser storage, radio setup, document loading,
-//! pipeline construction, timestamps, logging, and migrations stay outside
+//! sample-data construction, timestamps, logging, and migrations stay outside
 //! this planner.
 
+const SAMPLE_DATA_DISABLED_FALSE: &str = "false";
+const SAMPLE_DATA_DISABLED_ZERO: &str = "0";
+const SAMPLE_DATA_DISABLED_NO: &str = "no";
+const SAMPLE_DATA_FRESH_FRESH: &str = "fresh";
+const SAMPLE_DATA_FRESH_RESET: &str = "reset";
+const SAMPLE_DATA_FRESH_NEW: &str = "new";
+const TRUE_E2E_DEMO_QUERY_KEY: &str = "seaglass_demo";
+const TRUE_E2E_DEMO_COMPAT_QUERY_KEY: &str = "demo";
+const TRUE_E2E_DEMO_QUERY_VALUE: &str = "true";
 const THEME_DARK: &str = "dark";
 const THEME_RETRO: &str = "retro";
 const THEME_LIGHT: &str = "light";
+
+/// Shell-supplied sample-data policy after compatibility normalization.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SampleDataSetting {
+    /// Sample data is disabled; persisted pipeline wins, otherwise create an empty pipeline.
+    Disabled,
+    /// Fresh sample data is requested; persisted pipeline state is intentionally ignored.
+    Fresh,
+    /// Existing compatibility default; persisted pipeline wins, otherwise sample data is loaded.
+    Default,
+}
+
+/// Explicit local demo launch request gathered by the shell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DemoLaunchSetting {
+    /// No product demo launch has been requested.
+    None,
+    /// Load the canonical local true E2E demo fixture.
+    TrueE2eDemo,
+}
+
+impl DemoLaunchSetting {
+    /// Normalize a URL query string without reading browser globals.
+    pub fn from_query(search: Option<&str>) -> Self {
+        let Some(search) = search else {
+            return Self::None;
+        };
+        let query = search.trim_start_matches('?');
+        for pair in query.split('&') {
+            let mut parts = pair.split('=');
+            let Some(key) = parts.next() else {
+                continue;
+            };
+            let value = parts.next().unwrap_or_default();
+            if is_true_e2e_demo_query_pair(key, value) {
+                return Self::TrueE2eDemo;
+            }
+        }
+        Self::None
+    }
+}
+
+fn is_true_e2e_demo_query_pair(key: &str, value: &str) -> bool {
+    matches!(
+        (key, value),
+        (TRUE_E2E_DEMO_QUERY_KEY, TRUE_E2E_DEMO_QUERY_VALUE)
+            | (TRUE_E2E_DEMO_COMPAT_QUERY_KEY, TRUE_E2E_DEMO_QUERY_VALUE)
+    )
+}
+
+impl SampleDataSetting {
+    /// Normalize the shell-supplied environment value without reading ambient state.
+    pub fn from_env_value(value: Option<&str>) -> Self {
+        match value {
+            Some(SAMPLE_DATA_DISABLED_FALSE)
+            | Some(SAMPLE_DATA_DISABLED_ZERO)
+            | Some(SAMPLE_DATA_DISABLED_NO) => Self::Disabled,
+            Some(SAMPLE_DATA_FRESH_FRESH)
+            | Some(SAMPLE_DATA_FRESH_RESET)
+            | Some(SAMPLE_DATA_FRESH_NEW) => Self::Fresh,
+            _ => Self::Default,
+        }
+    }
+}
 
 /// Shell fact describing whether persisted pipeline state was available.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,8 +90,10 @@ pub enum PersistedPipelineFact {
     Available,
     /// The shell checked storage and found no persisted document.
     Missing,
-    /// The shell observed a storage/document read failure and will create an empty pipeline.
+    /// The shell observed a storage/document read failure and will use compatibility fallback.
     ReadFailed,
+    /// The shell intentionally skipped checking storage because the policy ignores it.
+    NotChecked,
 }
 
 impl PersistedPipelineFact {
@@ -104,6 +179,10 @@ impl ThemePreferenceFact {
 pub enum PipelineBootstrapAction {
     /// Use the persisted pipeline already loaded by the shell.
     LoadPersistedDocument,
+    /// Construct sample data in the shell.
+    UseSampleData,
+    /// Construct the canonical local true E2E demo in the shell.
+    UseTrueE2eDemo,
     /// Construct a new empty pipeline in the shell with an explicit timestamp.
     CreateEmptyPipeline,
 }
@@ -122,6 +201,7 @@ pub enum ThemeBootstrapAction {
 /// Explicit facts gathered by the web shell before planning startup behavior.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AppBootstrapFacts {
+    pub sample_data_setting: SampleDataSetting,
     pub persisted_pipeline: PersistedPipelineFact,
     pub configured_theme: ConfiguredTheme,
     pub saved_theme_preference: ThemePreferenceFact,
@@ -135,15 +215,41 @@ pub struct AppBootstrapPlan {
     pub run_storage_migrations: bool,
 }
 
-/// Decide pipeline startup behavior from explicit storage facts.
+/// Decide pipeline startup behavior from explicit facts.
 pub const fn plan_pipeline_bootstrap(
+    sample_data_setting: SampleDataSetting,
     persisted_pipeline: PersistedPipelineFact,
 ) -> PipelineBootstrapAction {
-    match persisted_pipeline {
-        PersistedPipelineFact::Available => PipelineBootstrapAction::LoadPersistedDocument,
-        PersistedPipelineFact::Missing | PersistedPipelineFact::ReadFailed => {
-            PipelineBootstrapAction::CreateEmptyPipeline
-        }
+    plan_pipeline_bootstrap_with_demo(
+        DemoLaunchSetting::None,
+        sample_data_setting,
+        persisted_pipeline,
+    )
+}
+
+/// Decide pipeline startup behavior when a product demo launch may override storage.
+pub const fn plan_pipeline_bootstrap_with_demo(
+    demo_launch: DemoLaunchSetting,
+    sample_data_setting: SampleDataSetting,
+    persisted_pipeline: PersistedPipelineFact,
+) -> PipelineBootstrapAction {
+    match demo_launch {
+        DemoLaunchSetting::TrueE2eDemo => PipelineBootstrapAction::UseTrueE2eDemo,
+        DemoLaunchSetting::None => match sample_data_setting {
+            SampleDataSetting::Fresh => PipelineBootstrapAction::UseSampleData,
+            SampleDataSetting::Disabled => match persisted_pipeline {
+                PersistedPipelineFact::Available => PipelineBootstrapAction::LoadPersistedDocument,
+                PersistedPipelineFact::Missing
+                | PersistedPipelineFact::ReadFailed
+                | PersistedPipelineFact::NotChecked => PipelineBootstrapAction::CreateEmptyPipeline,
+            },
+            SampleDataSetting::Default => match persisted_pipeline {
+                PersistedPipelineFact::Available => PipelineBootstrapAction::LoadPersistedDocument,
+                PersistedPipelineFact::Missing
+                | PersistedPipelineFact::ReadFailed
+                | PersistedPipelineFact::NotChecked => PipelineBootstrapAction::UseSampleData,
+            },
+        },
     }
 }
 
@@ -174,7 +280,10 @@ pub const fn plan_storage_migrations() -> bool {
 /// Build the complete deterministic bootstrap plan.
 pub const fn plan_app_bootstrap(facts: AppBootstrapFacts) -> AppBootstrapPlan {
     AppBootstrapPlan {
-        pipeline_action: plan_pipeline_bootstrap(facts.persisted_pipeline),
+        pipeline_action: plan_pipeline_bootstrap(
+            facts.sample_data_setting,
+            facts.persisted_pipeline,
+        ),
         theme_action: plan_theme_bootstrap(facts.configured_theme, facts.saved_theme_preference),
         run_storage_migrations: plan_storage_migrations(),
     }
@@ -183,33 +292,97 @@ pub const fn plan_app_bootstrap(facts: AppBootstrapFacts) -> AppBootstrapPlan {
 #[cfg(test)]
 mod tests {
     use super::{
-        plan_pipeline_bootstrap, plan_theme_bootstrap, ConfiguredTheme, PersistedPipelineFact,
-        PipelineBootstrapAction, ThemeBootstrapAction, ThemePreferenceFact,
+        plan_app_bootstrap, plan_pipeline_bootstrap, plan_pipeline_bootstrap_with_demo,
+        plan_theme_bootstrap, AppBootstrapFacts, ConfiguredTheme, DemoLaunchSetting,
+        PersistedPipelineFact, PipelineBootstrapAction, SampleDataSetting, ThemeBootstrapAction,
+        ThemePreferenceFact,
     };
 
+    const UNKNOWN_SAMPLE_DATA_SETTING: &str = "maybe";
+    const UPPERCASE_DISABLED_SETTING: &str = "FALSE";
+    const RESET_SAMPLE_DATA_SETTING: &str = "reset";
+    const NEW_SAMPLE_DATA_SETTING: &str = "new";
+    const DISABLED_SAMPLE_DATA_SETTING: &str = "false";
+    const TRUE_E2E_DEMO_QUERY: &str = "?seaglass_demo=true";
+    const TRUE_E2E_DEMO_COMPAT_QUERY: &str = "?demo=true";
+    const FALSE_DEMO_QUERY: &str = "?seaglass_demo=false";
     const DARK_THEME_NAME: &str = "dark";
     const RETRO_THEME_NAME: &str = "retro";
     const INVALID_THEME_NAME: &str = "solarized";
 
     #[test]
-    fn startup_restores_persisted_pipeline() {
+    fn app_bootstrap_default_startup_prefers_persisted_pipeline() {
+        let action = plan_pipeline_bootstrap(
+            SampleDataSetting::from_env_value(None),
+            PersistedPipelineFact::Available,
+        );
+
+        assert_eq!(action, PipelineBootstrapAction::LoadPersistedDocument);
+    }
+
+    #[test]
+    fn app_bootstrap_default_startup_uses_sample_data_without_persisted_pipeline() {
+        let action = plan_pipeline_bootstrap(
+            SampleDataSetting::from_env_value(None),
+            PersistedPipelineFact::Missing,
+        );
+
+        assert_eq!(action, PipelineBootstrapAction::UseSampleData);
+    }
+
+    #[test]
+    fn app_bootstrap_disabled_sample_data_creates_empty_pipeline_when_missing() {
+        let action = plan_pipeline_bootstrap(
+            SampleDataSetting::from_env_value(Some(DISABLED_SAMPLE_DATA_SETTING)),
+            PersistedPipelineFact::Missing,
+        );
+
+        assert_eq!(action, PipelineBootstrapAction::CreateEmptyPipeline);
+    }
+
+    #[test]
+    fn app_bootstrap_fresh_reset_and_new_select_sample_data() {
+        let reset_action = plan_pipeline_bootstrap(
+            SampleDataSetting::from_env_value(Some(RESET_SAMPLE_DATA_SETTING)),
+            PersistedPipelineFact::Available,
+        );
+        let new_action = plan_pipeline_bootstrap(
+            SampleDataSetting::from_env_value(Some(NEW_SAMPLE_DATA_SETTING)),
+            PersistedPipelineFact::Available,
+        );
+
+        assert_eq!(reset_action, PipelineBootstrapAction::UseSampleData);
+        assert_eq!(new_action, PipelineBootstrapAction::UseSampleData);
+    }
+
+    #[test]
+    fn demo_launch_query_overrides_persisted_pipeline() {
+        let action = plan_pipeline_bootstrap_with_demo(
+            DemoLaunchSetting::from_query(Some(TRUE_E2E_DEMO_QUERY)),
+            SampleDataSetting::from_env_value(None),
+            PersistedPipelineFact::Available,
+        );
+
+        assert_eq!(action, PipelineBootstrapAction::UseTrueE2eDemo);
+    }
+
+    #[test]
+    fn demo_launch_compat_query_is_supported() {
         assert_eq!(
-            plan_pipeline_bootstrap(PersistedPipelineFact::Available),
-            PipelineBootstrapAction::LoadPersistedDocument,
+            DemoLaunchSetting::from_query(Some(TRUE_E2E_DEMO_COMPAT_QUERY)),
+            DemoLaunchSetting::TrueE2eDemo
         );
     }
 
     #[test]
-    fn startup_without_readable_storage_creates_empty_pipeline() {
-        for fact in [
-            PersistedPipelineFact::Missing,
-            PersistedPipelineFact::ReadFailed,
-        ] {
-            assert_eq!(
-                plan_pipeline_bootstrap(fact),
-                PipelineBootstrapAction::CreateEmptyPipeline,
-            );
-        }
+    fn demo_launch_false_query_does_not_override_storage() {
+        let action = plan_pipeline_bootstrap_with_demo(
+            DemoLaunchSetting::from_query(Some(FALSE_DEMO_QUERY)),
+            SampleDataSetting::from_env_value(None),
+            PersistedPipelineFact::Available,
+        );
+
+        assert_eq!(action, PipelineBootstrapAction::LoadPersistedDocument);
     }
 
     #[test]
@@ -238,12 +411,32 @@ mod tests {
     }
 
     #[test]
-    fn configured_theme_applies_when_preference_storage_read_fails() {
+    fn app_bootstrap_unknown_sample_data_setting_falls_back_to_default_policy() {
+        let unknown_action = plan_pipeline_bootstrap(
+            SampleDataSetting::from_env_value(Some(UNKNOWN_SAMPLE_DATA_SETTING)),
+            PersistedPipelineFact::Missing,
+        );
+        let uppercase_action = plan_pipeline_bootstrap(
+            SampleDataSetting::from_env_value(Some(UPPERCASE_DISABLED_SETTING)),
+            PersistedPipelineFact::Missing,
+        );
+
+        assert_eq!(unknown_action, PipelineBootstrapAction::UseSampleData);
+        assert_eq!(uppercase_action, PipelineBootstrapAction::UseSampleData);
+    }
+
+    #[test]
+    fn app_bootstrap_storage_read_failures_use_compatibility_fallbacks() {
+        let pipeline_action = plan_pipeline_bootstrap(
+            SampleDataSetting::Default,
+            PersistedPipelineFact::ReadFailed,
+        );
         let theme_action = plan_theme_bootstrap(
             ConfiguredTheme::from_config_name(Some(DARK_THEME_NAME)),
             ThemePreferenceFact::ReadFailed,
         );
 
+        assert_eq!(pipeline_action, PipelineBootstrapAction::UseSampleData);
         assert_eq!(
             theme_action,
             ThemeBootstrapAction::PersistConfiguredTheme {
@@ -265,5 +458,31 @@ mod tests {
                 storage_value: "light",
             }
         );
+    }
+
+    #[test]
+    fn app_bootstrap_missing_persisted_fact_keeps_disabled_empty_pipeline_policy() {
+        let action = plan_pipeline_bootstrap(
+            SampleDataSetting::Disabled,
+            PersistedPipelineFact::ReadFailed,
+        );
+
+        assert_eq!(action, PipelineBootstrapAction::CreateEmptyPipeline);
+    }
+
+    #[test]
+    fn app_bootstrap_complete_plan_includes_migration_intent() {
+        let facts = AppBootstrapFacts {
+            sample_data_setting: SampleDataSetting::Default,
+            persisted_pipeline: PersistedPipelineFact::Missing,
+            configured_theme: ConfiguredTheme::None,
+            saved_theme_preference: ThemePreferenceFact::NotChecked,
+        };
+
+        let plan = plan_app_bootstrap(facts);
+
+        assert_eq!(plan.pipeline_action, PipelineBootstrapAction::UseSampleData);
+        assert_eq!(plan.theme_action, ThemeBootstrapAction::UseThemeDefault);
+        assert!(plan.run_storage_migrations);
     }
 }

@@ -1,13 +1,13 @@
 //! Schema modification transformations for the pipeline executor.
 //!
 //! **Executor-managed transforms**: RenameColumn, RemoveColumn, and ReorderColumns
-//! bypass the global transformation registry. They operate directly on the
-//! DataFrame (requiring `&mut` access or clone) and cannot be expressed as
-//! a single Polars `Expr`, so they are handled here instead.
+//! bypass the global transformation registry. Each step is validated against the
+//! current column names here, then applied to a materialized DataFrame or
+//! lowered to one deferred projection on a LazyFrame.
 
 use crate::executor::ExecutorError;
 use crate::schema::Transformation;
-use polars::prelude::PlSmallStr;
+use polars::prelude::{Expr, LazyFrame, PlSmallStr};
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
 use seaglass_registry_model::{
     validate_capabilities, validate_data_plane_payload, validate_transform_plan, AbiError,
@@ -15,7 +15,7 @@ use seaglass_registry_model::{
     RegistryOutputMode, RunRequest, SinkRequest, SourceRequest, TableSchemaRef, TransformPlan,
     TransformPlanOp, TransformPlanStep, TransformationCategory, TransformationMetadata, UiHint,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const PARAM_COLUMNS: &str = "columns";
 const PARAM_COLUMN_ORDER: &str = "column_order";
@@ -85,6 +85,46 @@ pub fn apply_schema_transform_plan(
         current = apply_schema_plan_step(current, step)?;
     }
     Ok(current)
+}
+
+/// Apply a host-validated `TransformPlan` to a deferred frame without collecting it.
+///
+/// Every step is validated against the frame schema at this position with the
+/// same rules and error messages as [`apply_schema_transform_plan`]; the steps
+/// then lower to one deferred projection that Polars can fuse with the
+/// surrounding plan.
+pub fn apply_schema_transform_plan_lazy(
+    mut lazy_df: LazyFrame,
+    plan: &TransformPlan,
+) -> Result<LazyFrame, ExecutorError> {
+    debug_assert!(
+        plan.steps.iter().all(|step| !step.id.is_empty()),
+        "schema plan steps must carry ids for error reporting"
+    );
+    let schema = lazy_df.collect_schema().map_err(|e| {
+        ExecutorError::TransformationFailed(format!("Failed to collect lazy frame: {e}"))
+    })?;
+    // Each entry is (current name, input column it reads from).
+    let mut columns: Vec<(PlSmallStr, PlSmallStr)> = schema
+        .iter_names()
+        .map(|name| (name.clone(), name.clone()))
+        .collect();
+    for step in &plan.steps {
+        let names: Vec<PlSmallStr> = columns.iter().map(|(name, _)| name.clone()).collect();
+        columns = resolve_schema_plan_step(&names, step)?.apply_to_entries(&columns);
+    }
+
+    let projection: Vec<Expr> = columns
+        .into_iter()
+        .map(|(name, source)| {
+            if name == source {
+                Expr::Column(source)
+            } else {
+                Expr::Column(source).alias(name)
+            }
+        })
+        .collect();
+    Ok(lazy_df.select(projection))
 }
 
 /// Backend adapter selected by the host for lowering a provider `TransformPlan`.
@@ -282,24 +322,101 @@ fn abi_error_to_executor(error: AbiError) -> ExecutorError {
     ExecutorError::ValidationFailed(format!("provider ABI validation failed: {}", error.message))
 }
 
-fn apply_schema_plan_step(
-    df: SharedDataFrame,
+/// Column-level effect of one schema plan step on a frame's ordered column names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SchemaStepEffect {
+    /// Rename one existing column in place.
+    Rename { from: PlSmallStr, to: PlSmallStr },
+    /// Keep exactly these columns, in this order.
+    Select {
+        columns: Vec<PlSmallStr>,
+        failure_context: &'static str,
+    },
+}
+
+impl SchemaStepEffect {
+    /// Rename, subset or reorder `entries` (keyed by current column name) the
+    /// way this step changes a frame's columns, carrying each entry's tag along.
+    pub(crate) fn apply_to_entries<T: Clone>(
+        &self,
+        entries: &[(PlSmallStr, T)],
+    ) -> Vec<(PlSmallStr, T)> {
+        match self {
+            Self::Rename { from, to } => entries
+                .iter()
+                .map(|(name, tag)| {
+                    let renamed = if name == from { to } else { name };
+                    (renamed.clone(), tag.clone())
+                })
+                .collect(),
+            Self::Select { columns, .. } => {
+                let positions: HashMap<&str, usize> = entries
+                    .iter()
+                    .enumerate()
+                    .map(|(position, (name, _))| (name.as_str(), position))
+                    .collect();
+                columns
+                    .iter()
+                    .filter_map(|name| positions.get(name.as_str()))
+                    .map(|&position| entries[position].clone())
+                    .collect()
+            }
+        }
+    }
+}
+
+/// Resolve one schema plan step against the current ordered column names.
+///
+/// This is the single validation point for executor-managed schema steps, so
+/// eager frames, deferred frames and source-projection analysis all reject the
+/// same inputs with the same messages.
+pub(crate) fn resolve_schema_plan_step(
+    columns: &[PlSmallStr],
     step: &TransformPlanStep,
-) -> Result<SharedDataFrame, ExecutorError> {
+) -> Result<SchemaStepEffect, ExecutorError> {
     match &step.op {
-        TransformPlanOp::RenameColumn { from, to } => rename_column(
-            df,
+        TransformPlanOp::RenameColumn { from, to } => resolve_rename(
+            columns,
             RenameColumnNames {
                 old_name: from,
                 new_name: to,
             },
         ),
-        TransformPlanOp::RemoveColumn { name } => remove_columns(df, std::slice::from_ref(name)),
-        TransformPlanOp::ReorderColumns { names } => reorder_columns(df, names),
+        TransformPlanOp::RemoveColumn { name } => {
+            resolve_remove(columns, std::slice::from_ref(name))
+        }
+        TransformPlanOp::ReorderColumns { names } => resolve_reorder(columns, names),
         other => Err(ExecutorError::UnsupportedFeature(format!(
             "schema TransformPlan step '{}' uses unsupported op {other:?}",
             step.id
         ))),
+    }
+}
+
+fn apply_schema_plan_step(
+    df: SharedDataFrame,
+    step: &TransformPlanStep,
+) -> Result<SharedDataFrame, ExecutorError> {
+    let names = df.get_column_names_owned();
+    match resolve_schema_plan_step(&names, step)? {
+        SchemaStepEffect::Rename { from, to } => {
+            let mut df_mut = (*df).clone();
+            df_mut.rename(from.as_str(), to).map_err(|e| {
+                ExecutorError::TransformationFailed(format!("Failed to rename column: {e}"))
+            })?;
+            Ok(shared_result(df_mut))
+        }
+        SchemaStepEffect::Select {
+            columns,
+            failure_context,
+        } => {
+            let result_df = df
+                .select(columns.iter().map(PlSmallStr::as_str))
+                .map_err(|e| {
+                    ExecutorError::TransformationFailed(format!("{failure_context}: {e}"))
+                })?;
+            Ok(shared_result(result_df))
+        }
     }
 }
 
@@ -334,11 +451,19 @@ fn remove_plan_ops(transformation: &Transformation) -> Result<Vec<TransformPlanO
             "RemoveColumn transformation requires 'columns' parameter".to_string(),
         )
     })?;
-    let columns_to_remove: Vec<String> = serde_json::from_str(columns_str).map_err(|e| {
-        ExecutorError::TransformationFailed(format!("Invalid columns parameter: {e}"))
-    })?;
+    let columns_to_remove = column_list(TRANSFORMATION_REMOVE_COLUMN, columns_str, PARAM_COLUMNS)?;
+    // An empty list would remove nothing and read as a successful step.
+    if columns_to_remove.is_empty() {
+        return Err(ExecutorError::TransformationFailed(
+            "RemoveColumn requires at least one column in 'columns'".to_string(),
+        ));
+    }
+    // One step per name; a repeated name is removed once, since each step requires its
+    // column to exist.
+    let mut seen = HashSet::with_capacity(columns_to_remove.len());
     Ok(columns_to_remove
         .into_iter()
+        .filter(|name| seen.insert(name.clone()))
         .map(|name| TransformPlanOp::RemoveColumn { name })
         .collect())
 }
@@ -350,42 +475,54 @@ fn reorder_plan_op(transformation: &Transformation) -> Result<TransformPlanOp, E
             "ReorderColumns transformation requires 'column_order' parameter".to_string(),
         )
     })?;
-    let names: Vec<String> = serde_json::from_str(column_order_str).map_err(|e| {
-        ExecutorError::TransformationFailed(format!("Invalid column_order parameter: {e}"))
-    })?;
+    let names = column_list(
+        TRANSFORMATION_REORDER_COLUMNS,
+        column_order_str,
+        PARAM_COLUMN_ORDER,
+    )?;
     Ok(TransformPlanOp::ReorderColumns { names })
 }
 
-fn remove_columns(
-    df: SharedDataFrame,
+/// A JSON array (`["a", "b"]`) or comma-separated list (`a, b`) of column names, read the
+/// way `Sort`, `Deduplicate`, and `Aggregate` read theirs.
+fn column_list(
+    transform_name: &str,
+    text: &str,
+    parameter: &str,
+) -> Result<Vec<String>, ExecutorError> {
+    seaglass_transform_polars::data_param_contracts::parse_column_list(text, parameter)
+        .map_err(|error| ExecutorError::TransformationFailed(format!("{transform_name}: {error}")))
+}
+
+fn resolve_remove(
+    columns: &[PlSmallStr],
     columns_to_remove: &[String],
-) -> Result<SharedDataFrame, ExecutorError> {
+) -> Result<SchemaStepEffect, ExecutorError> {
     debug_assert!(
         !columns_to_remove.is_empty(),
         "remove-columns plan should include at least one column"
     );
-    debug_assert_eq!(
-        df.width(),
-        df.get_column_names().len(),
-        "DataFrame width must match columns"
-    );
 
-    let current_columns: HashSet<String> = df
-        .get_column_names()
+    // A typo must fail: a misspelled `ssn` would otherwise leave the column in the output.
+    // Projected loads keep the columns they skip as placeholders, so every source name
+    // is present here.
+    if let Some(missing) = columns_to_remove.iter().find(|name| {
+        !columns
+            .iter()
+            .any(|column| column.as_str() == name.as_str())
+    }) {
+        return Err(missing_column_error(
+            TRANSFORMATION_REMOVE_COLUMN,
+            missing,
+            columns,
+        ));
+    }
+
+    let removed: HashSet<&str> = columns_to_remove.iter().map(String::as_str).collect();
+    let columns_to_keep: Vec<PlSmallStr> = columns
         .iter()
-        .map(|s| s.to_string())
-        .collect();
-    let valid_columns_to_remove: HashSet<String> = columns_to_remove
-        .iter()
-        .filter(|col| current_columns.contains(*col))
+        .filter(|name| !removed.contains(name.as_str()))
         .cloned()
-        .collect();
-
-    let columns_to_keep: Vec<String> = df
-        .get_column_names()
-        .into_iter()
-        .filter(|col| !valid_columns_to_remove.contains(col.as_str()))
-        .map(|col| col.to_string())
         .collect();
 
     if columns_to_keep.is_empty() {
@@ -394,63 +531,95 @@ fn remove_columns(
         ));
     }
 
-    let result_df = df.select(&columns_to_keep).map_err(|e| {
-        ExecutorError::TransformationFailed(format!("Failed to remove columns: {e}"))
-    })?;
-    Ok(shared_result(result_df))
+    Ok(SchemaStepEffect::Select {
+        columns: columns_to_keep,
+        failure_context: "Failed to remove columns",
+    })
 }
 
-fn reorder_columns(
-    df: SharedDataFrame,
+fn resolve_reorder(
+    columns: &[PlSmallStr],
     column_order: &[String],
-) -> Result<SharedDataFrame, ExecutorError> {
+) -> Result<SchemaStepEffect, ExecutorError> {
     if column_order.is_empty() {
         return Err(ExecutorError::TransformationFailed(
             "ReorderColumns requires at least one column in 'column_order'".to_string(),
         ));
     }
-    debug_assert_eq!(
-        df.width(),
-        df.get_column_names().len(),
-        "DataFrame width must match columns"
-    );
 
-    let current_columns: HashSet<String> = df
-        .get_column_names()
+    let current_columns: HashSet<&str> = columns.iter().map(PlSmallStr::as_str).collect();
+    // An unknown name would leave the order unchanged and hide the typo.
+    if let Some(missing) = column_order
         .iter()
-        .map(|col| col.to_string())
-        .collect();
-
-    let mut requested_columns = HashSet::new();
-    let valid_columns: Vec<String> = column_order
-        .iter()
-        .filter(|col| current_columns.contains(*col) && requested_columns.insert(*col))
-        .cloned()
-        .collect();
-
-    let mut final_order = valid_columns;
-    let mut final_order_set: HashSet<String> = final_order.iter().cloned().collect();
-    for col in df.get_column_names() {
-        if final_order_set.insert(col.to_string()) {
-            final_order.push(col.to_string());
-        }
+        .find(|name| !current_columns.contains(name.as_str()))
+    {
+        return Err(missing_column_error(
+            TRANSFORMATION_REORDER_COLUMNS,
+            missing,
+            columns,
+        ));
     }
 
-    let result_df = df.select(&final_order).map_err(|e| {
-        ExecutorError::TransformationFailed(format!("Failed to reorder columns: {e}"))
-    })?;
-    Ok(shared_result(result_df))
+    let mut placed: HashSet<&str> = HashSet::with_capacity(columns.len());
+    let mut final_order: Vec<PlSmallStr> = Vec::with_capacity(columns.len());
+    for name in column_order {
+        if placed.insert(name.as_str()) {
+            final_order.push(PlSmallStr::from(name.as_str()));
+        }
+    }
+    for name in columns {
+        if placed.insert(name.as_str()) {
+            final_order.push(name.clone());
+        }
+    }
+    debug_assert_eq!(
+        final_order.len(),
+        columns.len(),
+        "reorder must keep every column exactly once"
+    );
+
+    Ok(SchemaStepEffect::Select {
+        columns: final_order,
+        failure_context: "Failed to reorder columns",
+    })
 }
 
+/// Columns a missing-column error lists before summarizing the rest.
+const MISSING_COLUMN_LISTED_NAMES: usize = 20;
+
+/// Pure: `RemoveColumn: column 'scroe' does not exist; columns: id, memo, score`.
+fn missing_column_error(
+    transform_name: &str,
+    missing: &str,
+    columns: &[PlSmallStr],
+) -> ExecutorError {
+    let listed: Vec<&str> = columns
+        .iter()
+        .take(MISSING_COLUMN_LISTED_NAMES)
+        .map(PlSmallStr::as_str)
+        .collect();
+    let more = columns.len().saturating_sub(listed.len());
+    let rest = if more == 0 {
+        String::new()
+    } else {
+        format!(", and {more} more")
+    };
+    ExecutorError::TransformationFailed(format!(
+        "{transform_name}: column '{missing}' does not exist; columns: {}{rest}",
+        listed.join(", ")
+    ))
+}
+
+#[derive(Clone, Copy)]
 struct RenameColumnNames<'a> {
     old_name: &'a str,
     new_name: &'a str,
 }
 
-fn rename_column(
-    df: SharedDataFrame,
+fn resolve_rename(
+    columns: &[PlSmallStr],
     names: RenameColumnNames<'_>,
-) -> Result<SharedDataFrame, ExecutorError> {
+) -> Result<SchemaStepEffect, ExecutorError> {
     if names.new_name.trim().is_empty() {
         return Err(ExecutorError::TransformationFailed(
             "RenameColumn requires a non-empty 'new_name'".to_string(),
@@ -459,26 +628,23 @@ fn rename_column(
 
     let old_name = names.old_name;
     let new_name = names.new_name;
-    let col_names: Vec<&str> = df.get_column_names().iter().map(|n| n.as_str()).collect();
-    if !col_names.contains(&old_name) {
+    let exists = |name: &str| columns.iter().any(|column| column.as_str() == name);
+    if !exists(old_name) {
         return Err(ExecutorError::TransformationFailed(format!(
             "Column '{old_name}' does not exist"
         )));
     }
 
-    if new_name != old_name && col_names.contains(&new_name) {
+    if new_name != old_name && exists(new_name) {
         return Err(ExecutorError::TransformationFailed(format!(
             "Column '{new_name}' already exists"
         )));
     }
 
-    let mut df_mut = (*df).clone();
-    df_mut
-        .rename(old_name, PlSmallStr::from(new_name))
-        .map_err(|e| {
-            ExecutorError::TransformationFailed(format!("Failed to rename column: {e}"))
-        })?;
-    Ok(shared_result(df_mut))
+    Ok(SchemaStepEffect::Rename {
+        from: PlSmallStr::from(old_name),
+        to: PlSmallStr::from(new_name),
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

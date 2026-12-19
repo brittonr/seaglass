@@ -17,13 +17,14 @@ pub(crate) mod cache {
         parsed: std::sync::Mutex<
             std::collections::BTreeMap<String, std::sync::Arc<crate::engine::ParsedExpr>>,
         >,
+        // Case modes share one budget; hits borrow the pattern without allocating a key.
         patterns:
-            std::sync::Mutex<std::collections::BTreeMap<String, std::sync::Arc<regex::Regex>>>,
+            std::sync::Mutex<[std::collections::BTreeMap<String, std::sync::Arc<regex::Regex>>; 2]>,
     }
 
     static CACHE: std::sync::LazyLock<EvalCache> = std::sync::LazyLock::new(|| EvalCache {
         parsed: std::sync::Mutex::new(std::collections::BTreeMap::new()),
-        patterns: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+        patterns: std::sync::Mutex::new(std::array::from_fn(|_| std::collections::BTreeMap::new())),
     });
 
     /// Deterministic bounded insertion: clear-and-insert at capacity.
@@ -39,9 +40,9 @@ pub(crate) mod cache {
         map.insert(key, value);
     }
 
-    /// Return a cached parse of `normalized`, parsing and caching on miss.
+    /// Cache by original source text; normalize and parse only on a miss.
     pub(crate) fn cached_parse(
-        normalized: String,
+        expression: &str,
     ) -> crate::error::Result<std::sync::Arc<crate::engine::ParsedExpr>> {
         debug_assert!(MAX_PARSED_ENTRIES > 0);
         let mut map = CACHE
@@ -49,14 +50,15 @@ pub(crate) mod cache {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         debug_assert!(map.len() <= MAX_PARSED_ENTRIES);
-        if let Some(existing) = map.get(&normalized) {
+        if let Some(existing) = map.get(expression) {
             return Ok(std::sync::Arc::clone(existing));
         }
+        let normalized = crate::engine::normalizer::normalize(expression);
         let parsed = crate::engine::sqlparser_bridge::parse_expression(&normalized)?;
         let parsed = std::sync::Arc::new(parsed);
         insert_bounded(
             &mut map,
-            normalized,
+            expression.to_owned(),
             std::sync::Arc::clone(&parsed),
             MAX_PARSED_ENTRIES,
         );
@@ -68,26 +70,34 @@ pub(crate) mod cache {
     pub(crate) fn cached_regex(
         pattern: &str,
     ) -> crate::error::Result<std::sync::Arc<regex::Regex>> {
+        cached_regex_with_flags(pattern, false)
+    }
+
+    pub(crate) fn cached_regex_with_flags(
+        pattern: &str,
+        case_insensitive: bool,
+    ) -> crate::error::Result<std::sync::Arc<regex::Regex>> {
         debug_assert!(MAX_PATTERN_ENTRIES > 0);
-        let mut map = CACHE
-            .patterns
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        debug_assert!(map.len() <= MAX_PATTERN_ENTRIES);
-        if let Some(existing) = map.get(pattern) {
+        let mut maps = CACHE.patterns.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mode = usize::from(case_insensitive);
+        debug_assert!(maps.iter().map(std::collections::BTreeMap::len).sum::<usize>() <= MAX_PATTERN_ENTRIES);
+        if let Some(existing) = maps[mode].get(pattern) {
             return Ok(std::sync::Arc::clone(existing));
         }
-        let compiled = regex::Regex::new(pattern).map_err(|error| {
-            crate::error::ExpressionError::SyntaxError(format!("Invalid regex pattern: {error}"))
-        })?;
+        let compiled = regex::RegexBuilder::new(pattern)
+            .case_insensitive(case_insensitive)
+            .build()
+            .map_err(|error| {
+                crate::error::ExpressionError::SyntaxError(format!("Invalid regex pattern: {error}"))
+            })?;
         let compiled = std::sync::Arc::new(compiled);
-        insert_bounded(
-            &mut map,
-            pattern.to_string(),
-            std::sync::Arc::clone(&compiled),
-            MAX_PATTERN_ENTRIES,
-        );
-        debug_assert!(map.len() <= MAX_PATTERN_ENTRIES);
+        if maps.iter().map(std::collections::BTreeMap::len).sum::<usize>() >= MAX_PATTERN_ENTRIES {
+            for map in maps.iter_mut() {
+                map.clear();
+            }
+        }
+        maps[mode].insert(pattern.to_string(), std::sync::Arc::clone(&compiled));
+        debug_assert!(maps.iter().map(std::collections::BTreeMap::len).sum::<usize>() <= MAX_PATTERN_ENTRIES);
         Ok(compiled)
     }
 
@@ -103,7 +113,7 @@ pub(crate) mod cache {
         #[test]
         fn parsed_cache_stays_within_entry_budget() {
             for value in 0..=MAX_PARSED_ENTRIES {
-                cached_parse(format!("age > {value}"))
+                cached_parse(&format!("age > {value}"))
                     .expect("generated scalar expression must parse");
             }
 

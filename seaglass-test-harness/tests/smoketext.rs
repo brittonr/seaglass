@@ -44,6 +44,56 @@ fn smoke_page_title() {
     });
 }
 
+// ── 3. Sample data loaded ───────────────────────────────────────
+
+#[test]
+#[ignore = "requires OMP Eval browser rail"]
+fn smoke_sample_data_rows() {
+    common::run_async_test(async {
+        let session = common::ok_or_return!(session().await, "shared session");
+        common::ok_or_return!(
+            session.assert_text_contains("50 rows").await,
+            "sample data row count"
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires OMP Eval browser rail"]
+fn smoke_sample_data_columns() {
+    common::run_async_test(async {
+        let session = common::ok_or_return!(session().await, "shared session");
+        common::ok_or_return!(
+            session.assert_text_contains("8 cols").await,
+            "sample data column count"
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires OMP Eval browser rail"]
+fn smoke_sample_data_first_row() {
+    common::run_async_test(async {
+        let session = common::ok_or_return!(session().await, "shared session");
+        common::ok_or_return!(
+            session.assert_text_contains("Alice Johnson").await,
+            "sample data first row"
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires OMP Eval browser rail"]
+fn smoke_sample_data_headers() {
+    common::run_async_test(async {
+        let session = common::ok_or_return!(session().await, "shared session");
+        common::ok_or_return!(
+            session.assert_text_contains("customer_id").await,
+            "sample data headers"
+        );
+    });
+}
+
 // ── 4. Menu bar ─────────────────────────────────────────────────
 
 #[test]
@@ -68,6 +118,42 @@ fn smoke_panels_present() {
         common::ok_or_return!(
             session.assert_test_id_visible("validation-panel").await,
             "validation panel visible"
+        );
+    });
+}
+
+// ── 6. Warning-mode validation findings ─────────────────────────
+
+#[test]
+#[ignore = "requires OMP Eval browser rail"]
+fn smoke_validation_row_warnings() {
+    common::run_async_test(async {
+        let session = common::ok_or_return!(session().await, "shared session");
+        common::ok_or_return!(
+            session
+                .assert_scoped_text_contains(
+                    "[data-testid='validation-panel'] .validation-warning-section",
+                    "Age must be between 0 and 120",
+                )
+                .await,
+            "invalid sample ages reported as warnings"
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires OMP Eval browser rail"]
+fn smoke_validation_aggregate_warnings() {
+    common::run_async_test(async {
+        let session = common::ok_or_return!(session().await, "shared session");
+        common::ok_or_return!(
+            session
+                .assert_scoped_text_contains(
+                    "[data-testid='validation-panel'] .validation-warning-section",
+                    "fewer than 15 employees",
+                )
+                .await,
+            "undersized sample departments reported as warnings"
         );
     });
 }

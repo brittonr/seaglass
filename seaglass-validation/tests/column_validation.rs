@@ -75,14 +75,14 @@ fn empty_pipeline() -> Pipeline {
 
 fn pipeline_with_transform(column: &str) -> Pipeline {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new(NODE_ID, NODE_NAME);
+    let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
     node.add_transformation(Transformation::new("UpperCase", column, "upper"));
     pipeline.pipeline.push(node);
     pipeline
 }
 
 fn compatibility_pipeline() -> Pipeline {
-    let mut node = Node::new(NODE_ID, NODE_NAME);
+    let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
 
     node.add_transformation(
         Transformation::new("UpperCase", TARGET_COLUMN, "target column")
@@ -109,7 +109,7 @@ fn compatibility_pipeline() -> Pipeline {
 }
 
 fn invalid_parameter_pipeline() -> Pipeline {
-    let mut node = Node::new(NODE_ID, NODE_NAME);
+    let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
     node.add_transformation(
         Transformation::new("Join", OTHER_COLUMN, "invalid json")
             .with_params(invalid_json_params()),
@@ -207,13 +207,16 @@ fn facade_detailed_dependencies_use_validation_owned_facts() {
 }
 
 #[test]
-fn facade_invalid_dependency_facts_fail_without_panics() {
-    let pipeline = invalid_parameter_pipeline();
+fn malformed_parameter_lists_block_column_rename() {
+    let malformed = invalid_parameter_pipeline();
+    let well_formed = compatibility_pipeline();
 
-    let facade_deps = ColumnValidationService::find_column_dependencies(TARGET_COLUMN, &pipeline);
-    let unknown_facade_deps =
-        ColumnValidationService::find_column_dependencies(UNKNOWN_COLUMN, &pipeline);
-
-    assert!(facade_deps.is_empty());
-    assert!(unknown_facade_deps.is_empty());
+    assert!(
+        !ColumnValidationService::validate_column_rename(UNKNOWN_COLUMN, "renamed", &malformed)
+            .is_valid()
+    );
+    assert!(
+        ColumnValidationService::validate_column_rename(UNKNOWN_COLUMN, "renamed", &well_formed)
+            .is_valid()
+    );
 }

@@ -14,7 +14,10 @@ use seaglass_transform_polars::implementations::data_ops::FilterTransformation;
 use seaglass_transform_polars::implementations::datetime_ops::parsing::ParseDateTransformation;
 use seaglass_transform_polars::implementations::numeric_ops::arithmetic::AddTransformation as CompatibilityAddTransformation;
 use seaglass_transform_polars::implementations::regex_ops::RegexExtractTransformation;
-use seaglass_transform_polars::implementations::string_ops::basic::UpperCaseTransformation;
+use seaglass_transform_polars::implementations::string_ops::advanced::RemoveNonAlphanumericTransformation;
+use seaglass_transform_polars::implementations::string_ops::basic::{
+    TrimTransformation, UpperCaseTransformation,
+};
 use seaglass_transform_polars::implementations::type_ops::ToIntTransformation;
 use seaglass_transform_polars::numeric_owner::arithmetic::AddTransformation;
 use seaglass_transform_polars::{TransformationArgs, TransformationDefinition};
@@ -78,6 +81,14 @@ const INVALID_CAST_TYPE: &str = "Money";
 const PARAM_EXPRESSION: &str = "expression";
 const PARAM_OUTPUT_COLUMN: &str = "output_column";
 const PARAM_FORMAT: &str = "format";
+const PADDED_TEXT_INPUT: &str = " \t padded body \n";
+const NBSP_TEXT_INPUT: &std::primitive::str = "\u{a0}nbsp body\u{a0}";
+const PADDED_TEXT_OUTPUT: &str = "padded body";
+const NBSP_TEXT_OUTPUT: &str = "nbsp body";
+const UNICODE_TEXT_INPUT: &str = "caf\u{e9} \u{2014} \u{6771}\u{4eac}!";
+const UNICODE_TEXT_OUTPUT: &str = "caf\u{e9}\u{6771}\u{4eac}";
+const COMBINING_TEXT_INPUT: &str = "nai\u{308}ve?";
+const COMBINING_TEXT_OUTPUT: &str = "nai\u{308}ve";
 
 #[test]
 fn data_row_family_filter_executes_through_package_boundary() -> Result<(), String> {
@@ -176,6 +187,50 @@ fn string_family_uppercase_executes_through_package_boundary() -> Result<(), Str
 }
 
 #[test]
+fn trim_strips_unicode_whitespace_through_package_boundary() -> Result<(), String> {
+    let dataframe = df! {
+        NAME_COLUMN => &[PADDED_TEXT_INPUT, NBSP_TEXT_INPUT],
+    }
+    .map_err(|error| error.to_string())?;
+    let expr = TrimTransformation
+        .execute(&args(NAME_COLUMN, HashMap::new()))
+        .map_err(|error| error.to_string())?;
+    let output = select_expr(dataframe, expr)?;
+
+    assert_eq!(
+        string_values(
+            output
+                .column(OUTPUT_COLUMN)
+                .map_err(|error| error.to_string())?
+        )?,
+        vec![PADDED_TEXT_OUTPUT, NBSP_TEXT_OUTPUT]
+    );
+    Ok(())
+}
+
+#[test]
+fn remove_non_alphanumeric_keeps_unicode_letters_through_package_boundary() -> Result<(), String> {
+    let dataframe = df! {
+        NAME_COLUMN => &[UNICODE_TEXT_INPUT, COMBINING_TEXT_INPUT],
+    }
+    .map_err(|error| error.to_string())?;
+    let expr = RemoveNonAlphanumericTransformation
+        .execute(&args(NAME_COLUMN, HashMap::new()))
+        .map_err(|error| error.to_string())?;
+    let output = select_expr(dataframe, expr)?;
+
+    assert_eq!(
+        string_values(
+            output
+                .column(OUTPUT_COLUMN)
+                .map_err(|error| error.to_string())?
+        )?,
+        vec![UNICODE_TEXT_OUTPUT, COMBINING_TEXT_OUTPUT]
+    );
+    Ok(())
+}
+
+#[test]
 fn numeric_family_add_executes_through_package_boundary() -> Result<(), String> {
     let transformation = AddTransformation;
     let expr = transformation
@@ -193,6 +248,26 @@ fn numeric_family_add_executes_through_package_boundary() -> Result<(), String> 
                 .map_err(|error| error.to_string())?
         )?,
         vec![FIRST_AMOUNT_OUTPUT, SECOND_AMOUNT_OUTPUT]
+    );
+    Ok(())
+}
+
+#[test]
+fn numeric_family_add_rejects_unconvertible_text_instead_of_nulling() -> Result<(), String> {
+    let transformation = AddTransformation;
+    let expr = transformation
+        .execute(&args(
+            NUMBER_TEXT_COLUMN,
+            HashMap::from([(PARAM_VALUE.to_string(), ADD_VALUE_TEXT.to_string())]),
+        ))
+        .map_err(|error| error.to_string())?;
+
+    let error = select_expr(bad_number_text_dataframe()?, expr)
+        .expect_err("unconvertible numeric input must fail instead of becoming null");
+
+    assert!(
+        error.contains("conversion from `str` to `f64` failed"),
+        "error should name the failed conversion: {error}"
     );
     Ok(())
 }

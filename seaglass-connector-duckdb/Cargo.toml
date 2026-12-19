@@ -16,4 +16,4 @@ duckdb-adapter = ["dep:duckdb"]
 seaglass-transform-registry = { path = "../seaglass-transform-registry" }
 seaglass-registry-model = { path = "../seaglass-registry-model" }
 blake3 = "1"
-duckdb = { version = "1.10502.0", features = ["bundled"], optional = true }
+duckdb = { version = "1.10502.0", features = ["bundled", "parquet"], optional = true }

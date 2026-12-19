@@ -23,13 +23,13 @@ const DATAFRAME_CONTEXT: &str = "validation pipeline input dataframe should buil
 
 fn default_io() -> IoConfig {
     IoConfig {
-        input_files: Vec::new(),
-        output_file: None,
         input_format: ParsedFileFormat::Csv,
         output_format: ParsedFileFormat::Csv,
         delimiter: DEFAULT_DELIMITER.to_string(),
         excel_sheet_name: None,
         has_header: true,
+        parquet_options: None,
+        ..Default::default()
     }
 }
 
@@ -69,6 +69,7 @@ fn validation_execution_options() -> ExecutionOptions {
         execution_facts: None,
         require_explicit_execution_timestamp: false,
         extension_policy: Default::default(),
+        provider_host: None,
     }
 }
 
@@ -80,7 +81,7 @@ struct NodeSpec<'a> {
 
 fn node(spec: NodeSpec<'_>) -> Node {
     debug_assert!(!spec.id.is_empty());
-    let mut n = Node::new(spec.id, spec.name);
+    let mut n = Node::new((spec.id).try_into().expect("valid fixture ID"), spec.name);
     n.input_source = spec.input;
     n
 }
@@ -145,16 +146,36 @@ fn no_cycles_in_linear_pipeline() {
         node(NodeSpec {
             id: "node_2",
             name: "Second",
-            input: InputSource::Node("node_1".to_string()),
+            input: InputSource::Node("node_1".try_into().expect("valid fixture ID")),
         }),
         node(NodeSpec {
             id: "node_3",
             name: "Third",
-            input: InputSource::Node("node_2".to_string()),
+            input: InputSource::Node("node_2".try_into().expect("valid fixture ID")),
         }),
     ];
     assert_eq!(nodes.len(), 3);
     assert!(check_for_cycles(&nodes).is_ok());
+}
+
+#[test]
+fn detects_a_node_that_reads_itself() {
+    // A self edge is dropped from the execution plan, so the run used to fail with
+    // "logical plan has 1 nodes but execution plan has 0 nodes" instead of a cycle error.
+    let nodes = vec![node(NodeSpec {
+        id: "node_1",
+        name: "Self",
+        input: InputSource::Node("node_1".try_into().expect("valid fixture ID")),
+    })];
+
+    assert!(matches!(
+        seaglass_pipeline::validation::node::validate_nodes(&nodes),
+        Err(PipelineValidationError::CyclicDependency)
+    ));
+    assert!(matches!(
+        check_for_cycles(&nodes),
+        Err(PipelineValidationError::CyclicDependency)
+    ));
 }
 
 #[test]
@@ -163,12 +184,12 @@ fn detects_cycle_two_nodes() {
         node(NodeSpec {
             id: "node_1",
             name: "First",
-            input: InputSource::Node("node_2".to_string()),
+            input: InputSource::Node("node_2".try_into().expect("valid fixture ID")),
         }),
         node(NodeSpec {
             id: "node_2",
             name: "Second",
-            input: InputSource::Node("node_1".to_string()),
+            input: InputSource::Node("node_1".try_into().expect("valid fixture ID")),
         }),
     ];
     assert!(matches!(
@@ -183,17 +204,17 @@ fn detects_cycle_three_nodes() {
         node(NodeSpec {
             id: "node_1",
             name: "A",
-            input: InputSource::Node("node_3".to_string()),
+            input: InputSource::Node("node_3".try_into().expect("valid fixture ID")),
         }),
         node(NodeSpec {
             id: "node_2",
             name: "B",
-            input: InputSource::Node("node_1".to_string()),
+            input: InputSource::Node("node_1".try_into().expect("valid fixture ID")),
         }),
         node(NodeSpec {
             id: "node_3",
             name: "C",
-            input: InputSource::Node("node_2".to_string()),
+            input: InputSource::Node("node_2".try_into().expect("valid fixture ID")),
         }),
     ];
     assert_eq!(nodes.len(), 3);
@@ -224,17 +245,17 @@ fn diamond_dag_no_cycle() {
         node(NodeSpec {
             id: "node_2",
             name: "Left",
-            input: InputSource::Node("node_1".to_string()),
+            input: InputSource::Node("node_1".try_into().expect("valid fixture ID")),
         }),
         node(NodeSpec {
             id: "node_3",
             name: "Right",
-            input: InputSource::Node("node_1".to_string()),
+            input: InputSource::Node("node_1".try_into().expect("valid fixture ID")),
         }),
         node(NodeSpec {
             id: "node_4",
             name: "Merge",
-            input: InputSource::Node("node_2".to_string()),
+            input: InputSource::Node("node_2".try_into().expect("valid fixture ID")),
         }),
     ];
     assert_eq!(nodes.len(), 4);
@@ -267,7 +288,7 @@ fn raw_execution_wrapper_validates_before_mutation() {
     pipeline.original_df = original_data_frame.into_shared();
     pipeline.file_loaded = true;
 
-    let mut node = Node::new("node_1", "InvalidTransform");
+    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "InvalidTransform");
     node.input_source = InputSource::Original;
     node.transformations.push(Transformation::new(
         INVALID_TRANSFORMATION_NAME,
@@ -292,4 +313,168 @@ fn raw_execution_wrapper_validates_before_mutation() {
     ));
     assert!(pipeline.pipeline[0].output_df.is_none());
     assert!(pipeline.pipeline[0].validation_report.is_none());
+}
+
+#[test]
+fn load_and_validate_accepts_json_and_sg_pipeline_files() {
+    let mut pipeline = Pipeline::new();
+    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "PassThrough");
+    node.input_source = InputSource::Original;
+    pipeline.pipeline.push(node);
+
+    let directory = tempfile::tempdir().expect("temp directory should be created");
+    for (extension, format) in [
+        ("json", seaglass_pipeline_io::interchange::PipelineFormat::Json),
+        (
+            "sg",
+            seaglass_pipeline_io::interchange::PipelineFormat::SeaglassBinary,
+        ),
+    ] {
+        let bytes = seaglass_pipeline_io::interchange::serialize_pipeline(&pipeline, format)
+            .expect("pipeline should serialize");
+        let path = directory.path().join(format!("pipeline.{extension}"));
+        std::fs::write(&path, bytes).expect("pipeline bytes should write");
+
+        let loaded = seaglass_pipeline::validation::load_and_validate(path.to_str().unwrap())
+            .expect("durable pipelines must validate like Nickel pipelines");
+        assert_eq!(loaded.pipeline.len(), 1, "{extension} should keep its node");
+        assert_eq!(
+            loaded.pipeline[0].id.as_str(),
+            "node_1",
+            "{extension} should preserve node identity"
+        );
+    }
+}
+
+#[test]
+fn load_and_validate_rejects_unknown_extensions_with_supported_formats() {
+    let directory = tempfile::tempdir().expect("temp directory should be created");
+    let path = directory.path().join("pipeline.yaml");
+    std::fs::write(&path, b"version: 0.1.0").expect("fixture should write");
+
+    let error = seaglass_pipeline::validation::load_and_validate(path.to_str().unwrap())
+        .expect_err("unknown pipeline extensions must be rejected");
+    let message = error.to_string();
+    assert!(
+        message.contains(".yaml"),
+        "error should name the extension: {message}"
+    );
+    assert!(
+        message.contains(".json") && message.contains(".sg"),
+        "error should list the supported formats: {message}"
+    );
+}
+
+#[test]
+fn io_config_reports_a_bad_delimiter_as_a_delimiter_error() {
+    // A delimiter typo used to be reported as `Invalid file path: Unsupported format: ...`.
+    for (delimiter, expected) in [
+        ("semi", "Invalid CSV delimiter: Invalid delimiter: 'semi'"),
+        ("\"", "Invalid CSV delimiter: Invalid delimiter character: '\"'"),
+    ] {
+        let io = IoConfig {
+            input: seaglass_kernel::pipeline::InputEndpoint::Files(vec!["in.csv".to_string()]),
+            delimiter: delimiter.to_string(),
+            ..default_io()
+        };
+        assert_eq!(io.input_files().len(), 1, "fixture input should be a file");
+        assert_eq!(io.input_format.as_str(), "csv");
+        let error = validate_io_config(&io).expect_err("bad delimiter is refused");
+        assert_eq!(error.to_string(), expected);
+    }
+}
+
+#[test]
+fn io_config_validates_the_excel_sheet_name_for_excel_output() {
+    for (output_format, name) in [
+        (ParsedFileFormat::Excel, "x".repeat(32)),
+        (ParsedFileFormat::Excel, "bad[name]".to_string()),
+        (ParsedFileFormat::Excel, "a:b".to_string()),
+    ] {
+        let io = IoConfig {
+            input: seaglass_kernel::pipeline::InputEndpoint::Files(vec!["in.csv".to_string()]),
+            output: seaglass_kernel::pipeline::OutputEndpoint::File("out.xlsx".to_string()),
+            output_format,
+            excel_sheet_name: Some(name),
+            ..default_io()
+        };
+        let error = validate_io_config(&io).expect_err("bad sheet name is refused");
+        assert!(matches!(
+            error,
+            PipelineValidationError::InvalidSheetName(_)
+        ));
+    }
+
+    // The default sheet, an empty name, and a valid name all pass.
+    for name in [None, Some(String::new()), Some("Report".to_string())] {
+        let io = IoConfig {
+            input: seaglass_kernel::pipeline::InputEndpoint::Files(vec!["in.csv".to_string()]),
+            output: seaglass_kernel::pipeline::OutputEndpoint::File("out.xlsx".to_string()),
+            output_format: ParsedFileFormat::Excel,
+            excel_sheet_name: name,
+            ..default_io()
+        };
+        assert!(validate_io_config(&io).is_ok());
+    }
+
+    // A CSV output ignores the field entirely.
+    let io = IoConfig {
+        input: seaglass_kernel::pipeline::InputEndpoint::Files(vec!["in.csv".to_string()]),
+        excel_sheet_name: Some("x".repeat(32)),
+        ..default_io()
+    };
+    assert!(validate_io_config(&io).is_ok());
+}
+
+#[test]
+fn io_config_accepts_the_arrow_file_format() {
+    // Arrow IPC is a real native file format; the web build refuses it at read and
+    // write time, so structural validation accepts the name.
+    for io in [
+        IoConfig {
+            input_format: ParsedFileFormat::Arrow,
+            ..default_io()
+        },
+        IoConfig {
+            output_format: ParsedFileFormat::Arrow,
+            ..default_io()
+        },
+    ] {
+        validate_io_config(&io).expect("arrow is an accepted file format");
+    }
+}
+
+#[test]
+fn rejected_output_paths_are_checked_at_validation_time() {
+    let pipeline_with = |path: Option<&str>| {
+        let mut pipeline = Pipeline::new();
+        let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Check");
+        node.input_source = InputSource::Original;
+        pipeline.pipeline.push(node);
+        pipeline.validation.rejected_output = path.map(str::to_string);
+        pipeline
+    };
+
+    seaglass_pipeline::validation::pipeline::validate_pipeline(&pipeline_with(Some(
+        "rejects.csv",
+    )))
+    .expect("a relative rejected path is accepted");
+
+    for (path, needle) in [
+        ("/tmp/rejects.csv", "absolute"),
+        ("  ", "must not be blank"),
+        ("rejects.txt", "extension"),
+    ] {
+        let error = seaglass_pipeline::validation::pipeline::validate_pipeline(&pipeline_with(
+            Some(path),
+        ))
+        .expect_err("invalid rejected path must fail validation");
+        assert!(
+            error.to_string().contains(needle),
+            "{path}: unexpected diagnostic {error}"
+        );
+    }
+
+    seaglass_pipeline::validation::pipeline::validate_pipeline(&pipeline_with(None))
+        .expect("no rejected output is fine");
 }

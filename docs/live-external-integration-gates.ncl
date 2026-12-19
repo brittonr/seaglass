@@ -38,6 +38,14 @@ let LiveExternalIntegrationGates = {
       redacted_evidence = ["endpoint_hash", "region_hash", "bucket_hash", "prefix_hash", "credential_ref_hash"],
     },
     {
+      connector = "mysql-database",
+      opt_in_env = "SEAGLASS_MYSQL_RUST_ADAPTER_LIVE_SMOKE=1",
+      absent_credentials_status = "unsupported_or_skipped_without_support_claim",
+      benchmark_profiles = [],
+      benchmark_opt_in_envs = [],
+      redacted_evidence = ["endpoint_hash", "database_hash", "user_hash", "credential_ref_hash"],
+    },
+    {
       connector = "http-webhook",
       opt_in_env = "SEAGLASS_HTTP_WEBHOOK_LIVE_SMOKE=1",
       absent_credentials_status = "unsupported_or_skipped_without_support_claim",

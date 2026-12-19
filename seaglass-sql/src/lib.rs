@@ -47,6 +47,7 @@
 pub mod adapters;
 pub mod autocomplete;
 mod cases;
+mod character_cast;
 mod diagnostics;
 #[path = "api.rs"]
 pub mod engine;
@@ -75,6 +76,12 @@ pub mod parser_owner {
     pub use crate::{parse_sql, ParsedExpr};
 }
 
+mod decimal_fold;
+mod row_values;
+mod function_rewrites;
+mod sql_lambda;
+mod quantified;
+
 pub mod translator_owner {
     pub use crate::engine::polars_translator::{translate, translate_at};
     pub use crate::{to_polars, to_polars_at};
@@ -95,7 +102,7 @@ pub mod time_context_owner {
 pub use adapters::validation_adapter::{ValidationRule, MAX_VALIDATION_EXPRESSION_DEPTH};
 pub use adapters::{
     AdapterValue, ExpressionAdapter, ExpressionTransformation, TransformationAdapter,
-    ValidationAdapter, ValidationContext, WhereClauseAdapter,
+    ValidationAdapter, ValidationContext, WhereClauseAdapter, scoped_condition,
 };
 pub use cases::{insert_else_clause, insert_when_clause};
 pub use engine::expression_core::{analyze_expression, SqlExpressionFacts};

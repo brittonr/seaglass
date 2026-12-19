@@ -30,15 +30,14 @@ impl TransformationDefinition for LengthTransformation {
     }
 
     fn execute(&self, args: &TransformationArgs) -> Result<Expr, SchemaError> {
-        Ok(col(&args.column).str().len_chars())
+        Ok(crate::implementations::text::common::text_source(&args.column).str().len_chars())
     }
 
     fn validate_params(
         &self,
-        _params: &HashMap<String, String>,
+        params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
-        // No parameters to validate
-        Ok(())
+        crate::parameters::validate_no_params(params)
     }
 }
 
@@ -84,15 +83,17 @@ impl TransformationDefinition for ContainsTransformation {
                 parameter: super::common::PARAM_SUBSTRING.to_string(),
             })?;
 
-        Ok(col(&args.column)
+        // The needle is text, not a pattern: `.` and `+` match themselves.
+        Ok(crate::implementations::text::common::text_source(&args.column)
             .str()
-            .contains(lit(substring.as_str()), true))
+            .contains_literal(lit(substring.as_str())))
     }
 
     fn validate_params(
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::common::reject_unknown_text_params(params, &[super::common::PARAM_SUBSTRING])?;
         // Check required parameters
         if !params.contains_key(super::common::PARAM_SUBSTRING) {
             return Err(ParamValidationError::MissingParameter(
@@ -145,13 +146,14 @@ impl TransformationDefinition for StartsWithTransformation {
                 parameter: super::common::PARAM_PREFIX.to_string(),
             })?;
 
-        Ok(col(&args.column).str().starts_with(lit(prefix.as_str())))
+        Ok(crate::implementations::text::common::text_source(&args.column).str().starts_with(lit(prefix.as_str())))
     }
 
     fn validate_params(
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::common::reject_unknown_text_params(params, &[super::common::PARAM_PREFIX])?;
         // Check required parameters
         if !params.contains_key(super::common::PARAM_PREFIX) {
             return Err(ParamValidationError::MissingParameter(
@@ -204,13 +206,14 @@ impl TransformationDefinition for EndsWithTransformation {
                 parameter: super::common::PARAM_SUFFIX.to_string(),
             })?;
 
-        Ok(col(&args.column).str().ends_with(lit(suffix.as_str())))
+        Ok(crate::implementations::text::common::text_source(&args.column).str().ends_with(lit(suffix.as_str())))
     }
 
     fn validate_params(
         &self,
         params: &HashMap<String, String>,
     ) -> Result<(), ParamValidationError> {
+        super::common::reject_unknown_text_params(params, &[super::common::PARAM_SUFFIX])?;
         // Check required parameters
         if !params.contains_key(super::common::PARAM_SUFFIX) {
             return Err(ParamValidationError::MissingParameter(

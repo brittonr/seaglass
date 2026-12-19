@@ -50,6 +50,8 @@ Incremental object-read parameters:
 - optional `continuation_after`: prior object key under the same approved prefix
 - optional `bookmark_ref`: host-owned opaque `s3-bookmark:` reference required for `bookmark_resume`; receipts store only a hash
 
+An incremental read returns one table, not the objects' bytes. Every object in the window must be a whole file in the requested `format`; the connector decodes each one, refuses the window when an object's schema (column names, order, and types) differs from the first object's, appends the rows in key order, and encodes the result once as a single Parquet (Snappy) or Arrow IPC (uncompressed) file. The payload and receipt `rows=` field count table rows; `objects=` counts objects. Parquet footers are checked against the request's row limit before a column is decoded. Objects that are not readable files of the requested format fail closed, including Arrow IPC files compressed with LZ4 or ZSTD (Seaglass does not link those codecs) and Parquet files using codecs other than Snappy and gzip. An empty window returns no bytes and zero rows.
+
 Raw access keys, secret access keys, bearer-token material, session tokens, passwords, unrestricted object keys, object payload samples, and connection strings are not accepted in endpoint parameters, docs, tests, logs, or receipts. Use a credential reference only.
 
 Receipts store stable hashes for endpoint, region, bucket, key or prefix, continuation identity, credential reference, ETag/version, idempotency key, policy version, bookmark reference, next-bookmark identity, and object identity set. They do not contain raw credential values or unrestricted object keys. Prefix inventory and incremental object-read payloads are bounded data-plane outputs; operator docs and receipts stay hash/redaction-only.
@@ -107,3 +109,33 @@ RUSTC_WRAPPER= CARGO_BUILD_RUSTC_WRAPPER= RUSTC_BOOTSTRAP=1 \
 cairn validate --root .
 cairn gate tasks promote-s3-object-store-to-production --root .
 ```
+
+## Other object-store backends
+
+The same provider core serves Google Cloud Storage and Azure Blob Storage. A backend changes
+only the provider identity, the authority label, and the object identity fields the service
+reports:
+
+| Backend | Provider name (catalog id) | `bucket` parameter means | Object identity |
+| --- | --- | --- | --- |
+| S3-compatible | `s3-object-store` | bucket | ETag, version |
+| Google Cloud Storage | `gcs-object-store` | bucket | generation |
+| Azure Blob Storage | `azure-blob-object-store` | container | version, ETag |
+
+Everything else is shared: capability checks (`SourceRead`/`SinkWrite`, `Network`,
+`CredentialRef`), endpoint/bucket/prefix/format/payload-limit policy, bounded source and sink
+semantics, incremental reads, and receipt redaction. Receipts name the backend and use its URI
+scheme (`s3://`, `gs://`, `az://`) so an object identity cannot be misread as another cloud's.
+
+Hosts construct the backend adapter with resolved credentials at their boundary:
+
+- `ObjectStoreS3Client::gcs(endpoint, bucket, GcsResolvedCredentials)` takes service-account
+  JSON.
+- `ObjectStoreS3Client::azure_blob(endpoint, container, AzureBlobResolvedCredentials)` takes
+  an account name and key.
+
+Both credential wrappers redact their `Debug` output, and endpoint requests keep carrying
+`credential_ref` only.
+
+Both cloud backends stay `experimental`, with no live smoke harness and no production support
+claim; their catalog entries list the unsupported boundaries.

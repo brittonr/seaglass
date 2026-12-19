@@ -1,6 +1,5 @@
 use crate::*;
 use seaglass_transform_registry::*;
-use std::io::Write;
 
 pub(crate) fn validate_shared_sink(
     request: &SinkRequest,
@@ -97,25 +96,13 @@ pub(crate) fn local_file_denied(function: &str, reason: impl ToString) -> Transf
     }
 }
 
-pub(crate) fn write_local_artifact_bytes(
-    path: &std::path::Path,
-    bytes: &[u8],
-) -> RegistryResult<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| local_file_failed("sink", error))?;
-    }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|error| local_file_failed("sink", error))?;
-    let write_result = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(error) = write_result {
-        if path.exists() {
-            let _cleanup = std::fs::remove_file(path);
-        }
-        return Err(local_file_failed("sink", error));
-    }
-    Ok(())
-}
+#[cfg(unix)]
+pub(crate) type RootDirectory = std::fs::File;
+#[cfg(not(unix))]
+pub(crate) type RootDirectory = std::path::PathBuf;
+
+#[cfg(unix)]
+pub(crate) mod secure;
+#[cfg(not(unix))]
+#[path = "policy/unsupported.rs"]
+pub(crate) mod secure;

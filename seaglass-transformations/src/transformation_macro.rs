@@ -20,7 +20,7 @@
 ///         Ok(col(&args.column).cast(DataType::Float64)
 ///             .map(move |s| {
 ///                 let ca = s.f64()?;
-///                 let result = ca.apply(|v| v.map(|x| (x * factor).round() / factor));
+///                 let result = ca.apply_values(move |x| (x * factor).round() / factor);
 ///                 Ok(result.into_column())
 ///             }, |_, _| Ok(Field::new("".into(), DataType::Float64))))
 ///     },

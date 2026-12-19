@@ -3,7 +3,6 @@ const DEFAULT_DESCRIPTION: &str = "Pipeline created with Seaglass";
 const DEFAULT_AUTHOR: &str = "Seaglass User";
 const DEFAULT_DELIMITER: &str = ",";
 const DEFAULT_LOG_LEVEL: &str = "info";
-const DEFAULT_INPUT_FORMAT: &str = "csv";
 const DEFAULT_BATCH_SIZE_ROWS: u32 = 1_000;
 const DEFAULT_MEMORY_LIMIT_MB: u32 = 512;
 const DEFAULT_TIMEOUT_SECS: u32 = 300;
@@ -16,8 +15,8 @@ pub enum InputSource {
     #[default]
     Original,
     File,
-    Node(alloc::string::String),
-    NodeUnmatched(alloc::string::String),
+    Node(NodeId),
+    NodeUnmatched(NodeId),
 }
 
 #[derive(serde::Deserialize)]
@@ -31,8 +30,8 @@ enum InputSourceRepr {
 enum InputSourceTagged {
     Original,
     File,
-    Node(alloc::string::String),
-    NodeUnmatched(alloc::string::String),
+    Node(NodeId),
+    NodeUnmatched(NodeId),
 }
 
 impl InputSourceTagged {
@@ -41,7 +40,7 @@ impl InputSourceTagged {
         allow(
             tigerstyle::missing_const_fn,
             tigerstyle::fragile_exhaustive_enum_match,
-            reason = "tagged input conversion moves owned strings and new wire variants require explicit semantics"
+            reason = "tagged input conversion moves validated IDs and new wire variants require explicit semantics"
         )
     )]
     fn into_input_source(self) -> InputSource {
@@ -55,16 +54,29 @@ impl InputSourceTagged {
 }
 
 impl InputSource {
-    pub fn from_string(input: &str) -> Self {
+    pub fn from_string(input: &str) -> Result<Self, NodeIdError> {
         match input {
-            "original" => Self::Original,
-            "file" => Self::File,
+            "original" => Ok(Self::Original),
+            "file" => Ok(Self::File),
             value if value.ends_with(UNMATCHED_SUFFIX) => {
-                let unmatched_suffix_start = value.len().saturating_sub(UNMATCHED_SUFFIX.len());
-                let node_id = &value[..unmatched_suffix_start];
-                Self::NodeUnmatched(alloc::string::String::from(node_id))
+                let node_id = value.strip_suffix(UNMATCHED_SUFFIX).ok_or(NodeIdError)?;
+                Ok(Self::NodeUnmatched(NodeId::try_from(node_id)?))
             }
-            node_id => Self::Node(alloc::string::String::from(node_id)),
+            node_id => Ok(Self::Node(NodeId::try_from(node_id)?)),
+        }
+    }
+
+    /// Parse an owned legacy selector without cloning its node identifier.
+    pub fn from_owned_string(mut input: alloc::string::String) -> Result<Self, NodeIdError> {
+        match input.as_str() {
+            "original" => Ok(Self::Original),
+            "file" => Ok(Self::File),
+            value if value.ends_with(UNMATCHED_SUFFIX) => {
+                let suffix_start = input.len().checked_sub(UNMATCHED_SUFFIX.len()).ok_or(NodeIdError)?;
+                input.truncate(suffix_start);
+                Ok(Self::NodeUnmatched(NodeId::try_from(input)?))
+            }
+            _ => Ok(Self::Node(NodeId::try_from(input)?)),
         }
     }
 
@@ -72,14 +84,14 @@ impl InputSource {
         any(dylint, dylint_lib = "tigerstyle"),
         allow(
             tigerstyle::missing_const_fn,
-            reason = "legacy input decoding allocates owned identifiers through non-const string APIs"
+            reason = "legacy input decoding owns validated IDs through non-const string APIs"
         )
     )]
-    fn from_compat_string(input: &str) -> Self {
-        match input {
-            "Original" => Self::Original,
-            "File" => Self::File,
-            other => Self::from_string(other),
+    fn from_compat_string(input: alloc::string::String) -> Result<Self, NodeIdError> {
+        match input.as_str() {
+            "Original" => Ok(Self::Original),
+            "File" => Ok(Self::File),
+            _ => Self::from_owned_string(input),
         }
     }
 
@@ -113,12 +125,6 @@ impl InputSource {
         matches!(self, Self::NodeUnmatched(_))
     }
 
-    pub fn is_valid_node_ref(&self) -> bool {
-        match self {
-            Self::Node(node_id) | Self::NodeUnmatched(node_id) => node_id.starts_with("node_"),
-            Self::Original | Self::File => true,
-        }
-    }
 }
 
 impl<'de> serde::Deserialize<'de> for InputSource {
@@ -134,15 +140,25 @@ impl<'de> serde::Deserialize<'de> for InputSource {
         D: serde::Deserializer<'de>,
     {
         let repr = <InputSourceRepr as serde::Deserialize>::deserialize(deserializer)?;
-        Ok(match repr {
-            InputSourceRepr::LegacyString(input) => Self::from_compat_string(&input),
-            InputSourceRepr::Tagged(tagged) => tagged.into_input_source(),
-        })
+        match repr {
+            InputSourceRepr::LegacyString(input) => {
+                Self::from_compat_string(input).map_err(serde::de::Error::custom)
+            }
+            InputSourceRepr::Tagged(tagged) => Ok(tagged.into_input_source()),
+        }
     }
 }
 
 impl alloc::fmt::Display for InputSource {
     fn fmt(&self, f: &mut alloc::fmt::Formatter<'_>) -> alloc::fmt::Result {
-        f.write_str(&self.display_string())
+        match self {
+            Self::Original => f.write_str("original"),
+            Self::File => f.write_str("file"),
+            Self::Node(node_id) => f.write_str(node_id.as_str()),
+            Self::NodeUnmatched(node_id) => {
+                f.write_str(node_id.as_str())?;
+                f.write_str(UNMATCHED_SUFFIX)
+            }
+        }
     }
 }

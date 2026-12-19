@@ -247,3 +247,50 @@ fn all_registered_have_unique_names() {
         "Unique name count should match total count"
     );
 }
+
+/// Key no transformation declares; `validate_params` must name it when refusing.
+const UNDECLARED_PARAM: &str = "__undeclared";
+
+/// Parameters a definition accepts: its first example, else every declared default.
+fn accepted_params(
+    metadata: &seaglass_transformations::TransformationMetadata,
+) -> HashMap<String, String> {
+    if let Some(example) = metadata.examples.first() {
+        return example.params.clone();
+    }
+    metadata
+        .parameters
+        .iter()
+        .filter_map(|parameter| {
+            let value = parameter.default_value.clone()?;
+            Some((parameter.name.clone(), value))
+        })
+        .collect()
+}
+
+/// The transformation factory and WASM registry call `validate_params` directly,
+/// skipping contract metadata, so every definition must refuse undeclared keys.
+#[test]
+fn all_registered_reject_undeclared_params() {
+    ensure_registry();
+    let Ok(transformations) = list_transformations() else {
+        panic!("listing transformations should succeed");
+    };
+    let mut accepting = Vec::new();
+    for metadata in &transformations {
+        let Ok(Some(definition)) = get_transformation(&metadata.name) else {
+            panic!("{} should be registered", metadata.name);
+        };
+        let mut params = accepted_params(metadata);
+        params.insert(UNDECLARED_PARAM.to_string(), "1".to_string());
+        match definition.validate_params(&params) {
+            Err(error) if error.to_string().contains(UNDECLARED_PARAM) => {}
+            outcome => accepting.push(format!("{}: {outcome:?}", metadata.name)),
+        }
+    }
+    assert!(
+        accepting.is_empty(),
+        "undeclared key not refused by name:\n{}",
+        accepting.join("\n")
+    );
+}

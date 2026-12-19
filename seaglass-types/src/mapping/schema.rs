@@ -153,7 +153,6 @@ pub enum MappingCheckType {
     Regex,
     Range,
     Length,
-    Type,
 }
 
 // Helper function to convert JSON values to strings for Seaglass params

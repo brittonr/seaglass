@@ -75,7 +75,7 @@ fn check_family(family: &EvidenceFamily) -> Result<()> {
             field: "evidence_families.non_substitution",
         });
     }
-    if !matches!(family.current_status.as_str(), "not-ready" | "ready" | "ready-but-recheck-required") {
+    if family.id != SUPPORT_POLICY_FAMILY_ID && family.current_status != NOT_READY_STATUS {
         return Err(Error::CanonicalField {
             field: "evidence_families.current_status",
         });

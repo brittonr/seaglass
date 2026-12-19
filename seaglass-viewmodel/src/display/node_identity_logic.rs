@@ -99,7 +99,7 @@ fn validate_captured_index(
         return Err(NodeIndexResolutionError::StaleCapturedIndex {
             node_id: node_id.to_string(),
             captured_index,
-            captured_node_id: captured_node.id.clone(),
+            captured_node_id: captured_node.id.to_string(),
         });
     }
     Ok(())
@@ -222,7 +222,7 @@ mod tests {
 
     fn nodes(ids: &[&str]) -> Vec<seaglass_types::pipeline::Node> {
         ids.iter()
-            .map(|id| seaglass_types::pipeline::Node::new(id, id))
+            .map(|id| seaglass_types::pipeline::Node::new((*id).try_into().expect("valid fixture ID"), *id))
             .collect()
     }
 }

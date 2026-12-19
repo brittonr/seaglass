@@ -3,15 +3,124 @@ fn materialize_io_config(doc: &automerge::AutoCommit, obj: &automerge::ObjId) ->
     let output_format_str =
         require_section_string(doc, obj, PipelineSection::Io, super::schema::OUTPUT_FORMAT)?;
 
+    let files = get_list(doc, obj, super::schema::INPUT_FILES)?;
+    let source = materialize_endpoint(doc, obj, super::schema::SOURCE_ENDPOINT)?;
+    let input = match (files, source) {
+        (Some(_), Some(endpoint)) => {
+            if !materialize_string_list(doc, obj, super::schema::INPUT_FILES)?.is_empty() {
+                return Err(crate::common::error::DocumentError::MaterializeError(
+                    "pipeline io.input_files conflicts with source_endpoint".to_string(),
+                ));
+            }
+            seaglass_types::pipeline::config::InputEndpoint::Provider(endpoint)
+        },
+        (Some(_), None) => {
+            let files = materialize_string_list(doc, obj, super::schema::INPUT_FILES)?;
+            if files.is_empty() {
+                seaglass_types::pipeline::config::InputEndpoint::None
+            } else {
+                seaglass_types::pipeline::config::InputEndpoint::Files(files)
+            }
+        }
+        (None, Some(endpoint)) => seaglass_types::pipeline::config::InputEndpoint::Provider(endpoint),
+        (None, None) => seaglass_types::pipeline::config::InputEndpoint::None,
+    };
+    let file = get_string(doc, obj, super::schema::OUTPUT_FILE)?;
+    let sink = materialize_endpoint(doc, obj, super::schema::SINK_ENDPOINT)?;
+    let output = match (file, sink) {
+        (Some(_), Some(_)) => return Err(crate::common::error::DocumentError::MaterializeError(
+            "pipeline io.output_file conflicts with sink_endpoint".to_string(),
+        )),
+        (Some(file), None) => seaglass_types::pipeline::config::OutputEndpoint::File(file),
+        (None, Some(endpoint)) => seaglass_types::pipeline::config::OutputEndpoint::Provider(endpoint),
+        (None, None) => seaglass_types::pipeline::config::OutputEndpoint::None,
+    };
+
     Ok(seaglass_types::pipeline::config::IoConfig {
-        input_files: materialize_string_list(doc, obj, super::schema::INPUT_FILES)?,
-        output_file: get_string(doc, obj, super::schema::OUTPUT_FILE)?,
+        input,
+        output,
+        source_endpoints: std::collections::BTreeMap::new(),
+        sink_endpoints: std::collections::BTreeMap::new(),
         input_format: parse_file_format(PipelineFormatField::Input, &input_format_str)?,
         output_format: parse_file_format(PipelineFormatField::Output, &output_format_str)?,
         delimiter: require_section_string(doc, obj, PipelineSection::Io, super::schema::DELIMITER)?,
         excel_sheet_name: get_string(doc, obj, super::schema::EXCEL_SHEET_NAME)?,
         has_header: require_section_bool(doc, obj, PipelineSection::Io, super::schema::HAS_HEADER)?,
+        parquet_options: materialize_parquet_options(doc, obj)?,
+        json_row_pointer: get_string(doc, obj, super::schema::JSON_ROW_POINTER)?,
+        json_column_paths: materialize_string_map(doc, obj, super::schema::JSON_COLUMN_PATHS)?,
+        xml_row_path: get_string(doc, obj, super::schema::XML_ROW_PATH)?,
+        xml_column_paths: materialize_string_map(doc, obj, super::schema::XML_COLUMN_PATHS)?,
     })
+}
+
+fn materialize_string_map(
+    doc: &automerge::AutoCommit,
+    parent: &automerge::ObjId,
+    field: &str,
+) -> Result<Option<std::collections::BTreeMap<String, String>>, crate::common::error::DocumentError> {
+    let Some(map) = get_map(doc, parent, field)? else {
+        return Ok(None);
+    };
+    let mut values = std::collections::BTreeMap::new();
+    for key in doc.keys(&map) {
+        let value = get_string(doc, &map, &key)?.ok_or_else(|| {
+            crate::common::error::DocumentError::MaterializeError(format!("pipeline io.{field}.{key} must be a string"))
+        })?;
+        values.insert(key, value);
+    }
+    Ok(Some(values))
+}
+
+fn materialize_endpoint(
+    doc: &automerge::AutoCommit,
+    io: &automerge::ObjId,
+    field: &str,
+) -> Result<Option<seaglass_types::pipeline::config::ProviderEndpointSpec>, crate::common::error::DocumentError> {
+    let Some(map) = get_map(doc, io, field)? else {
+        return Ok(None);
+    };
+    for key in doc.keys(&map) {
+        if key != super::schema::PROVIDER && key != super::schema::ENDPOINT && key != super::schema::ENDPOINT_PARAMS {
+            return Err(crate::common::error::DocumentError::MaterializeError(format!(
+                "pipeline io.{field} contains unsupported authority field"
+            )));
+        }
+    }
+    let provider = get_string(doc, &map, super::schema::PROVIDER)?
+        .ok_or_else(|| crate::common::error::DocumentError::MaterializeError(format!("pipeline io.{field}.provider must be a nonempty string")))?;
+    let endpoint = get_string(doc, &map, super::schema::ENDPOINT)?
+        .ok_or_else(|| crate::common::error::DocumentError::MaterializeError(format!("pipeline io.{field}.endpoint must be a nonempty string")))?;
+    let params = materialize_string_map(doc, &map, super::schema::ENDPOINT_PARAMS)?.unwrap_or_default();
+    let endpoint = seaglass_types::pipeline::config::ProviderEndpointSpec::new(seaglass_types::pipeline::config::ProviderEndpointRequest { provider, endpoint, params })
+        .map_err(|detail| crate::common::error::DocumentError::MaterializeError(format!("pipeline io.{field} {detail}")))?;
+    Ok(Some(endpoint))
+}
+
+fn materialize_parquet_options(
+    doc: &automerge::AutoCommit,
+    io: &automerge::ObjId,
+) -> Result<Option<seaglass_types::pipeline::config::ParquetOptions>, crate::common::error::DocumentError> {
+    let Some(options) = get_map(doc, io, super::schema::PARQUET_OPTIONS)? else {
+        return Ok(None);
+    };
+    for key in doc.keys(&options) {
+        if key != super::schema::COMPRESSION {
+            return Err(crate::common::error::DocumentError::MaterializeError(format!(
+                "pipeline io.parquet_options has unsupported field '{key}'"
+            )));
+        }
+    }
+    let compression = match get_string(doc, &options, super::schema::COMPRESSION)?.as_deref() {
+        None | Some("snappy") => seaglass_types::pipeline::config::ParquetCompression::Snappy,
+        Some("uncompressed") => seaglass_types::pipeline::config::ParquetCompression::Uncompressed,
+        Some(other) => {
+            return Err(crate::common::error::DocumentError::MaterializeError(format!(
+                "pipeline io.parquet_options.compression '{other}' is unsupported"
+            )));
+        }
+    };
+    Ok(Some(seaglass_types::pipeline::config::ParquetOptions { compression }))
 }
 
 fn materialize_execution_config(
@@ -110,6 +219,18 @@ fn materialize_validation_config(
             PipelineSection::Validation,
             super::schema::VALIDATE_REFERENCES,
         )?,
+        rejected_output: get_string(doc, obj, super::schema::REJECTED_OUTPUT)?,
+        on_failure: match get_string(doc, obj, super::schema::ON_FAILURE)?.as_deref() {
+            None | Some("keep") => {
+                seaglass_types::pipeline::config::ValidationFailureMode::Keep
+            }
+            Some("split") => seaglass_types::pipeline::config::ValidationFailureMode::Split,
+            Some(_) => {
+                return Err(crate::common::error::DocumentError::MaterializeError(
+                    "pipeline validation on_failure must be keep or split".to_string(),
+                ))
+            }
+        },
     })
 }
 
@@ -152,9 +273,20 @@ fn materialize_node(doc: &automerge::AutoCommit, obj: &automerge::ObjId) -> Resu
         "input source key must not be empty"
     );
 
-    let id = require_node_string(doc, obj, super::schema::ID)?;
+    let id = seaglass_types::pipeline::NodeId::try_from(require_node_string(doc, obj, super::schema::ID)?)
+        .map_err(|error| crate::common::error::DocumentError::MaterializeError(format!("pipeline node id is invalid: {error}")))?;
     let name = require_node_string(doc, obj, super::schema::NAME)?;
-    let input_source_str = require_node_string(doc, obj, super::schema::INPUT_SOURCE)?;
+    let role = match get_string(doc, obj, super::schema::ROLE)?.as_deref() {
+        None => None,
+        Some("Source") => Some(seaglass_types::pipeline::node_role::NodeRoleKind::Source),
+        Some("Transform") => Some(seaglass_types::pipeline::node_role::NodeRoleKind::Transform),
+        Some("Sink") => Some(seaglass_types::pipeline::node_role::NodeRoleKind::Sink),
+        Some("Compatibility") => Some(seaglass_types::pipeline::node_role::NodeRoleKind::Compatibility),
+        Some("Unknown") => Some(seaglass_types::pipeline::node_role::NodeRoleKind::Unknown),
+        Some(_) => return Err(crate::common::error::DocumentError::MaterializeError(
+            "pipeline node role is invalid".to_string()
+        )),
+    };
 
     let position = match get_map(doc, obj, super::schema::POSITION)? {
         Some(pos_obj) => {
@@ -178,8 +310,9 @@ fn materialize_node(doc: &automerge::AutoCommit, obj: &automerge::ObjId) -> Resu
     let node = seaglass_types::pipeline::node::Node {
         id,
         name,
-        input_source: seaglass_types::pipeline::input_source::InputSource::from_string(&input_source_str),
-        join_source: None,
+        role,
+        input_source: super::source_codec::read_input_source(doc, obj)?,
+        join_source: super::source_codec::read_join_source(doc, obj)?,
         position,
         validations,
         transformations,
@@ -191,6 +324,7 @@ fn materialize_node(doc: &automerge::AutoCommit, obj: &automerge::ObjId) -> Resu
         last_input_hash: None,
         last_output_hash: None,
         execution_state: seaglass_types::pipeline::execution_state::NodeExecutionState::Idle,
+        last_run: None,
     };
     validate_materialized_node(&node)?;
     Ok(node)

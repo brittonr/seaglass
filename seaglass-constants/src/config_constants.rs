@@ -87,7 +87,7 @@ pub const DEFAULT_REQUEST_TIMEOUT: u64 = 30;
 pub const DEFAULT_DOWNLOAD_TIMEOUT: u64 = 300; // 5 minutes
 pub const DEFAULT_UPLOAD_TIMEOUT: u64 = 300; // 5 minutes
 
-// Event loop safety limits (Tiger Style: set fixed limits)
+// Event loop safety limits
 pub const EVENT_LOOP_MAX_ITERATIONS: u32 = 10_000;
 pub const EVENT_LOOP_RECV_TIMEOUT_MS: u64 = 30_000; // 30 seconds
 
@@ -99,6 +99,7 @@ pub const STORAGE_KEY_LAYOUT: &str = "seaglass_layout";
 pub const STORAGE_KEY_CACHE_METADATA: &str = "seaglass_cache_metadata";
 
 // Environment variables
+pub const ENV_SAMPLE_DATA: &str = "SEAGLASS_SAMPLE_DATA";
 pub const ENV_DEBUG_MODE: &str = "SEAGLASS_DEBUG";
 pub const ENV_CACHE_DIR: &str = "SEAGLASS_CACHE_DIR";
 pub const ENV_LOG_LEVEL: &str = "SEAGLASS_LOG_LEVEL";

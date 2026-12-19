@@ -75,6 +75,11 @@ mod diffing;
 pub mod node_comparison {
     pub use super::diffing::*;
 }
+#[path = "node/run_stamp.rs"]
+mod execution_memo;
+pub mod node_run_stamp {
+    pub use super::execution_memo::*;
+}
 #[path = "pipeline.rs"]
 mod spec;
 pub mod pipeline {
@@ -145,6 +150,10 @@ pub mod validation_report {
 pub mod validation_tags;
 
 // Re-export commonly-used types for convenience
+pub use config::{
+    InputEndpoint, OutputEndpoint, ProviderEndpointSpec, ProviderEndpointRequest,
+    ProviderParameter, ProviderParameterRef,
+};
 pub use editor_graph::{Edge, EditorGraph, EditorNode, GraphError};
 pub use editor_viewport::EditorViewport;
 pub use execution_capabilities::{
@@ -157,6 +166,7 @@ pub use fingerprint::{
     ContentFingerprint, NodeFingerprint, PipelineIdentity, ValidationFingerprint,
 };
 pub use input_source::InputSource;
+pub use seaglass_kernel::pipeline::{NodeId, NodeIdError};
 pub use node::Node;
 pub use node_lookup::{
     available_input_source_options_from_nodes, available_input_sources_from_nodes,
@@ -172,6 +182,7 @@ pub use node_role::{
     NodeRoleAuthority, NodeRoleDiagnostic, NodeRoleError, NodeRoleFacts, NodeRoleKind,
     NodeRoleMetadata, NodeRoleOutputPolicy, NodeRolePlan, NodeRoleSchema,
 };
+pub use node_run_stamp::{NodeRunInputs, NodeRunStamp};
 pub use node_runtime_state::{
     NodeRuntimeCacheState, NodeRuntimeStateError, NODE_RUNTIME_CACHE_STATE_OWNER,
 };

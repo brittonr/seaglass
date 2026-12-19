@@ -153,7 +153,8 @@ fn validate_checklist_family_item(
     debug_assert!(!expected_artifact_fields.is_empty());
 
     let id = checklist_family_id(item);
-    if item.get("status").and_then(serde_json::Value::as_str) != Some("not-ready") {
+    let expected_status = checklist_family_expected_status(&id);
+    if item.get("status").and_then(serde_json::Value::as_str) != Some(expected_status) {
         return Err(Error::EvidenceFamilyStatus { id });
     }
     if item
@@ -179,3 +180,13 @@ fn checklist_family_id(item: &serde_json::Value) -> String {
         .to_string()
 }
 
+fn checklist_family_expected_status(id: &str) -> &'static str {
+    debug_assert!(!id.is_empty());
+    debug_assert!(!SUPPORT_POLICY_FAMILY_ID.is_empty());
+
+    if id == SUPPORT_POLICY_FAMILY_ID {
+        "ready"
+    } else {
+        "not-ready"
+    }
+}

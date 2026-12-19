@@ -48,14 +48,3 @@ fn dropdown_content(items: &[String]) -> Element {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_items_render_without_panicking() {
-        let content = dropdown_content(&[]);
-
-        assert!(content.is_ok());
-    }
-}

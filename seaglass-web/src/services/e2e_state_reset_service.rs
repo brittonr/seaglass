@@ -1,6 +1,6 @@
 //! Test-only state reset hook for browser E2E session reuse.
 //!
-//! Functional core: summarize reset state without
+//! Functional core: build deterministic fixture state and summarize it without
 //! browser access. Imperative shell: install a debug-only `window.__SEAGLASS_TEST__.resetState()`
 //! hook that resets in-memory app radios and visible panels.
 
@@ -25,6 +25,10 @@ const RESET_TRANSFORMATION_COUNT_KEY: &str = "transformationCount";
 const RESET_CAN_UNDO_KEY: &str = "canUndo";
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 const RESET_CAN_REDO_KEY: &str = "canRedo";
+#[cfg(all(target_arch = "wasm32", debug_assertions))]
+const RESET_ERROR_KEY: &str = "error";
+#[cfg(all(target_arch = "wasm32", debug_assertions))]
+const RESET_HOOK_INSTALL_ERROR: &str = "reset_hook_unavailable";
 
 #[derive(Clone, Copy)]
 #[cfg_attr(
@@ -52,6 +56,10 @@ pub struct E2eResetSnapshot {
     pub transformation_count: usize,
     pub can_undo: bool,
     pub can_redo: bool,
+}
+
+pub fn fixture_pipeline_for_e2e_reset() -> Pipeline {
+    seaglass_runtime::export::with_sample_data()
 }
 
 pub fn summarize_reset_state(pipeline: &Pipeline, history: &CommandHistory) -> E2eResetSnapshot {
@@ -84,7 +92,7 @@ pub fn reset_e2e_state(mut handles: E2eStateResetHandles) -> E2eResetSnapshot {
     crate::services::document_persistence::clear_pipeline_document_persistence();
     crate::services::app_idle_service::clear_app_idle_operations();
 
-    let reset_pipeline = crate::services::app_controller::AppController::create_empty_pipeline();
+    let reset_pipeline = fixture_pipeline_for_e2e_reset();
     let reset_history = CommandHistory::new();
     let snapshot = summarize_reset_state(&reset_pipeline, &reset_history);
 
@@ -162,6 +170,14 @@ fn reset_snapshot_js_value(snapshot: &E2eResetSnapshot) -> wasm_bindgen::JsValue
 }
 
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
+fn reset_error_js_value(message: &str) -> wasm_bindgen::JsValue {
+    let object = js_sys::Object::new();
+    set_js_bool(&object, RESET_OK_KEY, false);
+    set_js_string(&object, RESET_ERROR_KEY, message);
+    object.into()
+}
+
+#[cfg(all(target_arch = "wasm32", debug_assertions))]
 fn set_js_bool(object: &js_sys::Object, key: &str, value: bool) {
     let _ = js_sys::Reflect::set(
         object,
@@ -179,9 +195,36 @@ fn set_js_usize(object: &js_sys::Object, key: &str, value: usize) {
     );
 }
 
+#[cfg(all(target_arch = "wasm32", debug_assertions))]
+fn set_js_string(object: &js_sys::Object, key: &str, value: &str) {
+    let _ = js_sys::Reflect::set(
+        object,
+        &wasm_bindgen::JsValue::from_str(key),
+        &wasm_bindgen::JsValue::from_str(value),
+    );
+}
+
+#[cfg(all(target_arch = "wasm32", debug_assertions))]
+#[allow(dead_code)]
+pub fn reset_hook_unavailable_value() -> wasm_bindgen::JsValue {
+    reset_error_js_value(RESET_HOOK_INSTALL_ERROR)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixture_pipeline_for_e2e_reset_has_visible_sample_data() {
+        let pipeline = fixture_pipeline_for_e2e_reset();
+        let history = CommandHistory::new();
+        let snapshot = summarize_reset_state(&pipeline, &history);
+
+        assert!(snapshot.ok);
+        assert!(snapshot.node_count > 0);
+        assert!(!snapshot.can_undo);
+        assert!(!snapshot.can_redo);
+    }
 
     #[test]
     fn summarize_reset_state_handles_empty_pipeline_without_panic() {

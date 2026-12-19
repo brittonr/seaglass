@@ -1,6 +1,4 @@
 //! Input components for dynamic transformation forms.
-//!
-//! Tiger Style: Modular input components organized by complexity.
 
 mod basic;
 mod canvas;

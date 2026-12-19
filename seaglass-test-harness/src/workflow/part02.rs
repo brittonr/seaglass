@@ -189,6 +189,21 @@ pub async fn select_column(
     .await
 }
 
+/// Wait for the default sample data fixture to be visible.
+pub async fn wait_for_sample_data<D: BrowserDriver>(
+    harness: &crate::harness::WebTestHarness<D>,
+) -> Result<(), crate::harness::HarnessError> {
+    wait_for_sample_data_with_timeout(harness, UI_WAIT).await
+}
+
+/// Wait for sample data with a caller-owned timeout for focused tests.
+pub async fn wait_for_sample_data_with_timeout<D: BrowserDriver>(
+    harness: &crate::harness::WebTestHarness<D>,
+    timeout: std::time::Duration,
+) -> Result<(), crate::harness::HarnessError> {
+    harness.wait_for_text(SAMPLE_ROW_COUNT_TEXT, timeout).await
+}
+
 /// Wait for the active transformation count label.
 pub async fn wait_for_active_transform_count<D: BrowserDriver>(
     harness: &crate::harness::WebTestHarness<D>,

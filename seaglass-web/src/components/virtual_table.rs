@@ -1,18 +1,16 @@
 use crate::models::DataChannel;
-use crate::services::node_data_service::{empty_viewport_data, ViewportData, ViewportRange};
+use crate::services::node_data_service::{ViewportData, ViewportRange, empty_viewport_data};
 use dioxus::prelude::*;
 use dioxus_radio::prelude::*;
 use seaglass_constants::dimensions::{VIRTUAL_TABLE_BUFFER_ROWS, VIRTUAL_TABLE_ROW_HEIGHT};
-use seaglass_viewmodel::display::domain_types::{Pipeline, SharedDataFrame, ValidationReport};
+use seaglass_viewmodel::display::domain_types::{FrameHandle, Pipeline, ValidationReport};
 use seaglass_viewmodel::display::style_builders;
 use seaglass_viewmodel::display::table_logic::{
-    build_visible_validation_map, compute_cell_class, compute_cell_style, compute_key_nav,
-    compute_row_class, compute_row_style, filter_visible_highlighted_rows, KeyNavInput,
-    TableNavKey,
+    KeyNavInput, TableNavKey, build_visible_validation_map, compute_cell_class, compute_cell_style,
+    compute_key_nav, compute_row_class, compute_row_style, filter_visible_highlighted_rows,
 };
 
 const ROW_HEIGHT: f64 = VIRTUAL_TABLE_ROW_HEIGHT;
-// Tiger Style: Use explicit type (u32) for buffer row count - bounded, portable value.
 const BUFFER_ROWS: u32 = VIRTUAL_TABLE_BUFFER_ROWS as u32;
 
 fn usize_to_u64(value: usize, context: &str) -> Option<u64> {
@@ -65,15 +63,13 @@ fn viewport_range_from_visible_range(
     })
 }
 
-fn extract_visible_data(df: &SharedDataFrame, range: VisibleRange) -> ViewportData {
-    debug_assert!(df.width() <= df.width().saturating_add(1));
+fn extract_visible_data(df: &FrameHandle, range: VisibleRange) -> ViewportData {
+    debug_assert!(df.shared().width() <= df.shared().width().saturating_add(1));
 
-    match viewport_range_from_visible_range(df.width(), range) {
-        Some(viewport_range) => {
-            crate::services::node_data_service::extract_viewport_data_cached(df, viewport_range)
-        }
-        None => empty_viewport_data(),
-    }
+    let Some(viewport_range) = viewport_range_from_visible_range(df.shared().width(), range) else {
+        return empty_viewport_data();
+    };
+    crate::services::node_data_service::extract_viewport_data_cached(df.shared(), viewport_range)
 }
 
 fn row_index_from_offset(start: u64, off: usize) -> Option<u64> {
@@ -115,7 +111,7 @@ fn keyboard_nav_key(event: &Event<KeyboardData>) -> Option<TableNavKey> {
 /// Virtual scrolling data table for efficient rendering of large datasets
 #[component]
 pub fn VirtualDataTable(
-    df: SharedDataFrame,
+    df: FrameHandle,
     id: String,
     rpt: Option<ValidationReport>,
     selected_row: Signal<Option<usize>>,
@@ -125,12 +121,12 @@ pub fn VirtualDataTable(
     command_history_radio: Radio<crate::commands::CommandHistory, DataChannel>,
 ) -> Element {
     debug_assert!(id.len() <= id.capacity());
-    debug_assert!(df.height() <= df.height().saturating_add(1));
+    debug_assert!(df.shared().height() <= df.shared().height().saturating_add(1));
 
     let mut scroll_position = use_signal(|| 0.0);
     let mut vh_signal = use_signal(|| seaglass_constants::dimensions::DEFAULT_VIEWPORT_HEIGHT);
     let vh = vh_signal();
-    let total = usize_to_u64(df.height(), "virtual table total rows").unwrap_or(0);
+    let total = usize_to_u64(df.shared().height(), "virtual table total rows").unwrap_or(0);
     let total_h = total as f64 * ROW_HEIGHT;
 
     let visible_range = use_memo(move || {

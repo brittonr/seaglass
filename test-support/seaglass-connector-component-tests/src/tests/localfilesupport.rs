@@ -54,3 +54,21 @@ macro_rules! local_file_params_with_format {
         })
     };
 }
+
+#[cfg(feature = "local-file-adapter")]
+fn local_file_payload_with_format(format: DataPlaneFormat, bytes: Vec<u8>) -> DataPlanePayload {
+    DataPlanePayload {
+        format,
+        byte_count: bytes.len() as u64,
+        data_hash: blake3::hash(&bytes).to_hex().to_string(),
+        bytes: Some(bytes),
+        artifact_ref: None,
+        row_count: Some(1),
+        schema_hash: "schema-hash".to_string(),
+    }
+}
+
+#[cfg(feature = "local-file-adapter")]
+fn local_file_payload(bytes: Vec<u8>) -> DataPlanePayload {
+    local_file_payload_with_format(DataPlaneFormat::ArrowIpc, bytes)
+}

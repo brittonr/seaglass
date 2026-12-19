@@ -1,5 +1,20 @@
 use super::*;
 
+pub(super) fn copy_fixture(
+    root: &std::path::Path,
+    relative: &str,
+    to: &std::path::Path,
+) -> Result<()> {
+    let from = root.join(relative);
+    std::fs::copy(&from, to)
+        .map(|_| ())
+        .map_err(|source| Error::CopyFixture {
+            from,
+            to: to.to_path_buf(),
+            source,
+        })
+}
+
 pub(super) struct TempWorkspace {
     pub(super) path: std::path::PathBuf,
 }

@@ -19,7 +19,6 @@ pub mod transform_generator;
 pub mod bridge_owner {
     pub use crate::bridge::{
         generic_export_owner, mapping_conversion_owner, nickel_export_owner,
-        validation_export_owner,
     };
 }
 

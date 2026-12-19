@@ -170,7 +170,7 @@ mod removal_tests {
     }
 
     fn pipeline_with_order_sensitive_transform() -> Pipeline {
-        let mut node = Node::new(NODE_ID, NODE_NAME);
+        let mut node = Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
         node.add_transformation(Transformation::new(
             "SelectColumns",
             COLUMN_A,

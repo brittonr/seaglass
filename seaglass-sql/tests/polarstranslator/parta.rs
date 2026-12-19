@@ -119,12 +119,6 @@ fn first_i32(df: &DataFrame) -> i32 {
     )
 }
 
-fn first_i64(df: &DataFrame) -> i64 {
-    must_some(
-        must_ok(first_column(df).i64(), "view first column as i64").get(0),
-        "expected first i64 value",
-    )
-}
 
 fn first_f64(df: &DataFrame) -> f64 {
     must_some(
@@ -147,10 +141,10 @@ fn first_bool(df: &DataFrame) -> bool {
     )
 }
 
-fn first_u32(df: &DataFrame) -> u32 {
+fn first_i64(df: &DataFrame) -> i64 {
     must_some(
-        must_ok(first_column(df).u32(), "view first column as u32").get(0),
-        "expected first u32 value",
+        must_ok(first_column(df).i64(), "view first column as i64").get(0),
+        "expected first i64 value",
     )
 }
 

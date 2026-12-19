@@ -38,6 +38,7 @@ pub mod notification_service;
 pub mod panel;
 pub mod pipeline_save_service;
 pub mod preset_storage_service;
+pub mod processports;
 pub mod state;
 pub mod storage;
 pub mod wasm_file_reader;

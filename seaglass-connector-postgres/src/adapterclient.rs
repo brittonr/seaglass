@@ -9,12 +9,6 @@ impl PostgresClient for PostgresRustNetworkAdapter {
     ) -> RegistryResult<PostgresMaterial> {
         self.connection.matches_target(target)?;
         let mut client = self.connect()?;
-        client
-            .execute(
-                "SET statement_timeout = $1",
-                &[&self.bounded_statement_timeout_ms()?],
-            )
-            .map_err(|error| local_endpoint_failed("postgres rust adapter", error.to_string()))?;
         let (base_sql, query_identity) = match query {
             PostgresReadShape::Table { table } => {
                 validate_postgres_identifier!("postgres rust adapter", table)?;
@@ -39,7 +33,13 @@ impl PostgresClient for PostgresRustNetworkAdapter {
                 let row_count_i64: i64 = row.try_get(0).map_err(|error| {
                     local_endpoint_failed("postgres rust adapter", error.to_string())
                 })?;
-                (sql, row_count_i64, None, None)
+                let row_count = u64::try_from(row_count_i64).map_err(|_| {
+                    local_endpoint_failed(
+                        "postgres rust adapter",
+                        "Postgres row count was negative",
+                    )
+                })?;
+                (sql, row_count, None, None)
             }
             PostgresIncrementalShape::CursorWindow { cursor, start, end } => {
                 validate_postgres_identifier!("postgres rust adapter", cursor.cursor_column)?;
@@ -47,21 +47,35 @@ impl PostgresClient for PostgresRustNetworkAdapter {
                     .page_rows
                     .saturating_mul(u64::from(cursor.max_pages))
                     .min(self.connection.max_rows);
-                let order = if cursor.ordering == POSTGRES_CURSOR_ORDER_DESC {
-                    "DESC"
-                } else {
-                    "ASC"
-                };
                 let cursor_ident = quote_postgres_identifier(cursor.cursor_column);
-                let sql = format!(
-                    "SELECT count(*)::bigint FROM (SELECT 1 FROM ({base_sql}) AS seaglass_source WHERE {cursor_ident}::text >= $1 AND {cursor_ident}::text < $2 ORDER BY {cursor_ident} {order} LIMIT {row_window}) AS seaglass_page"
-                );
+                let source = PostgresCursorSource {
+                    base_sql: &base_sql,
+                    cursor_ident: &cursor_ident,
+                };
+                let described = client
+                    .prepare(&postgres_cursor_describe_sql(&source))
+                    .map_err(|error| {
+                        local_endpoint_failed("postgres rust adapter", error.to_string())
+                    })?;
+                let [cursor_column] = described.columns() else {
+                    return Err(local_endpoint_failed(
+                        "postgres rust adapter",
+                        "Postgres cursor column description was not a single column",
+                    ));
+                };
+                let bound_type = postgres_cursor_bound_type(cursor_column.type_())?;
+                let sql = postgres_cursor_window_sql(&PostgresCursorWindowSql {
+                    source,
+                    bound_type,
+                    row_window,
+                })?;
                 let row = client.query_one(&sql, &[start, end]).map_err(|error| {
                     local_endpoint_failed("postgres rust adapter", error.to_string())
                 })?;
-                let row_count_i64: i64 = row.try_get(0).map_err(|error| {
+                let probed_rows: i64 = row.try_get(0).map_err(|error| {
                     local_endpoint_failed("postgres rust adapter", error.to_string())
                 })?;
+                let row_count = postgres_cursor_window_row_count(probed_rows, row_window)?;
                 let state_ref = format!(
                     "{}:{}:{}:{}:{}:{}:{}:{}",
                     target.endpoint,
@@ -75,7 +89,7 @@ impl PostgresClient for PostgresRustNetworkAdapter {
                 );
                 (
                     sql,
-                    row_count_i64,
+                    row_count,
                     Some(format!("pg-bookmark:{}", hash_redacted(&state_ref))),
                     Some(format!("pg-cursor:{}", hash_redacted(&state_ref))),
                 )
@@ -87,9 +101,6 @@ impl PostgresClient for PostgresRustNetworkAdapter {
                 ));
             }
         };
-        let row_count = u64::try_from(row_count).map_err(|_| {
-            local_endpoint_failed("postgres rust adapter", "Postgres row count was negative")
-        })?;
         if row_count > self.connection.max_rows {
             return Err(local_endpoint_denied(
                 "postgres rust adapter",
@@ -131,12 +142,6 @@ impl PostgresClient for PostgresRustNetworkAdapter {
         self.connection.matches_target(target)?;
         validate_postgres_identifier!("postgres rust adapter", table)?;
         let mut client = self.connect()?;
-        client
-            .execute(
-                "SET statement_timeout = $1",
-                &[&self.bounded_statement_timeout_ms()?],
-            )
-            .map_err(|error| local_endpoint_failed("postgres rust adapter", error.to_string()))?;
         let rows = client
             .query(
                 "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
@@ -212,12 +217,6 @@ impl PostgresClient for PostgresRustNetworkAdapter {
             Some(self.bounded_statement_timeout_u64()?),
         )?;
         let mut client = self.connect()?;
-        client
-            .execute(
-                "SET statement_timeout = $1",
-                &[&self.bounded_statement_timeout_ms()?],
-            )
-            .map_err(|error| local_endpoint_failed("postgres rust adapter", error.to_string()))?;
         let mut transaction = client
             .transaction()
             .map_err(|error| local_endpoint_failed("postgres rust adapter", error.to_string()))?;
@@ -232,24 +231,11 @@ impl PostgresClient for PostgresRustNetworkAdapter {
                 local_endpoint_failed("postgres rust adapter", error.to_string())
             })?;
         }
-        let mut affected_rows = 0_u64;
-        for row in &rows.rows {
-            let (sql, binds) =
-                postgres_insert_statement(&qualified_table, &rows.schema, row, write)?;
-            let bind_refs = binds
-                .iter()
-                .map(|value| value as &(dyn postgres::types::ToSql + Sync))
-                .collect::<Vec<_>>();
-            let inserted = transaction.execute(&sql, &bind_refs).map_err(|error| {
-                local_endpoint_failed("postgres rust adapter", error.to_string())
-            })?;
-            affected_rows = affected_rows.checked_add(inserted).ok_or_else(|| {
-                local_endpoint_failed(
-                    "postgres rust adapter",
-                    "Postgres inserted row count overflowed",
-                )
-            })?;
-        }
+        let affected_rows = if write.conflict.is_some() {
+            postgres_insert_rows(&mut transaction, &qualified_table, rows, write)?
+        } else {
+            postgres_copy_rows(&mut transaction, &qualified_table, rows)?
+        };
         transaction
             .commit()
             .map_err(|error| local_endpoint_failed("postgres rust adapter", error.to_string()))?;

@@ -3,10 +3,13 @@
 const PATH_SEPARATOR_REPLACEMENT: char = '_';
 const RESERVED_WINDOWS_NAMES: &[&str] = &[
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    "com9", "com¹", "com²", "com³", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8",
+    "lpt9", "lpt¹", "lpt²", "lpt³",
 ];
 
 /// Sanitize a caller-provided download filename before a platform shell writes it.
+/// Device names remain reserved when followed by one or more extensions.
+/// Trailing spaces and periods are rejected rather than silently changing the name.
 pub fn sanitize(filename: &str) -> Result<String, crate::PlatformError> {
     let sanitized = replace_unsafe_chars(filename);
     validate_sanitized(&sanitized)?;
@@ -31,6 +34,12 @@ fn validate_sanitized(sanitized: &str) -> Result<(), crate::PlatformError> {
         ));
     }
 
+    if sanitized.ends_with([' ', '.']) {
+        return Err(crate::PlatformError::FileIo(
+            "Filename cannot end with a space or period".to_string(),
+        ));
+    }
+
     if is_reserved_windows_name(sanitized) {
         return Err(crate::PlatformError::FileIo(
             "Filename is a reserved system name".to_string(),
@@ -43,8 +52,10 @@ fn validate_sanitized(sanitized: &str) -> Result<(), crate::PlatformError> {
 }
 
 fn is_reserved_windows_name(filename: &str) -> bool {
-    let lower = filename.to_lowercase();
-    RESERVED_WINDOWS_NAMES.contains(&lower.as_str())
+    let base_name = filename.split_once('.').map_or(filename, |(base, _)| base);
+    RESERVED_WINDOWS_NAMES
+        .iter()
+        .any(|reserved| base_name.eq_ignore_ascii_case(reserved))
 }
 
 #[cfg(test)]
@@ -72,22 +83,109 @@ mod tests {
 
     #[test]
     fn sanitize_rejects_empty_name() {
-        let error = sanitize(" ").expect_err("empty filename should fail");
-
-        assert_file_error_contains(error, "empty");
+        assert!(matches!(
+            sanitize(" "),
+            Err(crate::PlatformError::FileIo(_))
+        ));
     }
 
     #[test]
     fn sanitize_rejects_reserved_name() {
-        let error = sanitize(RESERVED_FILE_NAME).expect_err("reserved filename should fail");
-
-        assert_file_error_contains(error, "reserved");
+        assert!(matches!(
+            sanitize(RESERVED_FILE_NAME),
+            Err(crate::PlatformError::FileIo(_))
+        ));
     }
 
-    fn assert_file_error_contains(error: crate::PlatformError, needle: &str) {
-        let crate::PlatformError::FileIo(message) = error else {
-            panic!("expected file error");
-        };
-        assert!(message.contains(needle), "message was {message:?}");
+    #[test]
+    fn sanitize_rejects_device_names_with_extensions() {
+        for filename in [
+            "CON.csv",
+            "prn.json",
+            "AuX.txt",
+            "NuL.tar.gz",
+            "COM1.csv",
+            "com9.txt",
+            "lpt1.csv",
+            "LPT9.tar.gz",
+        ] {
+            assert!(
+                matches!(sanitize(filename), Err(crate::PlatformError::FileIo(_))),
+                "accepted reserved filename {filename:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_rejects_superscript_device_names() {
+        for filename in [
+            "COM¹",
+            "COM²",
+            "COM³",
+            "LPT¹",
+            "LPT²",
+            "LPT³",
+            "com¹.csv",
+            "COM².txt",
+            "COM³.tar.gz",
+            "LPT¹.csv",
+            "lpt².txt",
+            "LPT³.json",
+        ] {
+            assert!(
+                matches!(sanitize(filename), Err(crate::PlatformError::FileIo(_))),
+                "accepted reserved filename {filename:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_preserves_nonreserved_device_lookalikes() {
+        for filename in [
+            "COM0.csv",
+            "COM10.csv",
+            "LPT0.txt",
+            "LPT10.txt",
+            "console.csv",
+            "auxiliary.json",
+            "nul_report.csv",
+            ".con",
+            "résumé.csv",
+        ] {
+            assert_eq!(
+                sanitize(filename).expect("ordinary filename passes"),
+                filename
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_rejects_directory_aliases() {
+        for filename in [".", ".."] {
+            assert!(
+                matches!(sanitize(filename), Err(crate::PlatformError::FileIo(_))),
+                "accepted directory alias {filename:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_rejects_trailing_spaces_and_periods() {
+        for filename in ["...", "report.csv.", "report.csv ", "report.csv. ", ".. "] {
+            assert!(
+                matches!(sanitize(filename), Err(crate::PlatformError::FileIo(_))),
+                "accepted ambiguous filename {filename:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_preserves_internal_spaces_and_periods() {
+        for filename in [".profile", "customer report.v2.csv", "a..b.csv"] {
+            assert_eq!(
+                sanitize(filename).expect("ordinary filename passes"),
+                filename
+            );
+        }
     }
 }

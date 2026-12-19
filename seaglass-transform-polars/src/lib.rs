@@ -64,7 +64,7 @@ pub mod execution_owner {
     pub use crate::dispatch::{
         available_names_from_metadata, build_transformation_args,
         execute_transformation_expr_with_resolver, execute_transformation_with_args_and_resolver,
-        format_missing_transformation_details, validate_execution_inputs, AvailableNamesResult,
+        did_you_mean, format_missing_transformation_details, validate_execution_inputs, AvailableNamesResult,
         TransformationLookupResult,
     };
 }
@@ -72,7 +72,7 @@ pub mod execution_owner {
 pub use execution_owner::{
     available_names_from_metadata, build_transformation_args,
     execute_transformation_expr_with_resolver, execute_transformation_with_args_and_resolver,
-    format_missing_transformation_details, validate_execution_inputs, AvailableNamesResult,
+    did_you_mean, format_missing_transformation_details, validate_execution_inputs, AvailableNamesResult,
     TransformationLookupResult,
 };
 pub use lowering::{parse_sql_to_polars, parse_sql_to_polars_at};

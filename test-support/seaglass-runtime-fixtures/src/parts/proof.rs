@@ -9,6 +9,7 @@ pub struct RawFixtureSpec {
     pub expected_exit: i32,
     pub required_nodes: Vec<String>,
     pub validations: Vec<ValidationObservation>,
+    pub expected_output: Option<OutputIdentity>,
     pub expected_diagnostic: Option<String>,
 }
 
@@ -17,6 +18,12 @@ pub struct InputIdentity {
     pub path: String,
     pub digest: String,
     pub owners: Vec<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct OutputIdentity {
+    pub path: String,
+    pub digest: String,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
@@ -58,6 +65,20 @@ impl ParsedFixtureSpec {
             if input.owners.is_empty() {
                 return Err(FixtureEvidenceError::InputOwnersEmpty(input.path.clone()));
             }
+        }
+        match (oracle, raw.expected_output.as_ref()) {
+            (FixtureOracle::OutputExact, Some(output)) if !output.path.is_empty() => {
+                validate_identity(&output.path, &output.digest)?;
+            }
+            (FixtureOracle::OutputExact, _) => {
+                return Err(FixtureEvidenceError::OutputIdentityMissing);
+            }
+            (_, Some(_)) => {
+                return Err(FixtureEvidenceError::IncompatibleOutcome(
+                    "expected_output requires output-exact".to_string(),
+                ));
+            }
+            (_, None) => {}
         }
         match oracle {
             FixtureOracle::ExpectedRuntimeFailure if raw.expected_exit == 0 => {
@@ -104,6 +125,11 @@ impl ParsedFixtureSpec {
     pub fn expected_diagnostic(&self) -> Option<&str> {
         self.raw.expected_diagnostic.as_deref()
     }
+
+    #[must_use]
+    pub fn expected_output(&self) -> Option<&OutputIdentity> {
+        self.raw.expected_output.as_ref()
+    }
 }
 
 fn validate_identity(label: &str, digest: &str) -> Result<(), FixtureEvidenceError> {
@@ -119,6 +145,7 @@ pub struct FixtureObservation {
     pub exit_code: i32,
     pub reached_nodes: Vec<String>,
     pub validations: Vec<ValidationObservation>,
+    pub output_digest: Option<String>,
     pub diagnostic: Option<String>,
 }
 
@@ -177,6 +204,18 @@ pub fn classify_fixture_observation(
             });
         }
     }
+    if let Some(expected) = spec.raw.expected_output.as_ref() {
+        let actual = observation
+            .output_digest
+            .as_deref()
+            .ok_or(FixtureEvidenceError::OutputMissing)?;
+        if actual != expected.digest {
+            return Err(FixtureEvidenceError::OutputMismatch {
+                expected: expected.digest.clone(),
+                actual: actual.to_string(),
+            });
+        }
+    }
     if let Some(expected) = spec.raw.expected_diagnostic.as_deref() {
         let actual = observation.diagnostic.as_deref().unwrap_or("");
         if !actual.contains(expected) {
@@ -203,6 +242,8 @@ pub enum FixtureEvidenceError {
     InputIdentityMissing,
     #[error("input {0:?} has no explicit owners")]
     InputOwnersEmpty(String),
+    #[error("output-exact requires an expected output identity")]
+    OutputIdentityMissing,
     #[error("incompatible fixture outcome: {0}")]
     IncompatibleOutcome(String),
     #[error("exit mismatch: expected {expected}, actual {actual}")]
@@ -219,6 +260,10 @@ pub enum FixtureEvidenceError {
         expected_minimum: usize,
         actual: usize,
     },
+    #[error("output was not observed")]
+    OutputMissing,
+    #[error("output mismatch: expected {expected}, actual {actual}")]
+    OutputMismatch { expected: String, actual: String },
     #[error("diagnostic mismatch: expected fragment {0:?}")]
     DiagnosticMismatch(String),
 }

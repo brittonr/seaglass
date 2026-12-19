@@ -23,9 +23,9 @@
 //! query is admitted as one differential case; the two engine results are
 //! admitted as independent-backend observations through
 //! `differential-execution-core`, compared pairwise, and both classified
-//! against the official-answer oracle fixture. The pass verdict requires
-//! agreement AND exact oracle matches on both sides. A forced divergence
-//! must be detected and named.
+//! against the pinned HF oracle (21 queries) or the TPC-H v2.17.2
+//! qualification sample (q17). The pass verdict requires agreement AND
+//! exact oracle matches on both sides. A forced divergence must be detected.
 //!
 //! The rail normalizes every crossing engine cell under the same
 //! `answer-grid-snap-v1` rules as the TPC-H rail: cells that match their

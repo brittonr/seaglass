@@ -4,7 +4,7 @@
 
 pub use seaglass_data_io::csv::CsvDetectionResult;
 pub use seaglass_dataframe_model::shared_df::{
-    FrameHandle, SharedDataFrame, get_available_columns,
+    get_available_columns, FrameHandle, SharedDataFrame,
 };
 pub use seaglass_types::pipeline::{Pipeline, ValidationReport};
 pub use seaglass_ui_model::history::HistoryActionType;

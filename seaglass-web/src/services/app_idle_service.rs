@@ -36,12 +36,12 @@ pub struct IdleTracker {
 
 impl IdleTracker {
     pub fn begin_operation(&mut self, label: &str) {
-        debug_assert!(!label.trim().is_empty());
+        debug_assert_ne!(label.trim().len(), 0);
         self.pending_labels.push(label.to_owned());
     }
 
     pub fn finish_operation(&mut self, label: &str) {
-        debug_assert!(!label.trim().is_empty());
+        debug_assert_ne!(label.trim().len(), 0);
         if let Some(index) = self.pending_labels.iter().position(|entry| entry == label) {
             self.pending_labels.remove(index);
         }
@@ -255,7 +255,7 @@ mod tests {
 
         assert!(state.is_idle);
         assert_eq!(state.pending_total, 0);
-        assert!(state.pending_labels.is_empty());
+        assert_eq!(state.pending_labels.len(), 0);
     }
 
     #[test]
@@ -306,7 +306,7 @@ mod tests {
 
         assert!(state.is_idle);
         assert_eq!(state.pending_total, 0);
-        assert!(state.pending_labels.is_empty());
+        assert_eq!(state.pending_labels.len(), 0);
     }
 
     #[test]
@@ -320,6 +320,6 @@ mod tests {
 
         assert!(state.is_idle);
         assert_eq!(state.pending_total, 0);
-        assert!(state.pending_labels.is_empty());
+        assert_eq!(state.pending_labels.len(), 0);
     }
 }

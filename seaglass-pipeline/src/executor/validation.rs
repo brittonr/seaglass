@@ -152,9 +152,10 @@ pub fn apply_node_validation_with_policy_and_masks(
     policy: ValidationExecutionPolicy,
     masks: &mut Vec<(String, BooleanChunked)>,
 ) -> Result<(SharedDataFrame, ValidationReport), ExecutorError> {
-    debug_assert!(!context.node_id.is_empty(), "node id must not be empty");
-    debug_assert!(
-        !context.node_name.trim().is_empty(),
+    debug_assert_ne!(context.node_id.len(), 0, "node id must not be empty");
+    debug_assert_ne!(
+        context.node_name.trim().len(),
+        0,
         "node name must not be empty"
     );
 
@@ -283,7 +284,7 @@ pub(crate) fn rejected_rows_frame(
     node_id: &str,
     masks: &[(String, BooleanChunked)],
 ) -> Result<Option<DataFrame>, ExecutorError> {
-    debug_assert!(!node_id.is_empty(), "rejected rows need the node id");
+    debug_assert_ne!(node_id.len(), 0, "rejected rows need the node id");
     if masks.is_empty() {
         return Ok(None);
     }
@@ -845,7 +846,7 @@ fn apply_validation(
     results: &BooleanChunked,
     findings: &mut ValidationReport,
 ) -> usize {
-    debug_assert!(!exec.node.node_id.is_empty(), "node id must not be empty");
+    debug_assert_ne!(exec.node.node_id.len(), 0, "node id must not be empty");
     debug_assert_eq!(
         results.len(),
         exec.df.height(),
@@ -947,11 +948,8 @@ fn process_failed_row(
     render: &ValidationRenderContext,
     findings: &mut ValidationReport,
 ) {
-    debug_assert!(
-        !render.column_name.is_empty(),
-        "column name must not be empty"
-    );
-    debug_assert!(!exec.node.node_id.is_empty(), "node id must not be empty");
+    debug_assert_ne!(render.column_name.len(), 0, "column name must not be empty");
+    debug_assert_ne!(exec.node.node_id.len(), 0, "node id must not be empty");
 
     if exec.validation.mode == ValidationMode::Warn {
         findings.warnings.push(format_failed_row_warning(
@@ -1040,9 +1038,10 @@ fn parse_and_execute_single_validation(
     findings: &mut ValidationReport,
     masks: &mut Vec<(String, BooleanChunked)>,
 ) -> Result<usize, ExecutorError> {
-    debug_assert!(!exec.node.node_id.is_empty(), "node id must not be empty");
-    debug_assert!(
-        !exec.node.node_name.trim().is_empty(),
+    debug_assert_ne!(exec.node.node_id.len(), 0, "node id must not be empty");
+    debug_assert_ne!(
+        exec.node.node_name.trim().len(),
+        0,
         "node name must not be empty"
     );
 
@@ -1388,7 +1387,7 @@ mod tests {
         let (_, report) = apply_node_validation(&source, &validations, context())
             .map_err(|error| format!("warning validation should execute: {error}"))?;
 
-        assert!(report.errors.is_empty());
+        assert_eq!(report.errors.len(), 0);
         assert_eq!(report.warnings.len(), 1);
         Ok(())
     }
@@ -1405,8 +1404,8 @@ mod tests {
         let (_, skipped) =
             apply_node_validation(&source, &[broken(ValidationMode::Skip)], context())
                 .map_err(|error| format!("skipped validation should return cleanly: {error}"))?;
-        assert!(skipped.errors.is_empty(), "{:?}", skipped.errors);
-        assert!(skipped.warnings.is_empty(), "{:?}", skipped.warnings);
+        assert_eq!(skipped.errors.len(), 0, "{:?}", skipped.errors);
+        assert_eq!(skipped.warnings.len(), 0, "{:?}", skipped.warnings);
 
         let (_, collected) =
             apply_node_validation(&source, &[broken(ValidationMode::Collect)], context())
@@ -1574,8 +1573,8 @@ mod tests {
         )
         .map_err(|error| format!("disabled validation should return cleanly: {error}"))?;
 
-        assert!(report.errors.is_empty());
-        assert!(report.warnings.is_empty());
+        assert_eq!(report.errors.len(), 0);
+        assert_eq!(report.warnings.len(), 0);
         Ok(())
     }
 
@@ -1871,9 +1870,10 @@ mod tests {
 
         let report = run(&source, &validations, policy)?;
 
-        assert!(report.errors.is_empty());
-        assert!(
-            report.warnings.is_empty(),
+        assert_eq!(report.errors.len(), 0);
+        assert_eq!(
+            report.warnings.len(),
+            0,
             "violations without retained records must still stop later rules"
         );
         Ok(())

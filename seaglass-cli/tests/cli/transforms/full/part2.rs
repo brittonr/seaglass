@@ -77,11 +77,19 @@ fn floor_ceil_and_round_keep_integers_exact() {
         ("Ceil", vec![TransformConfig::simple("Ceil", "value")]),
         (
             "Round0",
-            vec![TransformConfig::with_params("Round", "value", &[("decimals", "0")])],
+            vec![TransformConfig::with_params(
+                "Round",
+                "value",
+                &[("decimals", "0")],
+            )],
         ),
         (
             "Round1",
-            vec![TransformConfig::with_params("Round", "value", &[("decimals", "1")])],
+            vec![TransformConfig::with_params(
+                "Round",
+                "value",
+                &[("decimals", "1")],
+            )],
         ),
     ] {
         let (ok, content, stderr) = run_transform(input, transforms);
@@ -92,7 +100,10 @@ fn floor_ceil_and_round_keep_integers_exact() {
                 && content.contains("-7"),
             "{name} lost integer precision: {content}"
         );
-        assert!(!content.contains(".0"), "{name} changed integer type: {content}");
+        assert!(
+            !content.contains(".0"),
+            "{name} changed integer type: {content}"
+        );
     }
 }
 
@@ -312,7 +323,7 @@ fn transform_to_float() {
     assert!(ok, "ToFloat: {stderr}");
     // After cast, values should still be numeric
     let lines: Vec<&str> = content.lines().skip(1).collect();
-    assert!(!lines.is_empty(), "should have data: {content}");
+    assert_ne!(lines.len(), 0, "should have data: {content}");
 }
 
 #[test]

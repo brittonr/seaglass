@@ -33,7 +33,7 @@ pub(super) fn execute_add(args: AddArgs<'_>) -> Result<(), String> {
         mut params_signal,
         mut custom_signal,
     } = args;
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
     debug_assert!(!node_id.contains('\0'));
 
     let cmd = Box::new(crate::commands::AddTransformationCommand::new_at(
@@ -61,8 +61,10 @@ pub(super) fn execute_add(args: AddArgs<'_>) -> Result<(), String> {
     }
 }
 
-pub(super) fn create(args: FactoryArgs<'_>) -> Result<seaglass_types::pipeline::Transformation, String> {
-    debug_assert!(!args.kind.is_empty());
+pub(super) fn create(
+    args: FactoryArgs<'_>,
+) -> Result<seaglass_types::pipeline::Transformation, String> {
+    debug_assert_ne!(args.kind.len(), 0);
     debug_assert!(!args.kind.contains('\0'));
 
     match crate::services::transformation_registry_service::create_transformation(

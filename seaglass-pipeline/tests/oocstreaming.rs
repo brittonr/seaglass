@@ -197,8 +197,9 @@ fn lazy_frame_streaming_with_tight_memory_budget_spills_and_matches_blake3() {
         let remaining: Vec<_> = std::fs::read_dir(&spill_dir)
             .expect("spill dir should read")
             .collect();
-        assert!(
-            remaining.is_empty(),
+        assert_eq!(
+            remaining.len(),
+            0,
             "temporary spill files must be removed after completion"
         );
     }

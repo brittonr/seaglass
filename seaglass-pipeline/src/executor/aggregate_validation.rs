@@ -75,11 +75,8 @@ fn evaluate_aggregate_comparison(
     right: &AggregateExpr,
     df: &SharedDataFrame,
 ) -> Result<DataFrame, ExecutorError> {
-    debug_assert!(!left.column.is_empty(), "left aggregate requires a column");
-    debug_assert!(
-        !right.column.is_empty(),
-        "right aggregate requires a column"
-    );
+    debug_assert_ne!(left.column.len(), 0, "left aggregate requires a column");
+    debug_assert_ne!(right.column.len(), 0, "right aggregate requires a column");
 
     if left.group_by != right.group_by {
         return Err(ExecutorError::ValidationFailed(
@@ -120,7 +117,7 @@ fn evaluate_literal_comparison(
     literal: f64,
     df: &SharedDataFrame,
 ) -> Result<DataFrame, ExecutorError> {
-    debug_assert!(!aggregate.column.is_empty(), "aggregate requires a column");
+    debug_assert_ne!(aggregate.column.len(), 0, "aggregate requires a column");
     debug_assert!(literal.is_finite(), "aggregate literal must be finite");
 
     let value_alias = aggregate.function.result_alias();
@@ -224,7 +221,7 @@ fn collect_aggregate_results(
         ctx.result_df.height() <= MAX_AGGREGATE_RESULTS,
         "aggregate result count must stay bounded"
     );
-    debug_assert!(!ctx.node_id.is_empty(), "aggregate results require node id");
+    debug_assert_ne!(ctx.node_id.len(), 0, "aggregate results require node id");
 
     let result_col = ctx.result_df.column("validation_result").map_err(|_| {
         ExecutorError::ValidationFailed(format!(
@@ -278,7 +275,7 @@ fn extract_group_values(
     group_columns: &[String],
     group_index: usize,
 ) -> Result<(HashMap<String, String>, Vec<Expr>), ExecutorError> {
-    debug_assert!(!group_columns.is_empty(), "group columns must not be empty");
+    debug_assert_ne!(group_columns.len(), 0, "group columns must not be empty");
     if group_columns.is_empty() {
         return Err(ExecutorError::ValidationFailed(
             "Aggregate validation result is missing GROUP BY columns".to_string(),
@@ -463,10 +460,7 @@ fn build_aggregate_error(
 pub fn execute_aggregate_validation(
     request: AggregateValidationRequest<'_>,
 ) -> Result<Vec<ValidationErrorRecord>, ExecutorError> {
-    debug_assert!(
-        !request.node.name.is_empty(),
-        "validation requires node name"
-    );
+    debug_assert_ne!(request.node.name.len(), 0, "validation requires node name");
 
     let expr_str = require_aggregate_validation_expression(request.validation)?;
 

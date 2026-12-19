@@ -319,12 +319,14 @@ mod tests {
     /// Build a minimal `Node` with optional validation and split flags.
     fn make_node(options: TestNodeOptions) -> seaglass_types::pipeline::Node {
         use seaglass_types::pipeline::Node;
-        debug_assert!(
-            !TEST_NODE_ID.trim().is_empty(),
+        debug_assert_ne!(
+            TEST_NODE_ID.trim().len(),
+            0,
             "test node id must not be empty"
         );
-        debug_assert!(
-            !TEST_NODE_NAME.trim().is_empty(),
+        debug_assert_ne!(
+            TEST_NODE_NAME.trim().len(),
+            0,
             "test node name must not be empty"
         );
 

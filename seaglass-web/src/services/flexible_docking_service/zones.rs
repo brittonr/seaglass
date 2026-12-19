@@ -127,9 +127,9 @@ impl super::FlexibleDockingService {
 }
 
 fn create_zone_operation(plan: CreateZonePlan) -> docking_layout::flexible_layout::LayoutOperation {
-    debug_assert!(!plan.zone_id.0.is_empty());
-    debug_assert!(!plan.split_id.0.is_empty());
-    debug_assert!(!plan.parent_id.0.is_empty());
+    debug_assert_ne!(plan.zone_id.0.len(), 0);
+    debug_assert_ne!(plan.split_id.0.len(), 0);
+    debug_assert_ne!(plan.parent_id.0.len(), 0);
     docking_layout::flexible_layout::LayoutOperation::CreateZone {
         zone_id: plan.zone_id,
         split_id: plan.split_id,
@@ -143,9 +143,9 @@ fn create_zone_operation(plan: CreateZonePlan) -> docking_layout::flexible_layou
 }
 
 fn split_zone_operation(plan: SplitZonePlan) -> docking_layout::flexible_layout::LayoutOperation {
-    debug_assert!(!plan.zone_id.0.is_empty());
-    debug_assert!(!plan.new_zone_id.0.is_empty());
-    debug_assert!(!plan.split_id.0.is_empty());
+    debug_assert_ne!(plan.zone_id.0.len(), 0);
+    debug_assert_ne!(plan.new_zone_id.0.len(), 0);
+    debug_assert_ne!(plan.split_id.0.len(), 0);
     docking_layout::flexible_layout::LayoutOperation::SplitZone {
         zone_id: plan.zone_id,
         new_zone_id: plan.new_zone_id,
@@ -160,7 +160,7 @@ fn register_legacy_lookup(
     adapter: &mut docking_layout::flexible_layout::FlexibleLayoutAdapter,
     zone_id: &docking_layout::flexible_layout::NodeId,
 ) -> Result<String, super::FlexibleDockingError> {
-    debug_assert!(!zone_id.0.is_empty());
+    debug_assert_ne!(zone_id.0.len(), 0);
     debug_assert!(zone_id.0.len() <= zone_id.0.capacity());
 
     let zone = adapter

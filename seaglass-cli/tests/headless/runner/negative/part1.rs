@@ -20,10 +20,7 @@ fn runner_missing_pipeline_exits_nonzero() {
         "missing pipeline should exit 2 (file not found) or 3 (load/config failure), got: {code}"
     );
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(
-        !stderr.is_empty(),
-        "stderr should have error output: {stderr}"
-    );
+    assert_ne!(stderr, "", "stderr should have error output: {stderr}");
 }
 
 #[test]
@@ -46,7 +43,10 @@ fn runner_unsupported_extension_exits_3() {
         "write unsupported-format pipeline",
     );
     let result = runner()
-        .args(["-p", pipeline.utf8_or_abort("pipeline path should be UTF-8")])
+        .args([
+            "-p",
+            pipeline.utf8_or_abort("pipeline path should be UTF-8"),
+        ])
         .output_or_abort("runner should start");
 
     assert_eq!(
@@ -117,7 +117,10 @@ fn runner_option_values_that_do_not_parse_exit_3_without_output() {
             stderr.contains(&format!("Invalid {flag} value '{value}'")),
             "{flag} {value}: {stderr}"
         );
-        assert!(!output.exists(), "{flag} {value}: a refused run writes nothing");
+        assert!(
+            !output.exists(),
+            "{flag} {value}: a refused run writes nothing"
+        );
     }
 }
 
@@ -194,7 +197,7 @@ fn runner_status_doc_stdout_sends_human_logs_to_stderr() {
     }
 
     if stderr.is_empty() {
-        assert!(!stdout.is_empty(), "at least one stream should have output");
+        assert_ne!(stdout, "", "at least one stream should have output");
     }
 }
 

@@ -210,7 +210,7 @@ struct ColumnReadRequest<'a> {
 }
 
 fn transformation(request: TransformRequest<'_>) -> Transformation {
-    debug_assert!(!request.type_name.is_empty());
+    debug_assert_ne!(request.type_name.len(), 0);
 
     let mut transformation =
         Transformation::new(request.type_name, request.column, EMPTY_DESCRIPTION);
@@ -265,8 +265,8 @@ fn two_row_x_dataframe() -> Option<SharedDataFrame> {
 }
 
 fn params_with_entry(entry: ParamEntry<'_>) -> HashMap<String, String> {
-    debug_assert!(!entry.key.is_empty());
-    debug_assert!(!entry.value.is_empty());
+    debug_assert_ne!(entry.key.len(), 0);
+    debug_assert_ne!(entry.value.len(), 0);
 
     let mut params = HashMap::with_capacity(1);
     params.insert(entry.key.to_string(), entry.value.to_string());
@@ -282,8 +282,8 @@ fn column_names(dataframe: &DataFrame) -> Vec<String> {
 }
 
 fn int_values(dataframe: &DataFrame, request: ColumnReadRequest<'_>) -> Option<Vec<i32>> {
-    debug_assert!(!request.column_name.is_empty());
-    debug_assert!(!request.context.is_empty());
+    debug_assert_ne!(request.column_name.len(), 0);
+    debug_assert_ne!(request.context.len(), 0);
 
     let column = ok_or_return(dataframe.column(request.column_name), request.context)?;
     let int_column = ok_or_return(column.i32(), request.context)?;

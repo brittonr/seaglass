@@ -522,7 +522,7 @@ fn validate_transformation_params_with_semantics<S>(
 where
     S: TransformationSemantics,
 {
-    debug_assert!(!transformation.type_name.as_str().is_empty());
+    debug_assert_ne!(transformation.type_name.as_str().len(), 0);
     if !transformation_column_shape_is_valid(transformation) {
         return Err(PipelineValidationError::ColumnValidation(format!(
             "Transformation '{}' requires a non-empty column",

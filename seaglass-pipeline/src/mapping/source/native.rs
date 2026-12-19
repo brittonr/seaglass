@@ -8,7 +8,7 @@ pub struct Adapter;
 
 impl super::Port for Adapter {
     fn resolve(&mut self, request: &super::Request) -> Result<super::Observation, super::Error> {
-        debug_assert!(!request.reference.is_empty());
+        debug_assert_ne!(request.reference.len(), 0);
         debug_assert!(request.limit.max_bytes() > 0);
 
         let classify_io_error = |error: std::io::Error| {

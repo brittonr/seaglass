@@ -68,27 +68,40 @@ pub fn move_node(pipeline: &mut Pipeline, node_id: &str, new_position: Position)
     Ok(())
 }
 
-pub(crate) fn validate_connection(pipeline: &Pipeline, connection: &KernelConnection<'_>) -> CommandResult {
-    let source = pipeline.get_node_by_id(connection.source_node_id).ok_or_else(|| {
-        CommandError::InvalidState(format!("Source node {} not found", connection.source_node_id))
-    })?;
-    let target = pipeline.get_node_by_id(connection.target_node_id).ok_or_else(|| {
-        CommandError::InvalidState(format!("Target node {} not found", connection.target_node_id))
-    })?;
+pub(crate) fn validate_connection(
+    pipeline: &Pipeline,
+    connection: &KernelConnection<'_>,
+) -> CommandResult {
+    let source = pipeline
+        .get_node_by_id(connection.source_node_id)
+        .ok_or_else(|| {
+            CommandError::InvalidState(format!(
+                "Source node {} not found",
+                connection.source_node_id
+            ))
+        })?;
+    let target = pipeline
+        .get_node_by_id(connection.target_node_id)
+        .ok_or_else(|| {
+            CommandError::InvalidState(format!(
+                "Target node {} not found",
+                connection.target_node_id
+            ))
+        })?;
     let source_roles = seaglass_kernel::editor::node_port_role_facts(&source.durable_spec())
         .map_err(|error| CommandError::InvalidState(error.to_string()))?;
     let target_roles = seaglass_kernel::editor::node_port_role_facts(&target.durable_spec())
         .map_err(|error| CommandError::InvalidState(error.to_string()))?;
     if !target_roles.primary_input {
         return Err(CommandError::InvalidState(format!(
-            "Node {} does not accept a primary input", connection.target_node_id
+            "Node {} does not accept a primary input",
+            connection.target_node_id
         )));
     }
-    if !source_roles.matched_output
-        || (connection.unmatched && !source_roles.unmatched_output)
-    {
+    if !source_roles.matched_output || (connection.unmatched && !source_roles.unmatched_output) {
         return Err(CommandError::InvalidState(format!(
-            "Node {} does not expose the requested output port", connection.source_node_id
+            "Node {} does not expose the requested output port",
+            connection.source_node_id
         )));
     }
     if has_cycle(

@@ -139,6 +139,9 @@ mod tests {
         let error = validate_graph_for_storage(&graph)
             .expect_err("duplicate IDs in mutable node records must fail before storage");
 
-        assert!(error.to_string().contains("port owner") || error.to_string().contains("duplicate port"));
+        assert!(
+            error.to_string().contains("port owner")
+                || error.to_string().contains("duplicate port")
+        );
     }
 }

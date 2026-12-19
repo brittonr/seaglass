@@ -6,20 +6,20 @@ use seaglass_dataframe_display_adapter::DataFrameDisplayService;
 pub use seaglass_dataframe_display_adapter::{TableData, ViewportData};
 use seaglass_dataframe_model::shared_df::SharedDataFrame;
 use seaglass_kernel::pipeline::input::InputSource;
-use seaglass_types::pipeline::input_source_candidates_from_nodes;
-use seaglass_types::pipeline::resolve_input_source_name_from_nodes;
-use seaglass_types::pipeline::resolve_input_source_option_from_nodes;
-use seaglass_types::pipeline::source_selection_to_input_source_from_nodes;
-use seaglass_types::pipeline::stable_source_value_from_input_source;
-use seaglass_types::pipeline::{Node, NodeConnectionCandidate, NodeLookupError, Pipeline};
 #[cfg(test)]
 use seaglass_types::pipeline::available_input_source_options_from_nodes;
 #[cfg(test)]
 use seaglass_types::pipeline::available_input_sources_from_nodes;
 #[cfg(test)]
 use seaglass_types::pipeline::display_name_to_source_id_from_nodes;
+use seaglass_types::pipeline::input_source_candidates_from_nodes;
+use seaglass_types::pipeline::resolve_input_source_name_from_nodes;
+use seaglass_types::pipeline::resolve_input_source_option_from_nodes;
+use seaglass_types::pipeline::source_selection_to_input_source_from_nodes;
+use seaglass_types::pipeline::stable_source_value_from_input_source;
 #[cfg(test)]
 use seaglass_types::pipeline::NodeSourceOption;
+use seaglass_types::pipeline::{Node, NodeConnectionCandidate, NodeLookupError, Pipeline};
 
 const ORIGINAL_SOURCE_NAME: &str = "Original";
 
@@ -227,15 +227,19 @@ mod tests {
 
     fn pipeline_with_named_node() -> Pipeline {
         let mut pipeline = Pipeline::create_pipeline(CREATED_AT.to_string());
-        pipeline.pipeline.push(Node::new((NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME));
+        pipeline.pipeline.push(Node::new(
+            (NODE_ID).try_into().expect("valid fixture ID"),
+            NODE_NAME,
+        ));
         pipeline
     }
 
     fn pipeline_with_source_and_consumer() -> Pipeline {
         let mut pipeline = pipeline_with_named_node();
-        pipeline
-            .pipeline
-            .push(Node::new((CONSUMER_NODE_ID).try_into().expect("valid fixture ID"), CONSUMER_NODE_NAME));
+        pipeline.pipeline.push(Node::new(
+            (CONSUMER_NODE_ID).try_into().expect("valid fixture ID"),
+            CONSUMER_NODE_NAME,
+        ));
         pipeline
     }
 
@@ -255,8 +259,11 @@ mod tests {
     #[test]
     fn get_input_dataframe_rejects_missing_source_output() {
         let mut pipeline = pipeline_with_source_and_consumer();
-        pipeline.pipeline[CONSUMER_NODE_INDEX].input_source =
-            InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+        pipeline.pipeline[CONSUMER_NODE_INDEX].input_source = InputSource::Node(
+            (MISSING_NODE_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
 
         let input = get_input_dataframe(CONSUMER_NODE_INDEX, &pipeline);
 
@@ -267,8 +274,8 @@ mod tests {
     fn empty_viewport_data_returns_empty_payload() {
         let data = empty_viewport_data();
 
-        assert!(data.rows.is_empty());
-        assert!(data.column_names.is_empty());
+        assert_eq!(data.rows.len(), 0);
+        assert_eq!(data.column_names.len(), 0);
     }
 
     #[test]
@@ -308,8 +315,8 @@ mod tests {
             },
         );
 
-        assert!(data.rows.is_empty());
-        assert!(data.column_names.is_empty());
+        assert_eq!(data.rows.len(), 0);
+        assert_eq!(data.column_names.len(), 0);
     }
 
     #[test]
@@ -329,7 +336,7 @@ mod tests {
             },
         );
 
-        assert!(data.rows.is_empty());
+        assert_eq!(data.rows.len(), 0);
         assert_eq!(data.column_names, vec!["value"]);
     }
 
@@ -363,13 +370,9 @@ mod tests {
     #[test]
     fn get_available_input_source_options_offers_unmatched_for_a_split_source() {
         let mut pipeline = pipeline_with_source_and_consumer();
-        pipeline.pipeline[NODE_INDEX]
-            .transformations
-            .push(seaglass_types::pipeline::Transformation::new(
-                "ConditionalSplit",
-                "",
-                "",
-            ));
+        pipeline.pipeline[NODE_INDEX].transformations.push(
+            seaglass_types::pipeline::Transformation::new("ConditionalSplit", "", ""),
+        );
         let options = get_available_input_source_options(CONSUMER_NODE_INDEX, &pipeline.pipeline);
 
         assert!(options
@@ -377,7 +380,8 @@ mod tests {
             .any(|option| option.label == "Filter (unmatched)"
                 && option.value == UNMATCHED_SOURCE_VALUE));
 
-        let join_options = get_available_join_source_options(CONSUMER_NODE_INDEX, &pipeline.pipeline);
+        let join_options =
+            get_available_join_source_options(CONSUMER_NODE_INDEX, &pipeline.pipeline);
         assert!(join_options
             .iter()
             .any(|option| option.value == UNMATCHED_SOURCE_VALUE));
@@ -405,8 +409,15 @@ mod tests {
     #[test]
     fn get_initial_source_display_name_falls_back_for_missing_node() {
         let pipeline = pipeline_with_named_node();
-        let mut node = Node::new(("consumer").try_into().expect("valid fixture ID"), "Consumer");
-        node.input_source = InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+        let mut node = Node::new(
+            ("consumer").try_into().expect("valid fixture ID"),
+            "Consumer",
+        );
+        node.input_source = InputSource::Node(
+            (MISSING_NODE_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
 
         let source_name = get_initial_source_display_name(&node, &pipeline);
 
@@ -416,8 +427,12 @@ mod tests {
     #[test]
     fn get_initial_source_value_uses_stable_node_value() {
         let pipeline = pipeline_with_source_and_consumer();
-        let mut node = Node::new((CONSUMER_NODE_ID).try_into().expect("valid fixture ID"), CONSUMER_NODE_NAME);
-        node.input_source = InputSource::Node((NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+        let mut node = Node::new(
+            (CONSUMER_NODE_ID).try_into().expect("valid fixture ID"),
+            CONSUMER_NODE_NAME,
+        );
+        node.input_source =
+            InputSource::Node((NODE_ID.to_string()).try_into().expect("valid fixture ID"));
 
         let source_value = get_initial_source_value(&node, &pipeline);
 
@@ -449,7 +464,10 @@ mod tests {
         let source = convert_source_value_to_source_id(MATCHED_SOURCE_VALUE, &pipeline)
             .expect("stable value should resolve");
 
-        assert_eq!(source, InputSource::Node(NODE_ID.try_into().expect("valid fixture ID")));
+        assert_eq!(
+            source,
+            InputSource::Node(NODE_ID.try_into().expect("valid fixture ID"))
+        );
     }
 
     #[test]

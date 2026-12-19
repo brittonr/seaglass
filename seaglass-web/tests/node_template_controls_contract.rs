@@ -63,15 +63,16 @@ fn node_template_contract_rejects_missing_search_and_catalog_terms() {
     let missing_catalog = missing_terms(BROKEN_CONTROL_SAMPLE, TEMPLATE_CATALOG_TERMS);
     let missing_adapter = missing_terms(BROKEN_CONTROL_SAMPLE, TEMPLATE_COMMAND_ADAPTER_TERMS);
 
-    assert!(!missing_controls.is_empty());
-    assert!(!missing_catalog.is_empty());
-    assert!(!missing_adapter.is_empty());
+    assert_ne!(missing_controls.len(), 0);
+    assert_ne!(missing_catalog.len(), 0);
+    assert_ne!(missing_adapter.len(), 0);
 }
 
 fn assert_required_terms_present(source: &str, terms: &[&str]) {
     let missing = missing_terms(source, terms);
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "node template surface is missing contract terms: {missing:?}"
     );
 }

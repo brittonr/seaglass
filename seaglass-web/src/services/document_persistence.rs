@@ -107,8 +107,8 @@ pub fn clear_pipeline_document_persistence() {
 ///
 /// Returns true only when a validated document was stored.
 pub fn save_pipeline_document(pipeline: &Pipeline) -> bool {
-    debug_assert!(!PROJECT_DOCUMENT_KEY.is_empty());
-    debug_assert!(!LEGACY_JSON_KEY.is_empty());
+    debug_assert_ne!(PROJECT_DOCUMENT_KEY.len(), 0);
+    debug_assert_ne!(LEGACY_JSON_KEY.len(), 0);
 
     if !pipeline_document_persistence_status().is_enabled() {
         tracing::debug!(
@@ -149,7 +149,7 @@ pub fn load_pipeline_document() -> Option<Pipeline> {
         return None;
     }
 
-    debug_assert!(!PROJECT_DOCUMENT_KEY.is_empty());
+    debug_assert_ne!(PROJECT_DOCUMENT_KEY.len(), 0);
     debug_assert_ne!(PROJECT_DOCUMENT_KEY, LEGACY_JSON_KEY);
 
     // Try Automerge binary first
@@ -264,5 +264,4 @@ mod tests {
             "rejection should name the credential rule: {error}"
         );
     }
-
 }

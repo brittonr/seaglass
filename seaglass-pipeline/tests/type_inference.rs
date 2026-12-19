@@ -68,7 +68,7 @@ fn analyze_input_integer_column() {
     }
 
     let conversions = engine.get_required_conversions(COLUMN_VALUE);
-    assert!(conversions.is_empty());
+    assert_eq!(conversions.len(), 0);
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn analyze_input_string_column() {
     }
 
     let conversions = engine.get_required_conversions(COLUMN_NAME);
-    assert!(conversions.is_empty());
+    assert_eq!(conversions.len(), 0);
 }
 
 #[test]

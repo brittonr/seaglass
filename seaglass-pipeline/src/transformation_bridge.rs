@@ -104,7 +104,7 @@ fn build_resolved_transformation_args(
 }
 
 fn raw_transformation_params(transformation: &Transformation) -> HashMap<String, String> {
-    debug_assert!(!transformation.type_name.as_str().is_empty());
+    debug_assert_ne!(transformation.type_name.as_str().len(), 0);
     debug_assert!(transformation
         .params
         .as_ref()

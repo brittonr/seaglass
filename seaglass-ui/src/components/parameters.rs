@@ -71,7 +71,7 @@ pub struct ParameterInputProps {
 
 #[component]
 pub fn ParameterInput(props: ParameterInputProps) -> Element {
-    debug_assert!(!props.param_def.name.is_empty());
+    debug_assert_ne!(props.param_def.name.len(), 0);
     debug_assert!(props.available_columns.len() <= 1000); // Reasonable column limit
 
     let mut validation_state = use_signal(|| super::fields::ValidationState::None);
@@ -91,8 +91,7 @@ pub fn ParameterInput(props: ParameterInputProps) -> Element {
             &param_def_for_validation,
             &available_columns_for_validation,
         );
-        let new_validation_state =
-            validation::state_from_result(&validation_result, &value);
+        let new_validation_state = validation::state_from_result(&validation_result, &value);
 
         validation_state.set(new_validation_state);
 
@@ -138,9 +137,9 @@ pub fn ParameterInputGroup(
     #[props(default = false)] is_collapsible: bool,
     on_change: EventHandler<(String, String)>,
 ) -> Element {
-    debug_assert!(!param_defs.is_empty());
+    debug_assert_ne!(param_defs.len(), 0);
     debug_assert!(param_defs.len() <= 100); // Reasonable parameter count
-    debug_assert!(!title.is_empty());
+    debug_assert_ne!(title.len(), 0);
 
     let mut expanded = use_signal(|| true);
 
@@ -173,7 +172,7 @@ fn ParameterInputGroupHeader(
     is_expanded: bool,
     on_toggle: EventHandler<()>,
 ) -> Element {
-    debug_assert!(!title.is_empty());
+    debug_assert_ne!(title.len(), 0);
 
     rsx! {
         div { class: "parameter-group-header",
@@ -197,7 +196,7 @@ fn ParameterInputGroupContent(
     field_scale: super::fields::FormFieldSize,
     on_change: EventHandler<(String, String)>,
 ) -> Element {
-    debug_assert!(!param_defs.is_empty());
+    debug_assert_ne!(param_defs.len(), 0);
 
     rsx! {
         div { class: "parameter-group-content",
@@ -219,5 +218,3 @@ fn ParameterInputGroupContent(
         }
     }
 }
-
-

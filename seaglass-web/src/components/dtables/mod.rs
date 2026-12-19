@@ -55,7 +55,7 @@ pub fn Dtables() -> Element {
         hovered_col,
     };
     if let Some(node_id) = &selected_node_id {
-        debug_assert!(!node_id.is_empty());
+        debug_assert_ne!(node_id.len(), 0);
     }
 
     #[cfg(feature = "debug")]

@@ -98,7 +98,7 @@ pub fn add_template_with_commands(
 
     let free_position = seaglass_ui_model::flow::node_layout::find_free_position(&nodes);
     let node_id = crate::ids::node_id();
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
 
     let request = seaglass_display_model::node_templates::NodeTemplateExpansionRequest {
         template_id: template_id.to_string(),

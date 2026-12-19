@@ -1,6 +1,8 @@
 mod options;
 mod provider;
 
+pub(crate) use options::current_epoch_secs_boundary;
+
 type Outcome<T> = crate::cli::errors::Result<T>;
 type Timestamp = chrono::DateTime<chrono::Utc>;
 type CoreOptions = seaglass_runtime::ExecutionOptions;

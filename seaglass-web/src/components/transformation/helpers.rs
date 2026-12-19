@@ -91,7 +91,7 @@ pub use crate::services::node_data_service::get_columns_from_dataframe;
 /// Create event handlers for transformation actions.
 pub(crate) fn create_event_handlers(context: CommandContext, cap: usize) -> Handlers {
     debug_assert!(context.n <= cap);
-    debug_assert!(!context.data.node_id.is_empty());
+    debug_assert_ne!(context.data.node_id.len(), 0);
 
     let node_id = context.data.node_id.clone();
     let transformation = context.data.transformation.clone();
@@ -155,7 +155,7 @@ fn command_handler<F>(label: &'static str, mut action: F) -> EventHandler<MouseE
 where
     F: FnMut() -> Result<(), crate::commands::CommandError> + 'static,
 {
-    debug_assert!(!label.is_empty());
+    debug_assert_ne!(label.len(), 0);
     debug_assert!(!label.contains('\0'));
     EventHandler::new(move |_| {
         if let Err(error) = action() {
@@ -171,7 +171,7 @@ pub(crate) fn handle_column_update(
     mut signals: ColumnUpdateSignals,
 ) {
     debug_assert!(value.len() <= value.capacity());
-    debug_assert!(!context.data.node_id.is_empty());
+    debug_assert_ne!(context.data.node_id.len(), 0);
     signals.validation_error.set(String::new());
     signals.column_signal.set(Some(value.clone()));
 
@@ -207,7 +207,7 @@ pub(crate) fn handle_output_mode_toggle(
     request: OutputModeToggleRequest<'_>,
     context: CommandContext,
 ) -> (String, String) {
-    debug_assert!(!request.current_mode.is_empty());
+    debug_assert_ne!(request.current_mode.len(), 0);
     debug_assert!(!request.current_mode.contains('\0'));
 
     let transform_index = match command_index(context.n) {

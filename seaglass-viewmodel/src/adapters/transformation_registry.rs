@@ -74,25 +74,30 @@ pub fn list_transformation_metadata_for_contracts(
 pub fn get_available_transformation_names() -> Result<Vec<String>, TransformationShellError> {
     use seaglass_types::parsed::TransformationType;
     #[cfg(not(target_arch = "wasm32"))]
-    seaglass_transformations::init::try_init_builtin_transformations()
-        .map_err(|error| TransformationShellError::adapter_failure(OPERATION_AVAILABLE_TRANSFORMATIONS, error))?;
+    seaglass_transformations::init::try_init_builtin_transformations().map_err(|error| {
+        TransformationShellError::adapter_failure(OPERATION_AVAILABLE_TRANSFORMATIONS, error)
+    })?;
     let names = seaglass_transformations::execution::try_get_available_transformation_names()
         .map_err(|error| {
             TransformationShellError::adapter_failure(OPERATION_AVAILABLE_TRANSFORMATIONS, error)
         })?;
-    Ok(names.into_iter().filter(|name| {
-        TransformationType::BUILTINS.iter().any(|kind| {
-            kind.as_str() == name && !kind.is_executor_managed() && !kind.is_external()
+    Ok(names
+        .into_iter()
+        .filter(|name| {
+            TransformationType::BUILTINS.iter().any(|kind| {
+                kind.as_str() == name && !kind.is_executor_managed() && !kind.is_external()
+            })
         })
-    }).collect())
+        .collect())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn platform_transformation_metadata(
     type_name: &str,
 ) -> Result<Option<TransformationMetadata>, TransformationShellError> {
-    seaglass_transformations::init::try_init_builtin_transformations()
-        .map_err(|error| TransformationShellError::adapter_failure(OPERATION_TRANSFORMATION_REGISTRY, error))?;
+    seaglass_transformations::init::try_init_builtin_transformations().map_err(|error| {
+        TransformationShellError::adapter_failure(OPERATION_TRANSFORMATION_REGISTRY, error)
+    })?;
     seaglass_transformations::registry::get_transformation(type_name)
         .map(|metadata| metadata.map(|transformation| transformation.metadata()))
         .map_err(|error| {
@@ -113,8 +118,9 @@ fn platform_transformation_metadata(
 #[cfg(not(target_arch = "wasm32"))]
 fn platform_list_transformation_metadata(
 ) -> Result<Vec<TransformationMetadata>, TransformationShellError> {
-    seaglass_transformations::init::try_init_builtin_transformations()
-        .map_err(|error| TransformationShellError::adapter_failure(OPERATION_TRANSFORMATION_REGISTRY, error))?;
+    seaglass_transformations::init::try_init_builtin_transformations().map_err(|error| {
+        TransformationShellError::adapter_failure(OPERATION_TRANSFORMATION_REGISTRY, error)
+    })?;
     seaglass_transformations::registry::list_transformations().map_err(|error| {
         TransformationShellError::adapter_failure(OPERATION_TRANSFORMATION_REGISTRY, error)
     })

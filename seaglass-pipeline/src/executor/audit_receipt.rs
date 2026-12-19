@@ -33,12 +33,14 @@ use crate::node_comparison::{dataframe_content_digest, DataFrameDigestError};
 use crate::schema::Pipeline;
 
 use super::frame_digest::FrameDigestMemo;
+#[cfg(test)]
 use super::materialization::MaterializationPolicy;
 use super::ooc::OutOfCoreTelemetry;
+use super::planner::{ExecutionFacts, ExecutionPlan};
+#[cfg(test)]
 use super::planner::{
-    ExecutionFacts, ExecutionPlan, FactSource, FileArtifactDirection, FileArtifactFact,
-    PolicyOutcome, SchedulerPolicy, SinkPolicy, StreamingChunkEstimate, StreamingExecutionMode,
-    StreamingProgressEstimateMethod,
+    FileArtifactDirection, FileArtifactFact, PolicyOutcome, SchedulerPolicy, SinkPolicy,
+    StreamingExecutionMode,
 };
 pub use super::provider_receipts::{
     ProviderDiagnosticReceipt, ProviderProvenanceEdgeReceipt, ProviderSinkReceipt,
@@ -52,26 +54,6 @@ pub const EXECUTION_RECEIPT_SCHEMA_VERSION: u32 = 3;
 pub const EXECUTION_RECEIPT_PRESERVES_VERSION: &str = "seaglass.execution-receipt-preserves.v1";
 pub const SUCCESS_RECEIPT_PRESERVES_KIND: &str = "execution-success-receipt";
 pub const FAILURE_RECEIPT_PRESERVES_KIND: &str = "execution-failure-receipt";
-const PROOF_MODE_IDENTITY: &str = "deterministic_execution_request_v1";
-const FORBIDDEN_RECEIPT_KEYS: &[&str] = &[
-    "credential",
-    "cookie",
-    "password",
-    "raw_row",
-    "secret",
-    "token",
-];
-const FORBIDDEN_RECEIPT_VALUE_MARKERS: &[&str] = &[
-    "Bearer ",
-    "cookie=",
-    "credential=",
-    "password=",
-    "raw_row=",
-    "secret=",
-    "sensitive_column=",
-    "token=",
-];
-const COMPATIBILITY_MODE_IDENTITY: &str = "compatibility_execution_options_v1";
 
 const fn default_none<T>() -> Option<T> {
     None
@@ -576,166 +558,12 @@ fn validate_receipt_schema_version(actual: u32) -> Result<(), AuditReceiptError>
     })
 }
 
-fn validate_redacted_receipt_projection(
-    projection: &serde_json::Value,
-) -> Result<(), AuditReceiptError> {
-    // The JSON path is carried so a refusal names the field that carries the material: a node
-    // named `see https://x/y` used to fail the run with only "raw URL is present".
-    let mut pending = vec![(String::new(), projection)];
-    while let Some((path, value)) = pending.pop() {
-        match value {
-            serde_json::Value::Array(values) => {
-                for (index, item) in values.iter().enumerate() {
-                    pending.push((format!("{path}/{index}"), item));
-                }
-            }
-            serde_json::Value::Object(fields) => {
-                for (key, field_value) in fields {
-                    if FORBIDDEN_RECEIPT_KEYS
-                        .iter()
-                        .any(|marker| contains_ascii_case_insensitive(key, marker))
-                    {
-                        return Err(AuditReceiptError::NonRedactedMaterial {
-                            reason: annotate_receipt_path(
-                                format!("forbidden field name {key:?}"),
-                                &path,
-                            ),
-                        });
-                    }
-                    pending.push((format!("{path}/{key}"), field_value));
-                }
-            }
-            serde_json::Value::String(text) => {
-                validate_redacted_receipt_string(text)
-                    .map_err(|error| annotate_receipt_error(error, &path))?;
-            }
-            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
-            }
-        }
-    }
-    Ok(())
-}
-
-fn annotate_receipt_path(reason: String, path: &str) -> String {
-    if path.is_empty() {
-        return reason;
-    }
-    format!("{path}: {reason}")
-}
-
-fn annotate_receipt_error(error: AuditReceiptError, path: &str) -> AuditReceiptError {
-    match error {
-        AuditReceiptError::NonRedactedMaterial { reason } => {
-            AuditReceiptError::NonRedactedMaterial {
-                reason: annotate_receipt_path(reason, path),
-            }
-        }
-        other => other,
-    }
-}
-
-fn contains_ascii_case_insensitive(text: &str, marker: &str) -> bool {
-    let marker = marker.as_bytes();
-    marker.is_empty()
-        || text
-            .as_bytes()
-            .windows(marker.len())
-            .any(|candidate| candidate.eq_ignore_ascii_case(marker))
-}
-
-/// Pure: whether a receipt field may carry `text` verbatim.
-///
-/// Callers that publish file identities use this to hash a path the guard would reject
-/// instead of failing every run whose input list names one.
-pub(crate) fn is_receipt_safe_text(text: &str) -> bool {
-    validate_redacted_receipt_string(text).is_ok()
-}
-
-fn validate_redacted_receipt_string(text: &str) -> Result<(), AuditReceiptError> {
-    if text.contains("://") {
-        return Err(AuditReceiptError::NonRedactedMaterial {
-            reason: "raw URL is present".to_string(),
-        });
-    }
-    if looks_like_private_path(text) {
-        return Err(AuditReceiptError::NonRedactedMaterial {
-            reason: "absolute private path is present".to_string(),
-        });
-    }
-    if let Some(marker) = FORBIDDEN_RECEIPT_VALUE_MARKERS
-        .iter()
-        .find(|marker| contains_ascii_case_insensitive(text, marker))
-    {
-        return Err(AuditReceiptError::NonRedactedMaterial {
-            reason: format!("forbidden sensitive marker {marker:?} is present"),
-        });
-    }
-    if seaglass_kernel::pipeline::free_text_contains_inline_credentials(text) {
-        return Err(AuditReceiptError::NonRedactedMaterial {
-            reason: "inline credential material is present".to_string(),
-        });
-    }
-    Ok(())
-}
-
-/// Sentinel stored in receipts in place of a diagnostic that cannot be published.
-pub const REDACTED_DIAGNOSTIC: &str = "redacted:sensitive_diagnostic";
-
-pub(crate) fn redacted_receipt_diagnostic(text: &str) -> String {
-    if validate_redacted_receipt_string(text).is_err() {
-        REDACTED_DIAGNOSTIC.to_string()
-    } else {
-        text.to_string()
-    }
-}
-
-/// Flags any `/`-prefixed token at a word boundary, so a diagnostic echoing a JSON pointer,
-/// a `/regex/`, or an absolute path is withheld whole: print such values without the
-/// leading slash, or name an input through `errors::input_label`.
-fn looks_like_private_path(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    if text.starts_with('/')
-        || text.starts_with('\\')
-        || (bytes.len() >= 3 && bytes[1] == b':' && matches!(bytes[2], b'/' | b'\\'))
-    {
-        return true;
-    }
-
-    let mut at_boundary = true;
-    for (offset, character) in text.char_indices() {
-        if at_boundary {
-            // char_indices supplies valid UTF-8 boundaries for borrowed suffixes.
-            let candidate = &text[offset..];
-            let candidate_bytes = candidate.as_bytes();
-            let absolute_path = match character {
-                '/' => candidate
-                    .strip_prefix('/')
-                    .and_then(|tail| tail.chars().next())
-                    .is_some_and(|next| {
-                        !next.is_whitespace()
-                            && !matches!(next, '\'' | '"' | '`' | ')' | ']' | '}' | ',' | ';')
-                    }),
-                '\\' => candidate.starts_with("\\\\"),
-                _ if character.is_ascii_alphabetic() => {
-                    candidate_bytes.len() >= 3
-                        && candidate_bytes[1] == b':'
-                        && matches!(candidate_bytes[2], b'/' | b'\\')
-                }
-                _ => false,
-            };
-            if absolute_path {
-                return true;
-            }
-        }
-        // Closing brackets do not start paths: preserve sum(value)/count(value).
-        at_boundary = character.is_whitespace()
-            || matches!(
-                character,
-                '\'' | '"' | '`' | '(' | '[' | '{' | '=' | ':' | ',' | ';'
-            );
-    }
-    false
-}
+use super::pure::screen::validate_redacted_receipt_projection;
+pub use super::pure::screen::REDACTED_DIAGNOSTIC;
+pub(crate) use super::pure::screen::{is_receipt_safe_text, redacted_receipt_diagnostic};
+use super::pure::summary::{is_false, receipt_facts, receipt_options, receipt_plan};
+#[cfg(test)]
+use super::pure::summary::{COMPATIBILITY_MODE_IDENTITY, PROOF_MODE_IDENTITY};
 
 const fn receipt_preserves_profile(kind: &'static str) -> PreservesProfile<'static> {
     PreservesProfile {
@@ -1202,183 +1030,6 @@ where
     Ok(AuditDigest::blake3(&bytes))
 }
 
-fn receipt_options(options: &ExecutionOptions) -> ExecutionOptionsReceipt {
-    ExecutionOptionsReceipt {
-        skip_unchanged: options.skip_unchanged,
-        enable_cache: options.enable_cache,
-        enable_streaming: options.enable_streaming,
-        track_memory: options.track_memory,
-        enable_type_inference: options.enable_type_inference,
-        dry_run: options.dry_run,
-        enable_memory_budget: options.enable_memory_budget,
-        memory_budget_mb: options.memory_budget_mb,
-        enable_parallel: options.enable_parallel,
-        fully_lazy_execution: options.fully_lazy_execution,
-        allow_output_overwrite: options.allow_output_overwrite,
-        has_cache_config: options.cache.is_enabled(),
-        has_streaming_config: options.streaming_config.is_some(),
-        has_parallel_config: options.parallel_config.is_some(),
-        has_input_load_policy: options.input_load_policy.is_some(),
-        has_execution_facts: options.execution_facts.is_some(),
-        require_explicit_execution_timestamp: options.require_explicit_execution_timestamp,
-        proof_mode: is_proof_mode_options(options),
-        proof_mode_identity: proof_mode_identity(options).to_string(),
-        extension_policy_fingerprint: options.extension_policy.fingerprint(),
-    }
-}
-
-fn is_proof_mode_options(options: &ExecutionOptions) -> bool {
-    options.require_explicit_execution_timestamp
-        && options.execution_timestamp.is_some()
-        && options.execution_facts.is_some()
-}
-
-fn proof_mode_identity(options: &ExecutionOptions) -> &'static str {
-    if is_proof_mode_options(options) {
-        return PROOF_MODE_IDENTITY;
-    }
-    COMPATIBILITY_MODE_IDENTITY
-}
-
-fn receipt_facts(facts: &ExecutionFacts) -> ExecutionFactsReceipt {
-    ExecutionFactsReceipt {
-        first_input_file_size_bytes: facts.first_input_file_size_bytes,
-        first_input_file_size_source: fact_source_name(&facts.first_input_file_size_source)
-            .to_string(),
-        first_input_file_size_unavailable_reason: facts
-            .first_input_file_size_unavailable_reason
-            .clone(),
-        streaming_chunk_estimate: match &facts.streaming_chunk_estimate {
-            StreamingChunkEstimate::Known { chunks } => {
-                StreamingChunkEstimateReceipt::Known { chunks: *chunks }
-            }
-            StreamingChunkEstimate::Unknown { reason } => StreamingChunkEstimateReceipt::Unknown {
-                reason: reason.clone(),
-            },
-        },
-        streaming_progress: receipt_streaming_progress(facts),
-        file_artifacts: receipt_file_artifacts(&facts.file_artifacts),
-    }
-}
-
-fn receipt_streaming_progress(facts: &ExecutionFacts) -> StreamingProgressFactsReceipt {
-    StreamingProgressFactsReceipt {
-        source_byte_count: facts.streaming_progress.source_byte_count,
-        row_count: facts.streaming_progress.row_count,
-        chunk_row_count: facts.streaming_progress.chunk_row_count,
-        estimate_method: streaming_progress_method_name(&facts.streaming_progress.estimate_method)
-            .to_string(),
-        approximate: facts.streaming_progress.approximate,
-        unknown_reason: facts.streaming_progress.unknown_reason.clone(),
-    }
-}
-
-fn receipt_file_artifacts(artifacts: &[FileArtifactFact]) -> Vec<FileArtifactReceipt> {
-    let mut receipts: Vec<_> = artifacts
-        .iter()
-        .map(|artifact| FileArtifactReceipt {
-            direction: file_artifact_direction_name(artifact.direction).to_string(),
-            format: artifact.format.clone(),
-            platform: artifact.platform.clone(),
-            artifact_identity: artifact.artifact_identity.clone(),
-            support_decision: artifact.support_decision.clone(),
-            digest: artifact.digest_hex.as_ref().map(|hex| AuditDigest {
-                algorithm: artifact
-                    .digest_algorithm
-                    .clone()
-                    .unwrap_or_else(|| AUDIT_DIGEST_ALGORITHM.to_string()),
-                hex: hex.clone(),
-            }),
-            unavailable_reason: artifact.unavailable_reason.clone(),
-        })
-        .collect();
-    receipts.sort_by(|left, right| {
-        (
-            &left.direction,
-            &left.artifact_identity,
-            &left.format,
-            &left.platform,
-        )
-            .cmp(&(
-                &right.direction,
-                &right.artifact_identity,
-                &right.format,
-                &right.platform,
-            ))
-    });
-    receipts
-}
-
-const fn file_artifact_direction_name(direction: FileArtifactDirection) -> &'static str {
-    match direction {
-        FileArtifactDirection::Source => "source",
-        FileArtifactDirection::Sink => "sink",
-    }
-}
-
-const fn fact_source_name(source: &FactSource) -> &'static str {
-    match source {
-        FactSource::NotSupplied => "not_supplied",
-        FactSource::CallerSupplied => "caller_supplied",
-        FactSource::CapturedAtShell => "captured_at_shell",
-    }
-}
-
-const fn streaming_progress_method_name(method: &StreamingProgressEstimateMethod) -> &'static str {
-    match method {
-        StreamingProgressEstimateMethod::NotSupplied => "not_supplied",
-        StreamingProgressEstimateMethod::ByteMetadata => "byte_metadata",
-        StreamingProgressEstimateMethod::RowCount => "row_count",
-        StreamingProgressEstimateMethod::Unknown => "unknown",
-    }
-}
-
-fn sorted_plan_keys(keys: &std::collections::HashSet<String>) -> Vec<String> {
-    let mut sorted: Vec<String> = keys.iter().cloned().collect();
-    sorted.sort();
-    sorted
-}
-
-fn receipt_groups(plan: &ExecutionPlan) -> Vec<ExecutionGroupReceipt> {
-    plan.groups
-        .iter()
-        .map(|group| ExecutionGroupReceipt {
-            level: group.level,
-            node_ids: group.node_ids.clone(),
-            can_parallelize: group.can_parallelize,
-        })
-        .collect()
-}
-
-fn receipt_plan(plan: &ExecutionPlan) -> ExecutionPlanReceipt {
-    ExecutionPlanReceipt {
-        scheduler: scheduler_name(plan.scheduler).to_string(),
-        sink: sink_name(plan.sink).to_string(),
-        csv_formula_policy: if matches!(
-            plan.sink,
-            SinkPolicy::NativeFile | SinkPolicy::StreamingFile
-        ) && plan.sink_plan.format
-            == seaglass_registry_model::SharedSinkFormat::Csv
-        {
-            Some(CsvFormulaPolicy::Escape)
-        } else {
-            None
-        },
-        allow_output_overwrite: plan.sink_plan.allow_overwrite,
-        materialization: materialization_name(plan.materialization).to_string(),
-        streaming_mode: streaming_mode_name(plan.streaming_mode.mode).to_string(),
-        streaming_mode_reason: plan.streaming_mode.reason.clone(),
-        outcome: receipt_outcome(&plan.outcome),
-        groups: receipt_groups(plan),
-        retained_output_keys: sorted_plan_keys(&plan.retained_output_keys),
-        barrier_node_ids: sorted_plan_keys(&plan.barrier_node_ids),
-    }
-}
-
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-
 fn receipt_nodes(
     pipeline: &Pipeline,
     identity: &seaglass_types::pipeline::PipelineIdentity,
@@ -1451,49 +1102,6 @@ fn receipt_node_execution_state(
         });
     }
     Ok(state_name.to_string())
-}
-
-fn receipt_outcome(outcome: &PolicyOutcome) -> PolicyOutcomeReceipt {
-    match outcome {
-        PolicyOutcome::Supported => PolicyOutcomeReceipt::Supported,
-        PolicyOutcome::SupportedWithBarriers => PolicyOutcomeReceipt::SupportedWithBarriers,
-        PolicyOutcome::Downgraded { reason } => PolicyOutcomeReceipt::Downgraded {
-            reason: reason.clone(),
-        },
-    }
-}
-
-const fn scheduler_name(policy: SchedulerPolicy) -> &'static str {
-    match policy {
-        SchedulerPolicy::Sequential => "sequential",
-        SchedulerPolicy::Parallel { .. } => "parallel",
-    }
-}
-
-const fn streaming_mode_name(mode: StreamingExecutionMode) -> &'static str {
-    match mode {
-        StreamingExecutionMode::Memory => "memory",
-        StreamingExecutionMode::ChunkedOutputCompatibility => "chunked_output_compatibility",
-        StreamingExecutionMode::SourceBounded => "source_bounded",
-    }
-}
-
-const fn sink_name(policy: SinkPolicy) -> &'static str {
-    match policy {
-        SinkPolicy::Memory => "memory",
-        SinkPolicy::NativeFile => "native_file",
-        SinkPolicy::StreamingFile => "streaming_file",
-        SinkPolicy::ProviderEndpoint => "provider_endpoint",
-    }
-}
-
-const fn materialization_name(policy: MaterializationPolicy) -> &'static str {
-    match policy {
-        MaterializationPolicy::Lazy => "lazy",
-        MaterializationPolicy::Eager => "eager",
-        MaterializationPolicy::Checkpoint => "checkpoint",
-        MaterializationPolicy::Streaming => "streaming",
-    }
 }
 
 #[cfg(test)]

@@ -131,7 +131,10 @@ fn pipeline_with_original() -> Option<Pipeline> {
 }
 
 fn source_node(spec: SourceNodeSpec<'_>) -> Node {
-    let mut node = Node::new((spec.node_id).try_into().expect("valid fixture ID"), spec.node_name);
+    let mut node = Node::new(
+        (spec.node_id).try_into().expect("valid fixture ID"),
+        spec.node_name,
+    );
     node.input_source = InputSource::Original;
     node
 }
@@ -170,8 +173,8 @@ fn node_output_height(pipeline: &Pipeline, spec: NodeOutputHeightSpec<'_>) -> Op
 }
 
 fn split_pipeline_nodes() -> Vec<Node> {
-    debug_assert!(!NODE_A_ID.is_empty());
-    debug_assert!(!SPLIT_CONDITION_ADULTS.is_empty());
+    debug_assert_ne!(NODE_A_ID.len(), 0);
+    debug_assert_ne!(SPLIT_CONDITION_ADULTS.len(), 0);
 
     let mut node_a = source_node(SourceNodeSpec {
         node_id: NODE_A_ID,
@@ -179,15 +182,29 @@ fn split_pipeline_nodes() -> Vec<Node> {
     });
     node_a.transformations = vec![split_transform(SPLIT_CONDITION_ADULTS)];
 
-    let mut node_b = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), NODE_MATCHED_NAME);
-    node_b.input_source = InputSource::Node((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
+    let mut node_b = Node::new(
+        (NODE_B_ID).try_into().expect("valid fixture ID"),
+        NODE_MATCHED_NAME,
+    );
+    node_b.input_source = InputSource::Node(
+        (NODE_A_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
     node_b.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
     })];
 
-    let mut node_c = Node::new((NODE_C_ID).try_into().expect("valid fixture ID"), NODE_UNMATCHED_NAME);
-    node_c.input_source = InputSource::NodeUnmatched((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
+    let mut node_c = Node::new(
+        (NODE_C_ID).try_into().expect("valid fixture ID"),
+        NODE_UNMATCHED_NAME,
+    );
+    node_c.input_source = InputSource::NodeUnmatched(
+        (NODE_A_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
     node_c.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
@@ -340,15 +357,29 @@ fn fanout_without_split() {
         column: COLUMN_NAME,
     })];
 
-    let mut node_b = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), NODE_BRANCH_ONE_NAME);
-    node_b.input_source = InputSource::Node((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
+    let mut node_b = Node::new(
+        (NODE_B_ID).try_into().expect("valid fixture ID"),
+        NODE_BRANCH_ONE_NAME,
+    );
+    node_b.input_source = InputSource::Node(
+        (NODE_A_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
     node_b.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
     })];
 
-    let mut node_c = Node::new((NODE_C_ID).try_into().expect("valid fixture ID"), NODE_BRANCH_TWO_NAME);
-    node_c.input_source = InputSource::Node((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
+    let mut node_c = Node::new(
+        (NODE_C_ID).try_into().expect("valid fixture ID"),
+        NODE_BRANCH_TWO_NAME,
+    );
+    node_c.input_source = InputSource::Node(
+        (NODE_A_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
     node_c.transformations = vec![make_transform(TransformSpec {
         type_name: TRANSFORMATION_UPPERCASE,
         column: COLUMN_NAME,
@@ -393,7 +424,7 @@ fn fanout_without_split() {
 
 #[test]
 fn unmatched_ref_to_non_split_node_errors() {
-    debug_assert!(!NODE_A_ID.is_empty());
+    debug_assert_ne!(NODE_A_ID.len(), 0);
 
     let Some(mut pipeline) = pipeline_with_original() else {
         return;
@@ -408,8 +439,15 @@ fn unmatched_ref_to_non_split_node_errors() {
         column: COLUMN_NAME,
     })];
 
-    let mut node_b = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), NODE_BAD_REF_NAME);
-    node_b.input_source = InputSource::NodeUnmatched((NODE_A_ID.to_string()).try_into().expect("valid fixture ID"));
+    let mut node_b = Node::new(
+        (NODE_B_ID).try_into().expect("valid fixture ID"),
+        NODE_BAD_REF_NAME,
+    );
+    node_b.input_source = InputSource::NodeUnmatched(
+        (NODE_A_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
 
     pipeline.pipeline = vec![node_a, node_b];
 

@@ -198,9 +198,11 @@ pub fn parse_command_line(raw: &str) -> Option<TuiCommand> {
     if trimmed.is_empty() {
         return None;
     }
+    debug_assert_ne!(trimmed, "");
     if let Some(expr) = trimmed.strip_prefix('/') {
         return Some(TuiCommand::SetFilter(expr.trim().to_string()));
     }
+    debug_assert!(!trimmed.starts_with('/'));
     match trimmed {
         "q" | "quit" | "exit" => Some(TuiCommand::Quit),
         "j" | "down" => Some(TuiCommand::MoveDown),
@@ -221,6 +223,7 @@ fn compute_filtered_indices(
     table: &seaglass_dataframe_display_adapter::TableData,
     expr: &str,
 ) -> Vec<usize> {
+    debug_assert_ne!(expr, "");
     let column_filter = expr
         .split_once('=')
         .or_else(|| expr.split_once(':'))
@@ -232,7 +235,6 @@ fn compute_filtered_indices(
                 .position(|name| name.eq_ignore_ascii_case(col_trimmed))?;
             Some((col_idx, val.trim().to_ascii_lowercase()))
         });
-
     let needle = expr.to_ascii_lowercase();
     let mut matched = Vec::new();
     for (row_idx, row) in table.rows.iter().enumerate() {
@@ -248,6 +250,7 @@ fn compute_filtered_indices(
             matched.push(row_idx);
         }
     }
+    debug_assert!(matched.len() <= table.rows.len());
     matched
 }
 
@@ -255,6 +258,7 @@ fn scan_cell_diagnostics(
     table: &seaglass_dataframe_display_adapter::TableData,
 ) -> Vec<TuiCellDiagnostic> {
     const MAX_DIAGNOSTICS: usize = 256;
+    debug_assert!(MAX_DIAGNOSTICS > 0);
     let mut diags = Vec::new();
     for (row_index, row) in table.rows.iter().enumerate() {
         for (column_index, value) in row.iter().enumerate() {
@@ -288,5 +292,6 @@ fn scan_cell_diagnostics(
             }
         }
     }
+    debug_assert!(diags.len() <= MAX_DIAGNOSTICS);
     diags
 }

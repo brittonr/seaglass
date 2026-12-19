@@ -92,6 +92,6 @@ mod tests {
 
     #[test]
     fn matching_indices_rejects_empty_clause() {
-        assert!(matching_indices("", &sample_rows()).is_empty());
+        assert_eq!(matching_indices("", &sample_rows()).len(), 0);
     }
 }

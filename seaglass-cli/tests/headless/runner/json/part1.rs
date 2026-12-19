@@ -169,14 +169,13 @@ fn report_json_stdout_mode_is_valid_json() {
     );
 
     let stdout = stdout_text_or_abort(&result.stdout, "report JSON stdout should be non-empty");
-    assert!(
-        String::from_utf8_lossy(&result.stderr).trim().is_empty(),
+    assert_eq!(
+        String::from_utf8_lossy(&result.stderr).trim(),
+        "",
         "stderr should stay empty when report JSON is written to stdout"
     );
-    let json: serde_json::Value = must_ok(
-        serde_json::from_str(&stdout),
-        "stdout should be valid JSON",
-    );
+    let json: serde_json::Value =
+        must_ok(serde_json::from_str(&stdout), "stdout should be valid JSON");
     assert_success_report_json_schema(&json);
 }
 
@@ -220,12 +219,7 @@ fn report_json_stdout_stays_json_with_verbose_plan_lines() {
 #[test]
 fn report_json_stdout_error_schema() {
     let result = runner()
-        .args([
-            "-p",
-            "/nonexistent/pipeline.ncl",
-            "--report-json",
-            "-",
-        ])
+        .args(["-p", "/nonexistent/pipeline.ncl", "--report-json", "-"])
         .output_or_abort("runner should start");
 
     assert_eq!(
@@ -239,14 +233,13 @@ fn report_json_stdout_error_schema() {
         &result.stdout,
         "error report JSON stdout should be non-empty",
     );
-    assert!(
-        String::from_utf8_lossy(&result.stderr).trim().is_empty(),
+    assert_eq!(
+        String::from_utf8_lossy(&result.stderr).trim(),
+        "",
         "stderr should stay empty when report JSON is written to stdout"
     );
-    let json: serde_json::Value = must_ok(
-        serde_json::from_str(&stdout),
-        "stdout should be valid JSON",
-    );
+    let json: serde_json::Value =
+        must_ok(serde_json::from_str(&stdout), "stdout should be valid JSON");
     assert_error_report_json_schema(&json);
 }
 

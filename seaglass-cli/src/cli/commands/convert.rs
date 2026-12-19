@@ -39,8 +39,8 @@ struct Options {
 /// Imperative shell: handle the convert subcommand.
 pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
     let options = extract_options(matches)?;
-    debug_assert!(!options.input_path.is_empty());
-    debug_assert!(!options.output_path.is_empty());
+    debug_assert_ne!(options.input_path, "");
+    debug_assert_ne!(options.output_path, "");
 
     let bytes = read_input(&options)?;
     let pipeline = deserialize_input(&options, &bytes).map_err(|error| Error::PipelineConfig {
@@ -83,7 +83,7 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
                     options.output_format.display_name()
                 ),
             })?;
-    debug_assert!(!output_bytes.is_empty());
+    debug_assert_ne!(output_bytes.len(), 0);
     verify_serialized_pipeline(&options, &output_bytes)?;
 
     write_output(&options, &output_bytes)?;
@@ -99,6 +99,8 @@ fn verify_serialized_pipeline(options: &Options, bytes: &[u8]) -> Result<()> {
     use seaglass_pipeline_io::pipeline_format::{
         deserialize_pipeline, deserialize_pipeline_with_limits_and_codecs, PipelineCodecSet,
     };
+    debug_assert_ne!(bytes.len(), 0);
+    debug_assert_ne!(options.output_path, "");
 
     let codec = NickelInputCodec {
         source_path: None,
@@ -144,6 +146,7 @@ fn verify_serialized_pipeline(options: &Options, bytes: &[u8]) -> Result<()> {
 
 /// Extract and validate options from CLI arguments.
 fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
+    debug_assert!(matches.ids().count() <= 16);
     let input_path =
         matches
             .get_one::<String>("input")
@@ -174,6 +177,7 @@ fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
                 .to_string(),
         });
     }
+    debug_assert_ne!(input_path, "");
 
     let from_flag = matches.get_one::<String>("from");
     let to_flag = matches.get_one::<String>("to");
@@ -225,7 +229,7 @@ fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
 /// Resolve format from an explicit `--from`/`--to` flag, falling back to
 /// file extension detection. Stdio (`-`) requires an explicit flag.
 fn resolve_format(path: &str, flag: Option<&str>, role: &str) -> Result<Format> {
-    debug_assert!(!role.is_empty());
+    debug_assert_ne!(role, "");
 
     if let Some(name) = flag {
         let format = Format::from_name(name).ok_or_else(|| Error::InvalidArguments {
@@ -236,19 +240,19 @@ fn resolve_format(path: &str, flag: Option<&str>, role: &str) -> Result<Format> 
         })?;
         // The loader picks the format from the extension, so a flag that
         // contradicts it would publish an artifact this tool cannot read back.
-        if path != STDIO_PATH {
-            if let Some(by_extension) = Format::from_extension(path) {
-                if by_extension != format {
-                    return Err(Error::InvalidArguments {
-                        message: format!(
-                            "--{} '{name}' contradicts the extension of '{path}' ({}). Drop --{} or choose a path with a matching extension.",
-                            role_to_flag(role),
-                            by_extension.display_name(),
-                            role_to_flag(role)
-                        ),
-                    });
-                }
-            }
+        let mismatched_ext = (path != STDIO_PATH)
+            .then(|| Format::from_extension(path))
+            .flatten()
+            .filter(|by_extension| *by_extension != format);
+        if let Some(by_extension) = mismatched_ext {
+            return Err(Error::InvalidArguments {
+                message: format!(
+                    "--{} '{name}' contradicts the extension of '{path}' ({}). Drop --{} or choose a path with a matching extension.",
+                    role_to_flag(role),
+                    by_extension.display_name(),
+                    role_to_flag(role)
+                ),
+            });
         }
         return Ok(format);
     }
@@ -281,6 +285,7 @@ fn role_to_flag(role: &str) -> &str {
 }
 
 fn validate_input_file(path: &str) -> Result<()> {
+    debug_assert_ne!(path, "");
     let path = std::path::Path::new(path);
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() && parent.exists() && !parent.is_dir() {
@@ -306,6 +311,7 @@ fn validate_input_file(path: &str) -> Result<()> {
             ),
         });
     }
+    debug_assert!(!path.is_dir());
     Ok(())
 }
 
@@ -411,7 +417,7 @@ fn read_bounded_input(
     mut bytes: Vec<u8>,
 ) -> io::Result<Vec<u8>> {
     debug_assert!(max_bytes > 0);
-    debug_assert!(bytes.is_empty());
+    debug_assert_eq!(bytes.len(), 0);
     let read_limit = u64::try_from(max_bytes).map_err(io::Error::other)?;
     reader.by_ref().take(read_limit).read_to_end(&mut bytes)?;
     if bytes.len() == max_bytes {
@@ -474,6 +480,8 @@ fn conversion_json(options: &Options, node_count: usize) -> Result<String> {
 }
 
 fn print_summary(options: &Options, node_count: usize) -> Result<()> {
+    debug_assert_ne!(options.input_path, "");
+    debug_assert_ne!(options.output_path, "");
     if options.json {
         let message = conversion_json(options, node_count)?;
         if options.output_path == STDIO_PATH {

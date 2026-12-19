@@ -69,11 +69,10 @@ pub(crate) fn lib_paths_from_matches(
 /// entry that is not a directory fails like an invalid `--lib-path`: silently dropping it made a
 /// mistyped environment entry look like a module that vanished.
 fn resolve_env_lib_paths() -> Outcome<Vec<std::path::PathBuf>> {
+    const ENV_KEY: &str = "SEAGLASS_LIB_PATH";
+    debug_assert_ne!(ENV_KEY, "");
     let mut paths = Vec::new();
-    for entry in std::env::var("SEAGLASS_LIB_PATH")
-        .unwrap_or_default()
-        .split(':')
-    {
+    for entry in std::env::var(ENV_KEY).unwrap_or_default().split(':') {
         if entry.is_empty() {
             continue;
         }
@@ -88,6 +87,7 @@ fn resolve_env_lib_paths() -> Outcome<Vec<std::path::PathBuf>> {
         }
         paths.push(path);
     }
+    debug_assert!(paths.iter().all(|p| p.is_dir()));
     Ok(paths)
 }
 

@@ -84,7 +84,6 @@ impl ProjectDocument {
             .map(|inner| Self { inner })
     }
 
-
     /// Try to import from existing Pipeline + EditorGraph structs.
     pub fn try_from_pipeline_and_graph(
         pipeline: &seaglass_types::pipeline::pipeline::Pipeline,
@@ -190,4 +189,3 @@ impl ProjectDocument {
         self.inner.raw_doc_for_corruption_fixture()
     }
 }
-

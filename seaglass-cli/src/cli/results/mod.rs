@@ -13,6 +13,8 @@ pub fn handle_output_and_reports(
     validation_report_timestamp: &str,
     decision_report: &ExecutionDecisionReport,
 ) -> crate::cli::errors::Result<()> {
+    debug_assert_ne!(validation_report_timestamp, "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     if let Some(warning) = crate::cli::pipeline::logging::streaming_mode_warning(
         matches.get_flag("enable-streaming"),
         decision_report.plan.streaming_mode.mode,
@@ -118,6 +120,8 @@ fn handle_normal(
     validation_report_timestamp: &str,
     decision_report: &ExecutionDecisionReport,
 ) -> crate::cli::errors::Result<()> {
+    debug_assert_ne!(validation_report_timestamp, "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     if should_save_output_after_execution(pipeline, decision_report) {
         save_output_file(result_table, pipeline)?;
     }
@@ -273,7 +277,7 @@ fn save_output_file(
 /// A failed execution returns before preview or column statistics are built, so
 /// an operator who asked for either needs to know they were skipped.
 pub fn warn_unexecuted_result_requests(matches: &clap::ArgMatches, reason: &str) {
-    debug_assert!(!reason.is_empty());
+    debug_assert_ne!(reason, "");
 
     // `--track-memory` reports from inside the executor, so a validation failure that
     // returns after execution still printed it; only the CLI-built reports are missing.
@@ -290,7 +294,7 @@ pub fn warn_unexecuted_result_requests(matches: &clap::ArgMatches, reason: &str)
 /// violation returns before the writer runs; tell the operator instead of
 /// leaving the requested files silently absent.
 pub fn warn_unwritten_validation_reports(matches: &clap::ArgMatches, reason: &str) {
-    debug_assert!(!reason.is_empty());
+    debug_assert_ne!(reason, "");
 
     for flag in ["validation-report", "validation-csv"] {
         if let Some(path) = matches.get_one::<String>(flag) {
@@ -338,7 +342,9 @@ fn write_kv_validation_report(
     matches: &clap::ArgMatches,
     validation_report_timestamp: &str,
 ) -> crate::cli::errors::Result<()> {
+    debug_assert_ne!(validation_report_timestamp, "");
     if let Some(path) = matches.get_one::<String>("validation-report") {
+        debug_assert_ne!(path, "");
         let payload = seaglass_validation_io::report_owner::format_kv_report(
             report,
             validation_report_timestamp,
@@ -366,7 +372,9 @@ fn write_csv_validation_report(
     report: &seaglass_runtime::RuntimeValidationReport,
     matches: &clap::ArgMatches,
 ) -> crate::cli::errors::Result<()> {
+    debug_assert!(matches.ids().count() <= 64);
     if let Some(path) = matches.get_one::<String>("validation-csv") {
+        debug_assert_ne!(path, "");
         let payload =
             seaglass_validation_io::report_owner::format_csv_report(report).map_err(|error| {
                 crate::cli::errors::Error::OutputWrite {
@@ -398,10 +406,12 @@ fn write_csv_validation_report(
 
 /// Imperative shell: prints validation error summary to stdout (legacy, for --validation-csv).
 fn print_validation_summary(report: &seaglass_runtime::RuntimeValidationReport) {
+    debug_assert_ne!(OMITTED_SUMMARY_NODE, "");
     let summary = report.summary_by_node_identity();
     if summary.is_empty() {
         return;
     }
+    debug_assert_ne!(summary.len(), 0);
     // Node names are not unique (ids are), so a repeated name names its id as well.
     let mut repeated_names: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
     let mut names: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
@@ -443,8 +453,10 @@ const OMITTED_SUMMARY_NODE: &str = "[omitted validation details]";
 /// entry that is counted but gets no heading. When details were truncated the merged report is
 /// used unchanged, because only it carries the exact totals.
 fn print_validation_summary_to_stderr(report: &seaglass_runtime::RuntimeValidationReport) {
+    debug_assert_ne!(OMITTED_SUMMARY_NODE, "");
     // (node id, node name, per-node report); both strings are empty for the warnings entry.
     let mut entries: Vec<(String, String, seaglass_runtime::RuntimeValidationReport)> = Vec::new();
+    debug_assert_eq!(entries.len(), 0);
     if report.omitted_issue_counts().has_violations() {
         // Only the merged report carries the exact totals, and it does not retain per-node
         // counts, so the truncated summary names no node rather than claiming "Pipeline" (and

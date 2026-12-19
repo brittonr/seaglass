@@ -21,7 +21,7 @@ pub(super) fn handle_click_event(
     mut global_radio: Radio<Pipeline, crate::models::DataChannel>,
     mut command_history_radio: Radio<crate::commands::CommandHistory, crate::models::DataChannel>,
 ) {
-    debug_assert!(!endpoint.node_id().is_empty());
+    debug_assert_ne!(endpoint.node_id().len(), 0);
 
     let state = visual_state();
     let connecting_from =
@@ -31,9 +31,11 @@ pub(super) fn handle_click_event(
     drop(state);
 
     let pipeline = global_radio.read();
-    if !pipeline.pipeline.iter().any(|node| {
-        node.id == endpoint.node_id() && super::port_available(node, endpoint.role())
-    }) {
+    if !pipeline
+        .pipeline
+        .iter()
+        .any(|node| node.id == endpoint.node_id() && super::port_available(node, endpoint.role()))
+    {
         return;
     }
     let input = StablePortClickInput {
@@ -131,8 +133,8 @@ fn dispatch_standard_connection(
     global_radio: &mut Radio<Pipeline, crate::models::DataChannel>,
     command_history_radio: &mut Radio<crate::commands::CommandHistory, crate::models::DataChannel>,
 ) {
-    debug_assert!(!from_id.is_empty());
-    debug_assert!(!to_id.is_empty());
+    debug_assert_ne!(from_id.len(), 0);
+    debug_assert_ne!(to_id.len(), 0);
     debug_assert!(from_id.len() <= from_id.capacity());
     debug_assert!(to_id.len() <= to_id.capacity());
 
@@ -153,8 +155,8 @@ fn dispatch_join_connection(
     global_radio: &mut Radio<Pipeline, crate::models::DataChannel>,
     command_history_radio: &mut Radio<crate::commands::CommandHistory, crate::models::DataChannel>,
 ) {
-    debug_assert!(!from_id.is_empty());
-    debug_assert!(!to_id.is_empty());
+    debug_assert_ne!(from_id.len(), 0);
+    debug_assert_ne!(to_id.len(), 0);
 
     if let Err(error) = crate::services::command_integration::create_join_connection_with_command(
         from_id,
@@ -173,8 +175,8 @@ fn dispatch_unmatched_connection(
     global_radio: &mut Radio<Pipeline, crate::models::DataChannel>,
     command_history_radio: &mut Radio<crate::commands::CommandHistory, crate::models::DataChannel>,
 ) {
-    debug_assert!(!from_id.is_empty());
-    debug_assert!(!to_id.is_empty());
+    debug_assert_ne!(from_id.len(), 0);
+    debug_assert_ne!(to_id.len(), 0);
     debug_assert!(from_id.len() <= from_id.capacity());
     debug_assert!(to_id.len() <= to_id.capacity());
 

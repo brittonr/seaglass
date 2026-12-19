@@ -9,7 +9,7 @@ use seaglass_pipeline::cache::provider::{
     CacheCapability, CacheLookupOutcome, CacheLookupRequest, CachePort, CachePortError,
     CachePortMissReason, CachePortStats, CacheWriteOutcome, CacheWriteRequest,
 };
-use seaglass_pipeline::executor::{ExecutionOptions, execute_nodes_in_order_at};
+use seaglass_pipeline::executor::{execute_nodes_in_order_at, ExecutionOptions};
 use seaglass_pipeline::node_comparison::try_hash_dataframe;
 use seaglass_types::pipeline::{Node, NodeExecutionState, Pipeline};
 use std::collections::HashMap;
@@ -293,5 +293,5 @@ fn unavailable_storage_remains_an_operational_error() {
         matches!(error, seaglass_pipeline::executor::ExecutorError::CacheError(reason) if reason == "cache storage unavailable")
     );
     assert_eq!(locked_state(&state).expect("cache state lock").writes, 1);
-    assert!(outputs.is_empty());
+    assert_eq!(outputs.len(), 0);
 }

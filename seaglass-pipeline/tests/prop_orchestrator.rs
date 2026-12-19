@@ -15,8 +15,8 @@
 
 #![allow(unknown_lints)]
 
-use hegel::TestCase;
 use hegel::generators::*;
+use hegel::TestCase;
 use polars::prelude::*;
 use seaglass_dataframe_model::shared_df::{IntoSharedDataFrame, SharedDataFrame};
 use seaglass_pipeline::dag::PipelineDag;
@@ -24,10 +24,10 @@ use seaglass_pipeline::executor::input_resolver::resolve_node_inputs;
 use seaglass_pipeline::executor::materialization::{MaterializationPolicy, NodeInput};
 use seaglass_pipeline::executor::node_processor::{NodeProcessor, ProcessingContext};
 use seaglass_types::parsed::TransformationType;
-use seaglass_types::pipeline::Validation;
 use seaglass_types::pipeline::input_source::InputSource;
 use seaglass_types::pipeline::node::Node;
 use seaglass_types::pipeline::transformation::{OutputMode, Transformation};
+use seaglass_types::pipeline::Validation;
 use seaglass_types::validation::ValidationMode;
 use std::collections::{HashMap, HashSet};
 
@@ -646,8 +646,9 @@ fn passthrough_preserves_data(tc: TestCase) {
         output.unmatched.is_none(),
         "passthrough should have no unmatched"
     );
-    assert!(
-        output.validation_report.errors.is_empty(),
+    assert_eq!(
+        output.validation_report.errors.len(),
+        0,
         "passthrough should have no validation errors"
     );
 }
@@ -1026,7 +1027,7 @@ fn fanout_children_get_same_rows(tc: TestCase) {
 // ── Helpers ─────────────────────────────────────────────────────────
 
 fn make_test_node(options: TestNodeOptions) -> Node {
-    debug_assert!(!TEST_NODE_ID.is_empty());
+    debug_assert_ne!(TEST_NODE_ID.len(), 0);
     debug_assert!(VALIDATION_EXPRESSION_NOT_NULL.contains(VALIDATION_COLUMN_COL_0));
 
     let mut node = Node::new(

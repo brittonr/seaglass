@@ -62,9 +62,9 @@ pub(super) fn draft(
     values: &Values,
     next_index: u32,
 ) -> seaglass_validation_viewmodel::validation_form_logic::ValidationDraft<'_> {
-    debug_assert!(!values.name.trim().is_empty());
-    debug_assert!(!values.expression.trim().is_empty());
-    debug_assert!(!values.error_message.trim().is_empty());
+    debug_assert_ne!(values.name.trim().len(), 0);
+    debug_assert_ne!(values.expression.trim().len(), 0);
+    debug_assert_ne!(values.error_message.trim().len(), 0);
     seaglass_validation_viewmodel::validation_form_logic::ValidationDraft {
         name: &values.name,
         description: &values.description,

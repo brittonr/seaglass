@@ -3,14 +3,14 @@
     feature(register_tool),
     register_tool(tigerstyle)
 )]
-use calamine::{Reader as CalamineReader, Xlsx, open_workbook};
+use calamine::{open_workbook, Reader as CalamineReader, Xlsx};
 use polars::prelude::*;
-use seaglass_pipeline::executor::ExecutorError;
 use seaglass_pipeline::executor::transformations::row_ops::{
-    ExportSink, ExportSinkRequest, apply_deduplicate_transformation, apply_export_transformation,
+    apply_deduplicate_transformation, apply_export_transformation,
     apply_export_transformation_with_sink, apply_filter_transformation, apply_sort_transformation,
-    build_export_config, validate_export_sink_policy,
+    build_export_config, validate_export_sink_policy, ExportSink, ExportSinkRequest,
 };
+use seaglass_pipeline::executor::ExecutorError;
 use seaglass_pipeline::lazy_execution::ExportOperations;
 use seaglass_types::pipeline::transformation::Transformation;
 use std::collections::HashMap;
@@ -207,12 +207,10 @@ fn string_value_or_return(
 }
 
 fn string_values_or_return(df: &DataFrame, lookup: ColumnLookup<'_>) -> Option<Vec<String>> {
-    assert!(
-        !lookup.name.is_empty(),
-        "string column lookup should be named"
-    );
-    assert!(
-        !lookup.context.is_empty(),
+    assert_ne!(lookup.name.len(), 0, "string column lookup should be named");
+    assert_ne!(
+        lookup.context.len(),
+        0,
         "string column lookup should explain context"
     );
     let column = column_or_return(
@@ -1358,11 +1356,10 @@ fn export_excel_writes_xlsx_file_and_preserves_dataframe() {
     };
     assert!(rows.iter().flatten().any(|cell| cell == "name"));
     assert!(rows.iter().flatten().any(|cell| cell == "alice"));
-    assert!(
-        rows.iter()
-            .flatten()
-            .any(|cell| cell == &EXPORT_BOB_AGE.to_string())
-    );
+    assert!(rows
+        .iter()
+        .flatten()
+        .any(|cell| cell == &EXPORT_BOB_AGE.to_string()));
 }
 
 #[test]

@@ -22,6 +22,11 @@ fn execution_timestamp_boundary() -> Timestamp {
     chrono::Utc::now()
 }
 
+/// Imperative shell: capture current Unix epoch seconds via the single shell clock boundary.
+pub(crate) fn current_epoch_secs_boundary() -> u64 {
+    u64::try_from(execution_timestamp_boundary().timestamp()).unwrap_or(0)
+}
+
 fn invalid_argument(message: String) -> crate::cli::errors::Error {
     crate::cli::errors::Error::InvalidArguments { message }
 }

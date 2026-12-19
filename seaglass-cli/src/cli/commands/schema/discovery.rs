@@ -156,6 +156,7 @@ fn catalog_encoding(path: &std::path::Path) -> CatalogEncoding {
 }
 
 fn decode_catalog(bytes: &[u8], encoding: CatalogEncoding) -> Result<Catalog> {
+    debug_assert!(bytes.len() <= DISCOVERY_INPUT_MAX_BYTES);
     let catalog = match encoding {
         CatalogEncoding::Json => serde_json::from_slice::<Catalog>(
             crate::cli::commands::strip_utf8_bom(bytes),
@@ -175,6 +176,7 @@ fn decode_catalog(bytes: &[u8], encoding: CatalogEncoding) -> Result<Catalog> {
         .map_err(|error| Error::InvalidArguments {
             message: error.to_string(),
         })?;
+    debug_assert!(catalog.validate().is_ok());
     Ok(catalog)
 }
 

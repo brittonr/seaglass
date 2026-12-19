@@ -18,7 +18,7 @@ pub(super) fn save(
     params: SaveArgs,
 ) {
     debug_assert!(params.plan.output_path.len() <= params.plan.output_path.capacity());
-    debug_assert!(!params.plan.format.is_empty());
+    debug_assert_ne!(params.plan.format.len(), 0);
 
     let Some(node_index) = node_index(params.node_index) else {
         tracing::error!(

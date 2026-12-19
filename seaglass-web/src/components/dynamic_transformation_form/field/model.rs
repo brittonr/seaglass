@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn enum_options_rejects_non_enum_values() {
-        assert!(enum_options(&ParameterType::String).is_empty());
+        assert_eq!(enum_options(&ParameterType::String).len(), 0);
     }
 
     #[test]

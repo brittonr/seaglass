@@ -5,8 +5,8 @@
 
 /// Run a single-node CSV→CSV pipeline and return the output content.
 fn run_transform(csv: &str, transforms: Vec<TransformConfig>) -> (bool, String, String) {
-    debug_assert!(!csv.is_empty(), "CSV fixture must not be empty");
-    debug_assert!(!transforms.is_empty(), "transform list must not be empty");
+    debug_assert_ne!(csv, "", "CSV fixture must not be empty");
+    debug_assert_ne!(transforms.len(), 0, "transform list must not be empty");
     let dir = temp_dir();
     let csv_path = create_csv(dir.path(), "in.csv", csv);
     let out = dir.path().join("out.csv");

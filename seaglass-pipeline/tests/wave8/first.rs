@@ -97,7 +97,7 @@ pub(crate) fn source_endpoints() -> Vec<seaglass_registry_model::EndpointMetadat
             sink_declaration: None,
         },
     ];
-    debug_assert!(!endpoints.is_empty());
+    debug_assert_ne!(endpoints.len(), 0);
     debug_assert_eq!(endpoints[0].name, "primary_rows");
     endpoints
 }
@@ -195,7 +195,7 @@ impl TestFixtureHost {
             seaglass_registry_model::ProviderCapability::SinkWrite,
             seaglass_registry_model::ProviderCapability::ProcessSpawn,
         ];
-        debug_assert!(!caps.is_empty());
+        debug_assert_ne!(caps.len(), 0);
         let manifest = seaglass_registry_model::PluginManifest {
             abi_version: seaglass_registry_model::PLUGIN_ABI_VERSION.to_string(),
             provider: seaglass_registry_model::ProviderMetadata {

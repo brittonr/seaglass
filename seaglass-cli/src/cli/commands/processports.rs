@@ -51,6 +51,7 @@ pub struct ProcessPortsInspectReport {
 
 /// Extract validated options from `clap::ArgMatches`.
 pub fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
+    debug_assert!(matches.ids().count() <= 16);
     let provider_port_paths: Vec<std::path::PathBuf> = matches
         .get_many::<String>("provider-port")
         .map(|vals| vals.map(std::path::PathBuf::from).collect())
@@ -72,6 +73,7 @@ pub fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
         None => seaglass_viewmodel::preview::DEFAULT_STUDIO_PREVIEW_MAX_ROWS,
     };
     let lib_paths = crate::cli::shell::args::lib_paths_from_matches(matches)?;
+    debug_assert!(!provider_port_paths.is_empty() || !discover_roots.is_empty());
     Ok(Options {
         provider_port_paths,
         discover_roots,
@@ -103,6 +105,7 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
 
 /// Discover and/or handshake process ports, resolve attestation pins, and optionally evaluate a live preview.
 pub fn run_inspect(options: &Options) -> Result<ProcessPortsInspectReport> {
+    debug_assert!(!options.provider_port_paths.is_empty() || !options.discover_roots.is_empty());
     let (discovered, attestation_summary) = if options.discover_roots.is_empty() {
         (Vec::new(), None)
     } else {
@@ -165,6 +168,10 @@ pub fn run_inspect(options: &Options) -> Result<ProcessPortsInspectReport> {
         None => None,
     };
     let provider_count = u32::try_from(providers.len()).unwrap_or(u32::MAX);
+    debug_assert_eq!(
+        usize::try_from(provider_count).unwrap_or(usize::MAX),
+        providers.len()
+    );
     Ok(ProcessPortsInspectReport {
         provider_count,
         providers,
@@ -180,6 +187,7 @@ fn evaluate_preview(
     session: &seaglass_runtime::process_ports::ProcessPortSession,
     max_rows: u32,
 ) -> Result<seaglass_viewmodel::preview::StudioLivePreview> {
+    debug_assert_ne!(pipeline_path, "");
     let pipeline =
         seaglass_runtime::load_and_validate_pipeline_with_paths(pipeline_path, lib_paths).map_err(
             |err| Error::ExecutionFailure {
@@ -199,15 +207,16 @@ fn evaluate_preview(
         stage: crate::cli::errors::FailedStage::Execution,
         reason: Error::operator_failure_reason(err.to_string()),
     })?;
-    Ok(seaglass_viewmodel::preview::project_live_preview(
-        &result, max_rows, true,
-    ))
+    let preview = seaglass_viewmodel::preview::project_live_preview(&result, max_rows, true);
+    debug_assert!(preview.is_dry_run);
+    Ok(preview)
 }
 
 fn resolve_config_attestations(
     paths: &[std::path::PathBuf],
     session: &seaglass_runtime::process_ports::ProcessPortSession,
 ) -> Result<std::collections::BTreeMap<String, String>> {
+    debug_assert_ne!(paths.len(), 0);
     let mut digests = Vec::with_capacity(paths.len());
     for path in paths {
         let config =
@@ -238,11 +247,16 @@ fn resolve_config_attestations(
             mapped.insert(manifest.provider.name.clone(), digest);
         }
     }
+    debug_assert!(mapped.len() <= paths.len());
     Ok(mapped)
 }
 
 /// Format a human-readable summary of discovered/attached providers, attestation status, diagnostics, and lineage.
 pub fn format_text_report(report: &ProcessPortsInspectReport) -> String {
+    debug_assert_eq!(
+        usize::try_from(report.provider_count).unwrap_or(usize::MAX),
+        report.providers.len()
+    );
     let mut out = String::new();
     if !report.discovered.is_empty() {
         out.push_str(&format!(
@@ -284,34 +298,44 @@ pub fn format_text_report(report: &ProcessPortsInspectReport) -> String {
         ));
     }
     if let Some(preview) = &report.preview {
-        out.push_str(&format!(
-            "Live Preview: {} total row(s), {} diagnostic(s), {} provenance edge(s)\n",
-            preview.total_row_count,
-            preview.diagnostics.len(),
-            preview.provenance_edges.len(),
-        ));
-        if let Some(telemetry) = &preview.streaming_telemetry {
-            out.push_str(&format!(
-                "  telemetry: batches={:?}, transport={:?}, projected_columns={:?}\n",
-                telemetry.batches_processed,
-                telemetry.handoff_transport,
-                telemetry.projected_columns_count,
-            ));
-        }
-        for diag in &preview.diagnostics {
-            out.push_str(&format!(
-                "  [{}] {} ({:?}, {:?}): {}\n",
-                diag.severity, diag.code, diag.row_index, diag.column, diag.message
-            ));
-        }
-        for edge in &preview.provenance_edges {
-            out.push_str(&format!(
-                "  lineage: {} -> {} via {}\n",
-                edge.source_column, edge.target_column, edge.derivation_op
-            ));
-        }
+        append_preview_report(&mut out, preview);
     }
+    debug_assert_ne!(out.len(), 0);
     out
+}
+
+fn append_preview_report(
+    out: &mut String,
+    preview: &seaglass_viewmodel::preview::StudioLivePreview,
+) {
+    debug_assert!(preview.total_row_count >= u32::try_from(preview.rows.len()).unwrap_or(u32::MAX));
+    out.push_str(&format!(
+        "Live Preview: {} total row(s), {} diagnostic(s), {} provenance edge(s)\n",
+        preview.total_row_count,
+        preview.diagnostics.len(),
+        preview.provenance_edges.len(),
+    ));
+    if let Some(telemetry) = &preview.streaming_telemetry {
+        out.push_str(&format!(
+            "  telemetry: batches={:?}, transport={:?}, projected_columns={:?}\n",
+            telemetry.batches_processed,
+            telemetry.handoff_transport,
+            telemetry.projected_columns_count,
+        ));
+    }
+    for diag in &preview.diagnostics {
+        out.push_str(&format!(
+            "  [{}] {} ({:?}, {:?}): {}\n",
+            diag.severity, diag.code, diag.row_index, diag.column, diag.message
+        ));
+    }
+    for edge in &preview.provenance_edges {
+        out.push_str(&format!(
+            "  lineage: {} -> {} via {}\n",
+            edge.source_column, edge.target_column, edge.derivation_op
+        ));
+    }
+    debug_assert_ne!(out.len(), 0);
 }
 
 #[cfg(test)]

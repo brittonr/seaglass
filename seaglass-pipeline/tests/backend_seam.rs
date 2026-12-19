@@ -192,7 +192,7 @@ fn assert_expected_logical_plan_shape(plan: &LogicalPlan) -> Result<(), String> 
 
     match node.operations.get(1) {
         Some(LogicalOperation::Sort(sort)) => {
-            assert!(sort.params.is_empty());
+            assert_eq!(sort.params.len(), 0);
         }
         Some(other) => {
             return Err(format!(

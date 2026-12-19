@@ -80,7 +80,7 @@ struct NodeSpec<'a> {
 }
 
 fn node(spec: NodeSpec<'_>) -> Node {
-    debug_assert!(!spec.id.is_empty());
+    debug_assert_ne!(spec.id.len(), 0);
     let mut n = Node::new((spec.id).try_into().expect("valid fixture ID"), spec.name);
     n.input_source = spec.input;
     n
@@ -288,7 +288,10 @@ fn raw_execution_wrapper_validates_before_mutation() {
     pipeline.original_df = original_data_frame.into_shared();
     pipeline.file_loaded = true;
 
-    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "InvalidTransform");
+    let mut node = Node::new(
+        ("node_1").try_into().expect("valid fixture ID"),
+        "InvalidTransform",
+    );
     node.input_source = InputSource::Original;
     node.transformations.push(Transformation::new(
         INVALID_TRANSFORMATION_NAME,
@@ -318,13 +321,19 @@ fn raw_execution_wrapper_validates_before_mutation() {
 #[test]
 fn load_and_validate_accepts_json_and_sg_pipeline_files() {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "PassThrough");
+    let mut node = Node::new(
+        ("node_1").try_into().expect("valid fixture ID"),
+        "PassThrough",
+    );
     node.input_source = InputSource::Original;
     pipeline.pipeline.push(node);
 
     let directory = tempfile::tempdir().expect("temp directory should be created");
     for (extension, format) in [
-        ("json", seaglass_pipeline_io::interchange::PipelineFormat::Json),
+        (
+            "json",
+            seaglass_pipeline_io::interchange::PipelineFormat::Json,
+        ),
         (
             "sg",
             seaglass_pipeline_io::interchange::PipelineFormat::SeaglassBinary,
@@ -370,7 +379,10 @@ fn io_config_reports_a_bad_delimiter_as_a_delimiter_error() {
     // A delimiter typo used to be reported as `Invalid file path: Unsupported format: ...`.
     for (delimiter, expected) in [
         ("semi", "Invalid CSV delimiter: Invalid delimiter: 'semi'"),
-        ("\"", "Invalid CSV delimiter: Invalid delimiter character: '\"'"),
+        (
+            "\"",
+            "Invalid CSV delimiter: Invalid delimiter character: '\"'",
+        ),
     ] {
         let io = IoConfig {
             input: seaglass_kernel::pipeline::InputEndpoint::Files(vec!["in.csv".to_string()]),
@@ -455,20 +467,17 @@ fn rejected_output_paths_are_checked_at_validation_time() {
         pipeline
     };
 
-    seaglass_pipeline::validation::pipeline::validate_pipeline(&pipeline_with(Some(
-        "rejects.csv",
-    )))
-    .expect("a relative rejected path is accepted");
+    seaglass_pipeline::validation::pipeline::validate_pipeline(&pipeline_with(Some("rejects.csv")))
+        .expect("a relative rejected path is accepted");
 
     for (path, needle) in [
         ("/tmp/rejects.csv", "absolute"),
         ("  ", "must not be blank"),
         ("rejects.txt", "extension"),
     ] {
-        let error = seaglass_pipeline::validation::pipeline::validate_pipeline(&pipeline_with(
-            Some(path),
-        ))
-        .expect_err("invalid rejected path must fail validation");
+        let error =
+            seaglass_pipeline::validation::pipeline::validate_pipeline(&pipeline_with(Some(path)))
+                .expect_err("invalid rejected path must fail validation");
         assert!(
             error.to_string().contains(needle),
             "{path}: unexpected diagnostic {error}"

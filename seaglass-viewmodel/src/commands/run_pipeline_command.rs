@@ -524,7 +524,10 @@ mod tests {
             .as_ref()
             .unwrap()
             .clone();
-        assert_eq!(first_report.warnings.len(), EXPECTED_DEMO_VALIDATION_WARNINGS);
+        assert_eq!(
+            first_report.warnings.len(),
+            EXPECTED_DEMO_VALIDATION_WARNINGS
+        );
         assert!(first_report.warnings[0]
             .contains("Inactive customer remains as the intentional demo validation moment"));
 
@@ -591,10 +594,14 @@ mod tests {
             .as_ref()
             .unwrap()
             .clone();
-        assert_eq!(true_report.warnings.len(), EXPECTED_DEMO_VALIDATION_WARNINGS);
+        assert_eq!(
+            true_report.warnings.len(),
+            EXPECTED_DEMO_VALIDATION_WARNINGS
+        );
         let warning = &true_report.warnings[0];
-        assert!(warning
-            .contains("Inactive customer remains as the intentional demo validation moment"));
+        assert!(
+            warning.contains("Inactive customer remains as the intentional demo validation moment")
+        );
 
         // Replace Some(report) with a different Some(report) of the same size.
         let mut tampered = true_report.clone();
@@ -1000,7 +1007,10 @@ mod tests {
         ));
         assert!(SharedDataFrame::ptr_eq(
             &old_unmatched,
-            state.read().pipeline[0].split_unmatched_df.as_ref().unwrap()
+            state.read().pipeline[0]
+                .split_unmatched_df
+                .as_ref()
+                .unwrap()
         ));
         let error = seaglass_runtime::export::reapply_node_transformations_at(
             state.write(),
@@ -1112,10 +1122,15 @@ mod tests {
             let pipeline = state.write();
             let joined = pipeline.get_node_by_id_mut("joined").unwrap();
             joined.transformations[0].enabled = false;
-            joined
-                .transformations
-                .push(Transformation::new("LowerCase", "name", "lowercase primary names"));
-            pipeline.get_node_by_id_mut("right").unwrap().transformations[0] =
+            joined.transformations.push(Transformation::new(
+                "LowerCase",
+                "name",
+                "lowercase primary names",
+            ));
+            pipeline
+                .get_node_by_id_mut("right")
+                .unwrap()
+                .transformations[0] =
                 Transformation::new("UpperCase", "missing", "invalid right column");
         }
 
@@ -1123,7 +1138,11 @@ mod tests {
             .execute(&mut state)
             .expect("run should finish despite failed right source");
         assert!(matches!(
-            &state.read().get_node_by_id("right").unwrap().execution_state,
+            &state
+                .read()
+                .get_node_by_id("right")
+                .unwrap()
+                .execution_state,
             NodeExecutionState::Error(_)
         ));
         let pipeline = state.read();
@@ -1149,19 +1168,42 @@ mod tests {
         // The right frame may change or become retained after failure without
         // invalidating the primary-only node's successful output allocation.
         let primary_only = joined.output_df.clone().unwrap();
-        state.write().get_node_by_id_mut("right").unwrap().transformations[0] =
-            Transformation::new("UpperCase", "name", "repaired right names");
-        command().execute(&mut state).expect("right recovery while Join is disabled");
+        state
+            .write()
+            .get_node_by_id_mut("right")
+            .unwrap()
+            .transformations[0] = Transformation::new("UpperCase", "name", "repaired right names");
+        command()
+            .execute(&mut state)
+            .expect("right recovery while Join is disabled");
         assert!(SharedDataFrame::ptr_eq(
             &primary_only,
-            state.read().get_node_by_id("joined").unwrap().output_df.as_ref().unwrap()
+            state
+                .read()
+                .get_node_by_id("joined")
+                .unwrap()
+                .output_df
+                .as_ref()
+                .unwrap()
         ));
-        state.write().get_node_by_id_mut("right").unwrap().transformations[0] =
+        state
+            .write()
+            .get_node_by_id_mut("right")
+            .unwrap()
+            .transformations[0] =
             Transformation::new("UpperCase", "missing", "invalid right column");
-        command().execute(&mut state).expect("right failure while Join is disabled");
+        command()
+            .execute(&mut state)
+            .expect("right failure while Join is disabled");
         assert!(SharedDataFrame::ptr_eq(
             &primary_only,
-            state.read().get_node_by_id("joined").unwrap().output_df.as_ref().unwrap()
+            state
+                .read()
+                .get_node_by_id("joined")
+                .unwrap()
+                .output_df
+                .as_ref()
+                .unwrap()
         ));
 
         {
@@ -1170,16 +1212,25 @@ mod tests {
             joined.transformations[0].enabled = true;
             joined.transformations[1].enabled = false;
         }
-        command().execute(&mut state).expect("enabled Join should propagate right failure");
+        command()
+            .execute(&mut state)
+            .expect("enabled Join should propagate right failure");
         assert!(matches!(
             &state.read().get_node_by_id("joined").unwrap().execution_state,
             NodeExecutionState::Error(message) if message.contains("dependency 'right'")
         ));
 
-        state.write().get_node_by_id_mut("right").unwrap().transformations[0] =
-            Transformation::new("UpperCase", "name", "repaired right names");
+        state
+            .write()
+            .get_node_by_id_mut("right")
+            .unwrap()
+            .transformations[0] = Transformation::new("UpperCase", "name", "repaired right names");
         command().execute(&mut state).expect("recovered join run");
-        assert!(state.read().get_node_by_id("joined").unwrap().is_completed());
+        assert!(state
+            .read()
+            .get_node_by_id("joined")
+            .unwrap()
+            .is_completed());
         assert_eq!(joined_right_names(&state), ["ALICE", "BOB"]);
     }
 
@@ -1237,8 +1288,8 @@ mod tests {
             .get_node_by_id_mut("joined")
             .unwrap()
             .join_source = Some(InputSource::NodeUnmatched(
-                ("right").try_into().expect("valid fixture ID"),
-            ));
+            ("right").try_into().expect("valid fixture ID"),
+        ));
 
         assert_eq!(run_recording(&mut state), ["left", "right", "joined"]);
         assert_eq!(joined_right_names(&state), ["Bob"]);

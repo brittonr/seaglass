@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 
 pub(crate) fn render(args: super::HeaderArgs<'_>) -> Element {
-    debug_assert!(!args.type_name.is_empty());
+    debug_assert_ne!(args.type_name.len(), 0);
     debug_assert!(!args.type_name.contains('\0'));
 
     rsx! {

@@ -33,7 +33,7 @@ struct ReorderArgs {
 }
 
 pub(super) fn create(args: CreateArgs) -> ActionSet {
-    debug_assert!(!args.node_id.is_empty());
+    debug_assert_ne!(args.node_id.len(), 0);
     ActionSet {
         toggle: make_toggle(
             args.node_id.clone(),
@@ -95,7 +95,7 @@ fn make_reorder(args: ReorderArgs) -> EventHandler<usize> {
         compute_new_order,
         direction_label,
     } = args;
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
     debug_assert!(matches!(direction_label, "up" | "down"));
 
     EventHandler::new(move |index: usize| {

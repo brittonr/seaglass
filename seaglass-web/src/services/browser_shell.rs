@@ -299,7 +299,7 @@ export function makeFailingStorage() {
         assert_eq!(get_storage_json(&storage, "seaglass:first").unwrap(), None);
 
         clear_storage(&storage).unwrap();
-        assert!(list_storage_keys(&storage).unwrap().is_empty());
+        assert_eq!(list_storage_keys(&storage).unwrap().len(), 0);
     }
 
     #[wasm_bindgen_test]

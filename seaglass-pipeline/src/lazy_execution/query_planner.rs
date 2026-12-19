@@ -111,7 +111,7 @@ mod tests {
             .build_node_plan(&node)
             .expect("post execution semantic shape should plan");
 
-        assert!(plan.transformations.is_empty());
+        assert_eq!(plan.transformations.len(), 0);
     }
 
     #[test]
@@ -147,8 +147,9 @@ mod tests {
             .build_node_plan_with_semantics(&node, &semantics)
             .expect("injected planner should build");
 
-        assert!(
-            plan.transformations.is_empty(),
+        assert_eq!(
+            plan.transformations.len(),
+            0,
             "rejecting semantics marks Filter as post-execution and skips lazy planning"
         );
     }

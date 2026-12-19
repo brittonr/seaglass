@@ -86,7 +86,7 @@ fn node_rules(
     pipeline_radio: &dioxus_radio::prelude::Radio<model::PipelineData, model::Channel>,
     node_id: &str,
 ) -> (Vec<model::Rule>, bool) {
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
     let pipeline = pipeline_radio.read();
     if let Some(node) = pipeline.pipeline.iter().find(|node| node.id == node_id) {
         return (node.validations.clone(), node.dirty);

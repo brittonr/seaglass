@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 
 pub(crate) fn render(args: super::ParameterArgs) -> Element {
-    debug_assert!(!args.type_name.is_empty());
+    debug_assert_ne!(args.type_name.len(), 0);
     debug_assert!(args.available_columns.len() <= args.available_columns.capacity());
 
     match super::model::editor_kind(&args.type_name) {
@@ -15,7 +15,7 @@ pub(crate) fn render(args: super::ParameterArgs) -> Element {
 }
 
 fn render_filter_editor(args: super::ParameterArgs) -> Element {
-    debug_assert!(!args.type_name.is_empty());
+    debug_assert_ne!(args.type_name.len(), 0);
     debug_assert!(args.available_columns.len() <= args.available_columns.capacity());
 
     rsx! {
@@ -31,7 +31,7 @@ fn render_filter_editor(args: super::ParameterArgs) -> Element {
 }
 
 fn render_conditional_editor(args: super::ParameterArgs) -> Element {
-    debug_assert!(!args.type_name.is_empty());
+    debug_assert_ne!(args.type_name.len(), 0);
     debug_assert!(args.available_columns.len() <= args.available_columns.capacity());
 
     let node_n = args.node_n;
@@ -62,7 +62,7 @@ fn render_conditional_editor(args: super::ParameterArgs) -> Element {
 }
 
 fn render_export_editor(args: super::ParameterArgs) -> Element {
-    debug_assert!(!args.type_name.is_empty());
+    debug_assert_ne!(args.type_name.len(), 0);
     debug_assert!(args.node_n <= args.node_n.saturating_add(1));
 
     rsx! {
@@ -77,7 +77,7 @@ fn render_export_editor(args: super::ParameterArgs) -> Element {
 }
 
 fn render_dynamic_editor(args: super::ParameterArgs) -> Element {
-    debug_assert!(!args.type_name.is_empty());
+    debug_assert_ne!(args.type_name.len(), 0);
     debug_assert!(args.available_columns.len() <= args.available_columns.capacity());
 
     let node_n = args.node_n;

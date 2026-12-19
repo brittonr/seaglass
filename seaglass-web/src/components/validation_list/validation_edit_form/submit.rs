@@ -27,9 +27,9 @@ pub(super) fn update(args: Args<'_>) {
         tracing::error!("Required fields missing while editing validation");
         return;
     }
-    debug_assert!(!values.name.trim().is_empty());
-    debug_assert!(!values.expression.trim().is_empty());
-    debug_assert!(!values.error_message.trim().is_empty());
+    debug_assert_ne!(values.name.trim().len(), 0);
+    debug_assert_ne!(values.expression.trim().len(), 0);
+    debug_assert_ne!(values.error_message.trim().len(), 0);
 
     let Some(position) = super::model::position_from_index(index) else {
         tracing::error!("Validation index does not fit in u32");

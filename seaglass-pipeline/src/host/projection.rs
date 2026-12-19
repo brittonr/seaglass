@@ -76,7 +76,7 @@ pub(crate) fn restore_skipped_source_columns(
     loaded: polars::prelude::DataFrame,
     declared_columns: &[polars::prelude::PlSmallStr],
 ) -> Result<polars::prelude::DataFrame, crate::executor::ExecutorError> {
-    debug_assert!(!declared_columns.is_empty());
+    debug_assert_ne!(declared_columns.len(), 0);
     if loaded.width() >= declared_columns.len() {
         return Ok(loaded);
     }

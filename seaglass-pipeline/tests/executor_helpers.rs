@@ -5,9 +5,9 @@
 )]
 use polars::prelude::*;
 use seaglass_pipeline::executor::data_format::{
-    DataFrameWriteTarget, dataframe_to_csv, determine_output_path, write_dataframe_to_file,
+    dataframe_to_csv, determine_output_path, write_dataframe_to_file, DataFrameWriteTarget,
 };
-use seaglass_pipeline::executor::data_loading::{DataFormat, DataLoadConfig, load_data_from_file};
+use seaglass_pipeline::executor::data_loading::{load_data_from_file, DataFormat, DataLoadConfig};
 #[path = "support/output_path.rs"]
 mod output_path;
 use seaglass_pipeline::executor::output_path_policy::RelativeOutputPath;
@@ -16,8 +16,8 @@ use seaglass_pipeline::executor::planner::{
     StreamingChunkEstimate, StreamingExecutionMode, StreamingModeSelection,
 };
 use seaglass_pipeline::executor::{
-    ExecutionOptions, ExecutionOutputContract, ExecutionResult, ExecutorError, audit_receipt,
-    ensure_output_directory, validate_node_input_source,
+    audit_receipt, ensure_output_directory, validate_node_input_source, ExecutionOptions,
+    ExecutionOutputContract, ExecutionResult, ExecutorError,
 };
 use seaglass_types::parsed::ParsedFileFormat;
 use seaglass_types::pipeline::config::IoConfig;
@@ -137,10 +137,9 @@ fn node_with_input_source(spec: NodeInputSpec<'_>) -> Node {
 fn io_config_with_output(output_file: Option<&str>) -> IoConfig {
     IoConfig {
         input: seaglass_kernel::pipeline::InputEndpoint::None,
-        output: output_file.map_or(
-            seaglass_kernel::pipeline::OutputEndpoint::None,
-            |path| seaglass_kernel::pipeline::OutputEndpoint::File(path.to_string()),
-        ),
+        output: output_file.map_or(seaglass_kernel::pipeline::OutputEndpoint::None, |path| {
+            seaglass_kernel::pipeline::OutputEndpoint::File(path.to_string())
+        }),
         input_format: ParsedFileFormat::Csv,
         output_format: ParsedFileFormat::Csv,
         delimiter: DEFAULT_DELIMITER.to_string(),
@@ -233,7 +232,7 @@ fn explicit_execution_result() -> ExecutionResult {
         rejected_rows: &[],
     })
     .expect("test execution receipt should use serializable fixture inputs");
-    assert!(receipt.nodes.is_empty());
+    assert_eq!(receipt.nodes.len(), 0);
     assert_eq!(
         receipt.diagnostics,
         vec![seaglass_dataframe_model::polars_engine::IN_MEMORY_ENGINE_POLICY_CONTEXT.to_string()]
@@ -351,7 +350,11 @@ fn validate_node_input_valid_ref() {
     let node = node_with_input_source(NodeInputSpec {
         id: NODE_TWO_ID,
         name: NODE_TWO_NAME,
-        input_source: InputSource::Node((AVAILABLE_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
+        input_source: InputSource::Node(
+            (AVAILABLE_NODE_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
     });
     let available = vec![AVAILABLE_NODE_ID.to_string()];
     assert!(validate_node_input_source(&node, &available).is_ok());
@@ -362,7 +365,11 @@ fn validate_node_input_invalid_ref() {
     let node = node_with_input_source(NodeInputSpec {
         id: NODE_TWO_ID,
         name: NODE_TWO_NAME,
-        input_source: InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID")),
+        input_source: InputSource::Node(
+            (MISSING_NODE_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
     });
     let available = vec![AVAILABLE_NODE_ID.to_string()];
     let result = validate_node_input_source(&node, &available);
@@ -440,7 +447,7 @@ fn dataframe_to_csv_empty() {
         .records()
         .collect::<Result<Vec<_>, _>>()
         .expect("empty CSV must have no data rows");
-    assert!(rows.is_empty());
+    assert_eq!(rows.len(), 0);
 }
 
 // --- write_dataframe_to_file ---
@@ -750,7 +757,7 @@ fn execution_result_default_empty() {
     let result = explicit_execution_result();
     assert_eq!(result.execution_time, DEFAULT_EXECUTION_TIME_MS);
     assert_eq!(result.nodes_executed, DEFAULT_NODE_COUNT);
-    assert!(result.errors.is_empty());
+    assert_eq!(result.errors.len(), 0);
     assert_eq!(result.cache_hits, DEFAULT_CACHE_COUNT);
     assert_eq!(result.cache_misses, DEFAULT_CACHE_COUNT);
     assert_eq!(result.plan_outcome, DEFAULT_POLICY_OUTCOME);

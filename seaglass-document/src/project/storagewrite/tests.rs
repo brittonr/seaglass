@@ -18,8 +18,7 @@ fn try_hydrate_graph_rejects_empty_label_without_mutating() {
         .expect("build malformed graph");
     let mut doc = automerge::AutoCommit::new();
 
-    try_hydrate_graph(&mut doc, &automerge::ROOT, &graph)
-        .expect_err("empty label rejected");
+    try_hydrate_graph(&mut doc, &automerge::ROOT, &graph).expect_err("empty label rejected");
     assert_graph_not_written(&doc);
 }
 
@@ -55,7 +54,6 @@ fn try_hydrate_graph_rejects_empty_port_label_without_mutating() {
         .clear();
     let mut doc = automerge::AutoCommit::new();
 
-    try_hydrate_graph(&mut doc, &automerge::ROOT, &graph)
-        .expect_err("empty port label rejected");
+    try_hydrate_graph(&mut doc, &automerge::ROOT, &graph).expect_err("empty port label rejected");
     assert_graph_not_written(&doc);
 }

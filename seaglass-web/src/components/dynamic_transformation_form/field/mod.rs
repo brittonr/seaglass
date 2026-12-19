@@ -18,7 +18,7 @@ pub fn ParameterInput(
     current_params: Values,
     on_change: EventHandler<()>,
 ) -> Element {
-    debug_assert!(!param_name.is_empty());
+    debug_assert_ne!(param_name.len(), 0);
     debug_assert!(available_columns.len() <= available_columns.capacity());
 
     let initial = param_values

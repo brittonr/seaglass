@@ -234,8 +234,9 @@ fn logical_node_from_node_with_semantics<S>(node: &crate::Node, semantics: &S) -
 where
     S: TransformationSemantics,
 {
-    debug_assert!(
-        !node.name.trim().is_empty(),
+    debug_assert_ne!(
+        node.name.trim().len(),
+        0,
         "logical node name cannot be empty"
     );
     let operations = node
@@ -436,13 +437,13 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(predicate_text(&transformation).is_empty());
+        assert_eq!(predicate_text(&transformation).len(), 0);
     }
 
     #[test]
     fn backend_capability_check_rejects_unsupported_feature() {
         let mut pipeline = Pipeline::new();
-        assert!(pipeline.pipeline.is_empty());
+        assert_eq!(pipeline.pipeline.len(), 0);
         assert!(!BackendCapabilities::new("empty", std::iter::empty())
             .supports(LogicalFeature::Expression));
         let mut node = Node::new("node_1".try_into().expect("valid fixture ID"), "Node 1");

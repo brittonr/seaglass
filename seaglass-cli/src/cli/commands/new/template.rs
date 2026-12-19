@@ -34,7 +34,7 @@ fn plan_from_matches(matches: &clap::ArgMatches) -> Result<NewTemplatePlan> {
 fn validate_output_format(output_path: &std::path::Path) -> Result<()> {
     use seaglass_pipeline_io::pipeline_format::PipelineFormat;
 
-    debug_assert!(!output_path.as_os_str().is_empty());
+    debug_assert_ne!(output_path.as_os_str(), "");
     // The generated document is Nickel, and the loader dispatches by extension, so any
     // other name (including none) would produce a file `seaglass-cli -p` cannot read.
     match output_path.to_str().and_then(PipelineFormat::from_extension) {
@@ -57,8 +57,8 @@ fn validate_output_format(output_path: &std::path::Path) -> Result<()> {
 
 /// Imperative shell: render, write, and present a planned template command.
 fn execute_plan(plan: &NewTemplatePlan, json: bool) -> Result<()> {
-    debug_assert!(!plan.template_name.is_empty());
-    debug_assert!(!plan.output_path.as_os_str().is_empty());
+    debug_assert_ne!(plan.template_name, "");
+    debug_assert_ne!(plan.output_path.as_os_str(), "");
 
     let kind = planned_template_kind(plan)?;
     ensure_output_absent(&plan.output_path)?;
@@ -100,6 +100,7 @@ fn planned_template_kind(plan: &NewTemplatePlan) -> Result<TemplateKind> {
 }
 
 fn ensure_output_absent(output_path: &std::path::Path) -> Result<()> {
+    debug_assert_ne!(output_path.as_os_str(), "");
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() && parent.exists() && !parent.is_dir() {
             return Err(Error::InvalidArguments {
@@ -123,6 +124,7 @@ fn ensure_output_absent(output_path: &std::path::Path) -> Result<()> {
             path: output_path.to_path_buf(),
         });
     }
+    debug_assert!(!output_path.exists());
     Ok(())
 }
 

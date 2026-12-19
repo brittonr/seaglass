@@ -1,6 +1,7 @@
 //! CLI application construction.
 
 mod args;
+mod sharecmd;
 mod subcommands;
 
 /// Parse the command line for either binary.
@@ -42,7 +43,8 @@ pub fn create_cli_app() -> clap::Command {
              seaglass-cli tui <INPUT> [OPTIONS]\n    \
              seaglass-cli diff <LEFT> <RIGHT> [OPTIONS]\n    \
              seaglass-cli connections [OPTIONS]\n    \
-             seaglass-cli compile <PIPELINE.ncl> --out <DIR> | --verify <DIR>\n\n\
+             seaglass-cli compile <PIPELINE.ncl> --out <DIR> | --verify <DIR>\n    \
+             seaglass-cli share <mint|inspect|revoke> [OPTIONS]\n\n\
              SUBCOMMANDS:\n    \
              validate                 Validate pipeline configuration files\n    \
              list-transformations     List all available transformations (aliases: list, ls)\n    \
@@ -56,7 +58,8 @@ pub fn create_cli_app() -> clap::Command {
              tui                      Launch instant zero-dependency terminal table explorer\n    \
              diff                     Compare two tabular files for schema drift and row/cell mutations\n    \
              connections              List built-in lakehouse connectors and external process ports\n    \
-             compile                  Compile or verify a deterministic BLAKE3-sealed pipeline bundle\n\n\
+             compile                  Compile or verify a deterministic BLAKE3-sealed pipeline bundle\n    \
+             share                    Mint, inspect, and revoke 3-scope signed P2P share tickets\n\n\
              REQUIRED ARGUMENTS (for pipeline execution):\n    \
              -p, --pipeline <FILE>    Pipeline definition file (.ncl authored; .json/.sg/.pr/.prb compatibility)\n\n\
              EXIT CODES:\n    \
@@ -84,6 +87,7 @@ pub fn create_cli_app() -> clap::Command {
         .subcommand(subcommands::diff())
         .subcommand(subcommands::connections())
         .subcommand(subcommands::compile())
+        .subcommand(sharecmd::share())
         .args(args::main())
         .args(args::io())
         .args(args::performance())
@@ -96,11 +100,13 @@ pub fn create_cli_app() -> clap::Command {
 /// A pipeline is run with `-p <FILE>`, not a subcommand. When the unrecognized
 /// subcommand is `run`/`exec`/`execute` or looks like a pipeline file, say so.
 fn run_pipeline_tip(error: &clap::Error) -> Option<String> {
+    debug_assert_ne!(error.to_string(), "");
     let clap::error::ContextValue::String(word) =
         error.get(clap::error::ContextKind::InvalidSubcommand)?
     else {
         return None;
     };
+    debug_assert_ne!(word, "");
     let is_run_verb = matches!(
         word.to_ascii_lowercase().as_str(),
         "run" | "exec" | "execute"

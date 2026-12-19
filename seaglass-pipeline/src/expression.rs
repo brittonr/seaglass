@@ -143,8 +143,8 @@ pub mod utils {
 
     /// Create an expression for string contains
     pub fn string_contains(args: StringContainsArgs<'_>) -> Expr {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(!args.needle.is_empty(), "contains needle cannot be empty");
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.needle.len(), 0, "contains needle cannot be empty");
         let text = col(args.column_name).str();
         if args.is_regex {
             text.contains(lit(args.needle), true)
@@ -155,23 +155,24 @@ pub mod utils {
 
     /// Create an expression for string starts with
     pub fn string_starts_with(args: StringAffixArgs<'_>) -> Expr {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(!args.affix.is_empty(), "prefix cannot be empty");
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.affix.len(), 0, "prefix cannot be empty");
         col(args.column_name).str().starts_with(lit(args.affix))
     }
 
     /// Create an expression for string ends with
     pub fn string_ends_with(args: StringAffixArgs<'_>) -> Expr {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(!args.affix.is_empty(), "suffix cannot be empty");
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.affix.len(), 0, "suffix cannot be empty");
         col(args.column_name).str().ends_with(lit(args.affix))
     }
 
     /// Create an expression for string replacement
     pub fn string_replace(args: StringReplaceArgs<'_>) -> Expr {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(
-            !args.from_text.is_empty(),
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(
+            args.from_text.len(),
+            0,
             "replacement source cannot be empty"
         );
         col(args.column_name)
@@ -181,11 +182,8 @@ pub mod utils {
 
     /// Create an expression for regex replacement
     pub fn regex_replace(args: RegexReplaceArgs<'_>) -> Expr {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(
-            !args.pattern_text.is_empty(),
-            "regex pattern cannot be empty"
-        );
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.pattern_text.len(), 0, "regex pattern cannot be empty");
         col(args.column_name).str().replace(
             lit(args.pattern_text),
             lit(args.replacement_text),
@@ -226,8 +224,8 @@ pub mod utils {
 
     /// Create an expression for mathematical operations
     pub fn math_operation(args: MathOperationArgs<'_>) -> Result<Expr, SchemaError> {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(!args.operation_name.is_empty(), "operation cannot be empty");
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.operation_name.len(), 0, "operation cannot be empty");
         let col_expr = col(args.column_name);
         let value_expr = lit(args.operand);
 
@@ -252,11 +250,8 @@ pub mod utils {
     /// (e.g., "Round", "Abs", "Floor", "Ceil", "Sqrt"). This expression builder
     /// is kept simple - use the registry for full math function support.
     pub fn math_function(args: MathFunctionArgs<'_>) -> Result<Expr, SchemaError> {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(
-            !args.function_name.is_empty(),
-            "function name cannot be empty"
-        );
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.function_name.len(), 0, "function name cannot be empty");
         // The Polars API requires using map() with closures for math functions.
         // These are properly implemented in the transformation registry.
         // This utility function is kept disabled to avoid duplicating complex logic.
@@ -274,8 +269,8 @@ pub mod utils {
 
     /// Create an expression for date/time operations
     pub fn datetime_operation(args: DateTimeOperationArgs<'_>) -> Result<Expr, SchemaError> {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(!args.operation_name.is_empty(), "operation cannot be empty");
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.operation_name.len(), 0, "operation cannot be empty");
         let col_expr = col(args.column_name).dt();
 
         match args.operation_name {
@@ -349,9 +344,10 @@ pub mod utils {
 
     /// Create an expression for type conversions
     pub fn type_conversion(args: TypeConversionArgs<'_>) -> Result<Expr, SchemaError> {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(
-            !args.target_type_name.is_empty(),
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(
+            args.target_type_name.len(),
+            0,
             "target type cannot be empty"
         );
         let col_expr = col(args.column_name);
@@ -377,8 +373,8 @@ pub mod utils {
 
     /// Create an expression for aggregation operations
     pub fn aggregation_operation(args: AggregationOperationArgs<'_>) -> Result<Expr, SchemaError> {
-        debug_assert!(!args.column_name.is_empty(), "column name cannot be empty");
-        debug_assert!(!args.operation_name.is_empty(), "operation cannot be empty");
+        debug_assert_ne!(args.column_name.len(), 0, "column name cannot be empty");
+        debug_assert_ne!(args.operation_name.len(), 0, "operation cannot be empty");
         let col_expr = col(args.column_name);
 
         match args.operation_name {

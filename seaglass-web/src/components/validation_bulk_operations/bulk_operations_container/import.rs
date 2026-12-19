@@ -118,7 +118,7 @@ fn run(args: RunArgs<'_>) {
         ));
         return;
     }
-    debug_assert!(!text.trim().is_empty());
+    debug_assert_ne!(text.trim().len(), 0);
     debug_assert!(super::model::validate_rules(current_rules));
 
     is_busy.set(true);

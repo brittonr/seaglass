@@ -275,8 +275,9 @@ mod tests {
             }
         }
 
-        assert!(
-            findings.is_empty(),
+        assert_eq!(
+            findings.len(),
+            0,
             "public cache port contains forbidden markers: {findings:?}"
         );
     }

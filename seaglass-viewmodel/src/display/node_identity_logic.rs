@@ -222,7 +222,12 @@ mod tests {
 
     fn nodes(ids: &[&str]) -> Vec<seaglass_types::pipeline::Node> {
         ids.iter()
-            .map(|id| seaglass_types::pipeline::Node::new((*id).try_into().expect("valid fixture ID"), *id))
+            .map(|id| {
+                seaglass_types::pipeline::Node::new(
+                    (*id).try_into().expect("valid fixture ID"),
+                    *id,
+                )
+            })
             .collect()
     }
 }

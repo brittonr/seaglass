@@ -351,8 +351,9 @@ fn run_split(
     node: &Node,
     output: NodeInput,
 ) -> Result<(NodeInput, Option<NodeInput>), ExecutorError> {
-    debug_assert!(
-        !node.name.trim().is_empty(),
+    debug_assert_ne!(
+        node.name.trim().len(),
+        0,
         "split node name must not be empty"
     );
 
@@ -449,7 +450,7 @@ mod tests {
         let df = result.primary.materialize().unwrap();
         assert_eq!(df.height(), 3);
         assert!(result.unmatched.is_none());
-        assert!(result.validation_report.errors.is_empty());
+        assert_eq!(result.validation_report.errors.len(), 0);
     }
 
     // -- transforms ----------------------------------------------------------

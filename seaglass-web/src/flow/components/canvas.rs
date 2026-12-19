@@ -16,7 +16,7 @@ pub fn FlowCanvas(
     command_history_radio: Radio<crate::commands::CommandHistory, crate::models::DataChannel>,
 ) -> Element {
     if let Some(node_id) = selected_node_id.as_ref() {
-        debug_assert!(!node_id.is_empty());
+        debug_assert_ne!(node_id.len(), 0);
         debug_assert!(node_id.len() <= node_id.capacity());
     }
 

@@ -224,7 +224,8 @@ pub(super) fn new() -> clap::Command {
 
 pub(super) fn convert() -> clap::Command {
     let formats = seaglass_pipeline_io::pipeline_format::PipelineFormat::all_extensions_csv();
-    clap::Command::new("convert")
+    debug_assert_ne!(formats, "");
+    let cmd = clap::Command::new("convert")
         .about(format!("Convert pipeline between formats ({formats})"))
         .long_about(format!(
             "Convert a pipeline file from one format to another.\n\n\
@@ -287,7 +288,9 @@ pub(super) fn convert() -> clap::Command {
                 .long("json")
                 .help("Emit a JSON conversion summary (to stderr when output is stdout)")
                 .action(clap::ArgAction::SetTrue),
-        )
+        );
+    debug_assert_eq!(cmd.get_name(), "convert");
+    cmd
 }
 
 pub(super) fn generate() -> clap::Command {

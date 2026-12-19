@@ -20,7 +20,7 @@ pub fn text(
 ) {
     let _idle_guard = crate::services::app_idle_service::begin_command_application();
     let format_name = format.display_name();
-    debug_assert!(!format_name.is_empty());
+    debug_assert_ne!(format_name.len(), 0);
     debug_assert_eq!(format_name.trim(), format_name);
 
     let parse_result =
@@ -58,7 +58,7 @@ pub fn bytes(
 ) {
     let _idle_guard = crate::services::app_idle_service::begin_command_application();
     let format_name = format.display_name();
-    debug_assert!(!format_name.is_empty());
+    debug_assert_ne!(format_name.len(), 0);
     debug_assert_eq!(format_name.trim(), format_name);
 
     match seaglass_pipeline_io::pipeline_format::deserialize_pipeline(payload, format) {
@@ -115,8 +115,8 @@ fn apply_loaded_pipeline(request: ApplyRequest<'_>) {
         import_status,
         status_text,
     } = request;
-    debug_assert!(!description.is_empty());
-    debug_assert!(!status_text.success.is_empty());
+    debug_assert_ne!(description.len(), 0);
+    debug_assert_ne!(status_text.success.len(), 0);
 
     let (original_df, file_loaded) = {
         let current_state = global_radio.read();
@@ -202,13 +202,14 @@ fn validate_contracts(
         Ok(request) => request,
         Err(error) => return vec![error.to_string()],
     };
-    let warnings: Vec<String> = seaglass_config_nickel::contract_validation::validate_pipeline_contracts(
-        &request.pipeline_json,
-        &request.metadata,
-    )
-    .into_iter()
-    .map(|violation| violation.to_string())
-    .collect();
+    let warnings: Vec<String> =
+        seaglass_config_nickel::contract_validation::validate_pipeline_contracts(
+            &request.pipeline_json,
+            &request.metadata,
+        )
+        .into_iter()
+        .map(|violation| violation.to_string())
+        .collect();
 
     contract_validation_warnings::<String>(Ok(warnings))
         .unwrap_or_else(|error| vec![error.to_string()])

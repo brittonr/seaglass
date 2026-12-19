@@ -72,7 +72,7 @@ pub(crate) fn move_down(args: MoveArgs<'_>) -> CommandResult {
 
 fn move_order(args: MoveArgs<'_>, direction: Direction) -> CommandResult {
     debug_assert!(args.n <= args.cap);
-    debug_assert!(!args.node_id.is_empty());
+    debug_assert_ne!(args.node_id.len(), 0);
 
     let mut pipeline_radio = *args.node_radio;
     let mut cmd_history_radio = *args.command_history_radio;

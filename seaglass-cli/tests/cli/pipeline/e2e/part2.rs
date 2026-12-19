@@ -93,10 +93,7 @@ fn assert_generated_cli_edge_csv(content: &str) {
     for row in rows {
         let fields: Vec<&str> = row.split(',').collect();
         assert_eq!(fields.len(), 3, "edge row should have three fields: {row}");
-        assert!(
-            !fields[1].is_empty(),
-            "edge name should be generated: {row}"
-        );
+        assert_ne!(fields[1], "", "edge name should be generated: {row}");
         assert!(
             matches!(fields[2], "new" | "paid"),
             "edge status should satisfy inferred enum: {row}"

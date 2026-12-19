@@ -407,8 +407,13 @@ mod tests {
             TEST_DESCRIPTION,
         ));
         let mut target = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), "Target");
-        target.input_source = InputSource::Node((NODE_A_ID.to_owned()).try_into().expect("valid fixture ID"));
-        target.join_source = Some(InputSource::Node((MISSING_NODE_ID.to_owned()).try_into().expect("valid fixture ID")));
+        target.input_source =
+            InputSource::Node((NODE_A_ID.to_owned()).try_into().expect("valid fixture ID"));
+        target.join_source = Some(InputSource::Node(
+            (MISSING_NODE_ID.to_owned())
+                .try_into()
+                .expect("valid fixture ID"),
+        ));
         let mut pipeline = Pipeline::with_nodes(vec![source, target]);
         pipeline.selected_node_id = Some(NODE_B_ID.to_owned());
 
@@ -452,13 +457,17 @@ mod tests {
         assert_eq!(snapshot.table.row_count, None);
         assert_eq!(snapshot.table.column_count, None);
         assert_eq!(snapshot.pending.total, 0);
-        assert!(snapshot.pending.labels.is_empty());
+        assert_eq!(snapshot.pending.labels.len(), 0);
     }
 
     #[test]
     fn flow_snapshot_rejects_missing_node_refs_as_edges() {
         let mut target = Node::new((NODE_B_ID).try_into().expect("valid fixture ID"), "Target");
-        target.input_source = InputSource::Node((MISSING_NODE_ID.to_owned()).try_into().expect("valid fixture ID"));
+        target.input_source = InputSource::Node(
+            (MISSING_NODE_ID.to_owned())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         let pipeline = Pipeline::with_nodes(vec![target]);
         let snapshot = summarize_app_state(&pipeline, false, idle_state_with_labels(Vec::new()));
 

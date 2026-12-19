@@ -59,7 +59,10 @@ mod tests {
     }
 
     fn make_node(fixture: NodeFixture<'_>) -> Node {
-        let mut n = Node::new((fixture.id).try_into().expect("valid fixture ID"), fixture.name);
+        let mut n = Node::new(
+            (fixture.id).try_into().expect("valid fixture ID"),
+            fixture.name,
+        );
         n.input_source = InputSource::Original;
         n.position = Some(Position::new(100.0, 200.0));
         n

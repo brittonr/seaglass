@@ -253,7 +253,7 @@ mod tests {
         let controller = super::Controller::new();
         let descriptions = controller.get_shortcut_descriptions();
 
-        assert!(!descriptions.is_empty());
+        assert_ne!(descriptions.len(), 0);
         assert!(descriptions
             .iter()
             .all(|description| !description.is_empty()));

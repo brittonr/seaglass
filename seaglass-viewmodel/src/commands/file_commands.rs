@@ -207,12 +207,22 @@ mod tests {
 
     #[test]
     fn clear_file_uses_owner_empty_table_and_clears_file_nodes() {
-        let mut file_node = Node::new((FILE_NODE_ID).try_into().expect("valid fixture ID"), "File node");
+        let mut file_node = Node::new(
+            (FILE_NODE_ID).try_into().expect("valid fixture ID"),
+            "File node",
+        );
         file_node.input_source = InputSource::File;
         file_node.input_df = Some(empty_shared_dataframe());
         file_node.output_df = Some(empty_shared_dataframe());
-        let mut other_node = Node::new((OTHER_NODE_ID).try_into().expect("valid fixture ID"), "Other node");
-        other_node.input_source = InputSource::Node((FILE_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+        let mut other_node = Node::new(
+            (OTHER_NODE_ID).try_into().expect("valid fixture ID"),
+            "Other node",
+        );
+        other_node.input_source = InputSource::Node(
+            (FILE_NODE_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        );
         other_node.output_df = Some(empty_shared_dataframe());
         let mut pipeline = Pipeline::with_nodes(vec![file_node, other_node]);
         pipeline.file_loaded = true;

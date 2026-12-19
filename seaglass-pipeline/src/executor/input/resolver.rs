@@ -122,8 +122,9 @@ pub fn resolve_node_inputs<T: Clone>(
     node_outputs: &HashMap<String, T>,
     initial_input: &T,
 ) -> Result<(T, Option<T>), ExecutorError> {
-    debug_assert!(
-        !node.name.trim().is_empty(),
+    debug_assert_ne!(
+        node.name.trim().len(),
+        0,
         "input node name must not be empty"
     );
 

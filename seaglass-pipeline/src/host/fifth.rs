@@ -66,8 +66,8 @@ pub(crate) fn apply_transform_detailed_with_batch(
     ),
     super::first::ProviderTransformError,
 > {
-    debug_assert!(!endpoint.provider().is_empty());
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(endpoint.provider().len(), 0);
+    debug_assert_ne!(node_id.len(), 0);
     let policy = host.0.endpoint_policy_for_provider(endpoint.provider());
     let mut resolved = crate::provider_boundary::resolve_pipeline_transform_endpoint(
         &*host.0,
@@ -172,8 +172,8 @@ fn verify_transform_receipt(
     params_hash: &blake3::Hash,
     input_hash: &str,
 ) -> Result<(), super::first::ProviderTransformError> {
-    debug_assert!(!input_hash.is_empty());
-    debug_assert!(!endpoint.endpoint().is_empty());
+    debug_assert_ne!(input_hash.len(), 0);
+    debug_assert_ne!(endpoint.endpoint().len(), 0);
     super::first::ensure_receipt_identity(
         &response.receipt,
         endpoint,

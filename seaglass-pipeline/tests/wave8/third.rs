@@ -171,7 +171,7 @@ fn build_join_and_score_node() -> Result<seaglass_types::pipeline::Node, Box<dyn
         ("ruleset".to_string(), "strict".to_string()),
     ]));
     join_node.transformations = vec![sql, provider_step];
-    debug_assert!(!join_node.transformations.is_empty());
+    debug_assert_ne!(join_node.transformations.len(), 0);
     debug_assert_eq!(join_node.transformations[0].index, 0);
     Ok(join_node)
 }

@@ -135,8 +135,8 @@ struct ColumnReadRequest<'a> {
 }
 
 fn computed_column(request: ComputedColumnRequest<'_>) -> Transformation {
-    debug_assert!(!request.expression.is_empty());
-    debug_assert!(!request.output_column.is_empty());
+    debug_assert_ne!(request.expression.len(), 0);
+    debug_assert_ne!(request.output_column.len(), 0);
 
     let mut params = HashMap::with_capacity(2);
     params.insert("expression".to_string(), request.expression.to_string());
@@ -190,8 +190,8 @@ fn apply_computed_column(
 }
 
 fn float_values(dataframe: &DataFrame, request: ColumnReadRequest<'_>) -> Option<Vec<f64>> {
-    debug_assert!(!request.column_name.is_empty());
-    debug_assert!(!request.context.is_empty());
+    debug_assert_ne!(request.column_name.len(), 0);
+    debug_assert_ne!(request.context.len(), 0);
 
     let column = ok_or_return(dataframe.column(request.column_name), request.context)?;
     let float_column = ok_or_return(column.f64(), request.context)?;
@@ -199,23 +199,17 @@ fn float_values(dataframe: &DataFrame, request: ColumnReadRequest<'_>) -> Option
 }
 
 fn string_values(dataframe: &DataFrame, request: ColumnReadRequest<'_>) -> Option<Vec<String>> {
-    debug_assert!(!request.column_name.is_empty());
-    debug_assert!(!request.context.is_empty());
+    debug_assert_ne!(request.column_name.len(), 0);
+    debug_assert_ne!(request.context.len(), 0);
 
     let column = ok_or_return(dataframe.column(request.column_name), request.context)?;
     let string_column = ok_or_return(column.str(), request.context)?;
-    Some(
-        string_column
-            .iter()
-            .flatten()
-            .map(str::to_string)
-            .collect(),
-    )
+    Some(string_column.iter().flatten().map(str::to_string).collect())
 }
 
 fn bool_values(dataframe: &DataFrame, request: ColumnReadRequest<'_>) -> Option<Vec<bool>> {
-    debug_assert!(!request.column_name.is_empty());
-    debug_assert!(!request.context.is_empty());
+    debug_assert_ne!(request.column_name.len(), 0);
+    debug_assert_ne!(request.context.len(), 0);
 
     let column = ok_or_return(dataframe.column(request.column_name), request.context)?;
     let bool_column = ok_or_return(column.bool(), request.context)?;
@@ -366,7 +360,7 @@ fn test_case_expression() {
 
 #[test]
 fn test_null_handling_coalesce() {
-    debug_assert!(!COALESCE_EXPRESSION.is_empty());
+    debug_assert_ne!(COALESCE_EXPRESSION.len(), 0);
 
     let Some(dataframe) = ok_or_return(
         df!(

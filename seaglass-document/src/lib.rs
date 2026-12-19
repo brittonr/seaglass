@@ -20,10 +20,19 @@
 //! Does NOT depend on: dioxus, dioxus-radio, polars, web-sys.
 
 pub mod common;
+mod crdtbatch;
 pub mod mapping;
 pub mod pipeline;
 pub mod project;
 pub mod rules;
+
+pub mod sync {
+    pub use crate::crdtbatch::*;
+}
+
+pub mod sync_owner {
+    pub use crate::crdtbatch::*;
+}
 
 pub mod common_owner {
     pub use crate::common::*;

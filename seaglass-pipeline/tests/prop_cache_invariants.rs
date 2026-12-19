@@ -97,7 +97,7 @@ fn make_cache(temp_dir: &TempDir, max_size_mb: u64) -> Option<PipelineCache> {
 }
 
 fn cache_disk_size(directory: &Path) -> Option<u64> {
-    debug_assert!(!PARQUET_EXTENSION.is_empty());
+    debug_assert_ne!(PARQUET_EXTENSION.len(), 0);
     debug_assert!(METADATA_TOLERANCE_BYTES > CACHE_GENERATION_ZERO);
     let entries = ok_or_return(
         std::fs::read_dir(directory),

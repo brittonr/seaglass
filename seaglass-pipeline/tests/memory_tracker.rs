@@ -286,7 +286,7 @@ fn tracker_new_empty() {
     let tracker = PipelineMemoryTracker::new();
     assert_eq!(tracker.total_memory_mb(), ZERO_MB);
     assert_eq!(tracker.peak_memory_mb(), ZERO_MB);
-    assert!(tracker.node_stats.is_empty());
+    assert_eq!(tracker.node_stats.len(), 0);
 }
 
 #[test]
@@ -304,7 +304,7 @@ fn tracker_start_clears_stats() {
     );
     let mut tracker = tracker_with_stats(node_stats);
     tracker.start();
-    assert!(tracker.node_stats.is_empty());
+    assert_eq!(tracker.node_stats.len(), 0);
 }
 
 #[test]

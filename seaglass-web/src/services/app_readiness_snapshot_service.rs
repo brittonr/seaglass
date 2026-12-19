@@ -412,7 +412,10 @@ mod tests {
     }
 
     fn demo_pipeline_with_output_and_validation() -> Pipeline {
-        let mut node = Node::new((DEMO_NODE_ID).try_into().expect("valid fixture ID"), "Validate customers");
+        let mut node = Node::new(
+            (DEMO_NODE_ID).try_into().expect("valid fixture ID"),
+            "Validate customers",
+        );
         node.add_transformation(Transformation::new(
             VALIDATION_TYPE,
             VALIDATION_COLUMN,
@@ -439,7 +442,7 @@ mod tests {
         assert_eq!(snapshot.data_table_render.state, E2eReadinessStatus::Ready);
         assert_eq!(snapshot.pipeline_execution.state, E2eReadinessStatus::Ready);
         assert_eq!(snapshot.demo_evidence.state, E2eReadinessStatus::Ready);
-        assert!(snapshot.errors.is_empty());
+        assert_eq!(snapshot.errors.len(), 0);
     }
 
     #[test]

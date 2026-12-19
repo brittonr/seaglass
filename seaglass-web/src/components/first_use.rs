@@ -182,7 +182,7 @@ pub fn build_first_use_view_model(context: &FirstUseContext) -> FirstUseViewMode
     let actions = eligible_starter_actions(context);
     let failure_explainers = common_failure_explainers();
     debug_assert_eq!(actions.len(), STARTER_ACTION_COUNT);
-    debug_assert!(!failure_explainers.is_empty());
+    debug_assert_ne!(failure_explainers.len(), 0);
 
     FirstUseViewModel {
         title: "Start with a guided dogfood sample",
@@ -631,11 +631,9 @@ mod tests {
             actions[SECONDARY_ACTION_INDEX].kind,
             FirstUseActionKind::ImportPipeline
         );
-        assert!(
-            actions[PRIMARY_ACTION_INDEX]
-                .unsupported_boundary
-                .contains("Internal dogfood")
-        );
+        assert!(actions[PRIMARY_ACTION_INDEX]
+            .unsupported_boundary
+            .contains("Internal dogfood"));
     }
 
     #[test]
@@ -757,16 +755,12 @@ mod tests {
         let explanation = explain_failure(FirstUseFailureKind::Unsupported);
 
         assert_eq!(explanation.category, "unsupported");
-        assert!(
-            explanation
-                .support_boundary
-                .contains("does not claim public-production")
-        );
-        assert!(
-            explanation
-                .message
-                .contains("outside the bounded dogfood surface")
-        );
+        assert!(explanation
+            .support_boundary
+            .contains("does not claim public-production"));
+        assert!(explanation
+            .message
+            .contains("outside the bounded dogfood surface"));
     }
 
     #[test]

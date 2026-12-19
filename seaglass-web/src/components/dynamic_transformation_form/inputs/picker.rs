@@ -218,6 +218,6 @@ mod tests {
 
     #[test]
     fn parse_selected_columns_rejects_empty_segments() {
-        assert!(parse_selected_columns(" , , ").is_empty());
+        assert_eq!(parse_selected_columns(" , , ").len(), 0);
     }
 }

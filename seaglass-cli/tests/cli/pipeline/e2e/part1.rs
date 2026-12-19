@@ -260,7 +260,7 @@ fn assert_generated_cli_csv(content: &str) {
             (10..=12).contains(&amount),
             "amount should satisfy inferred range: {row}"
         );
-        assert!(!fields[1].is_empty(), "name should be generated: {row}");
+        assert_ne!(fields[1], "", "name should be generated: {row}");
         assert!(
             matches!(fields[2], "new" | "paid"),
             "status should satisfy inferred enum: {row}"

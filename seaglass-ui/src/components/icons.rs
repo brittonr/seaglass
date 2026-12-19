@@ -119,6 +119,6 @@ mod tests {
     #[test]
     fn icon_catalog_still_provides_seaglass_specific_paths() {
         assert_eq!(IconName::Pipeline.emoji(), "🚰");
-        assert!(!IconName::Pipeline.svg_path().is_empty());
+        assert_ne!(IconName::Pipeline.svg_path().len(), 0);
     }
 }

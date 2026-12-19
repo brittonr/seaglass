@@ -55,7 +55,7 @@ impl From<Error> for Failure {
 
 fn main() {
     debug_assert!(report::SCHEMA_VERSION > 0);
-    debug_assert!(!report::STDOUT_DESTINATION.is_empty());
+    debug_assert_ne!(report::STDOUT_DESTINATION, "");
 
     // The runner has no operator log controls, but loader/executor warnings (duplicate CSV
     // headers, header-only inputs, validation execution errors) must still reach stderr.
@@ -175,19 +175,14 @@ fn handle_success(
     }
 }
 
-fn handle_failure(
-    failure: Failure,
+fn write_failure_status_report(
+    failure: &Failure,
     status_output_path: Option<&str>,
     receipt_path: Option<&str>,
+    receipt_write: &Option<std::result::Result<(), Error>>,
     should_log_to_stderr: bool,
-) -> ! {
-    debug_assert!(status_output_path.is_none_or(|path| !path.is_empty()));
-    debug_assert!(!failure.receipt_unavailable_reason.is_empty());
-
-    let receipt_write = failure
-        .receipt
-        .as_ref()
-        .and_then(|receipt| crate::cli::shell::audit::write_if_requested(receipt_path, receipt));
+) -> Option<std::result::Result<(), Error>> {
+    debug_assert_ne!(failure.receipt_unavailable_reason, "");
     let validation_counts = failure.receipt.as_ref().map(|receipt| {
         let (errors, warnings) = receipt.validation_counts();
         report::FailureValidationCounts {
@@ -211,7 +206,8 @@ fn handle_failure(
         .as_ref()
         .map(Artifact::provider_sinks)
         .unwrap_or(&[]);
-    let report_write = status_output_path.map(|path| {
+    debug_assert!(status_output_path.is_none_or(|path| !path.is_empty()));
+    status_output_path.map(|path| {
         let receipt_json = match failure.receipt.as_ref() {
             Some(receipt) => crate::cli::shell::audit::report_json(
                 receipt,
@@ -235,7 +231,29 @@ fn handle_failure(
             },
         );
         report::write(path, &val, should_log_to_stderr)
-    });
+    })
+}
+
+fn handle_failure(
+    failure: Failure,
+    status_output_path: Option<&str>,
+    receipt_path: Option<&str>,
+    should_log_to_stderr: bool,
+) -> ! {
+    debug_assert!(status_output_path.is_none_or(|path| !path.is_empty()));
+    debug_assert_ne!(failure.receipt_unavailable_reason, "");
+
+    let receipt_write = failure
+        .receipt
+        .as_ref()
+        .and_then(|receipt| crate::cli::shell::audit::write_if_requested(receipt_path, receipt));
+    let report_write = write_failure_status_report(
+        &failure,
+        status_output_path,
+        receipt_path,
+        &receipt_write,
+        should_log_to_stderr,
+    );
     if let Some(Err(report_err)) = &report_write {
         let message = crate::cli::errors::handling::escape_error_message(
             &crate::cli::errors::handling::display_message(report_err),
@@ -318,12 +336,14 @@ fn admit_distinct_artifacts(
     matches: &clap::ArgMatches,
     declared_io: Option<&seaglass_kernel::pipeline::IoConfig>,
 ) -> std::result::Result<(), Error> {
+    debug_assert_ne!(RUNNER_FILE_ARGUMENTS.len(), 0);
     // `--report-json -` writes stdout; every other file flag takes a real path.
     let file_arguments: Vec<FileArgument> = RUNNER_FILE_ARGUMENTS
         .iter()
         .copied()
         .filter(|argument| argument.id != REPORT_JSON_ID)
         .collect();
+    debug_assert!(file_arguments.len() < RUNNER_FILE_ARGUMENTS.len());
     reject_stdio_paths(matches, &file_arguments)?;
     let mut files = from_arguments(matches, &RUNNER_FILE_ARGUMENTS);
     // `--report-json -` writes stdout, so it names no file entry.

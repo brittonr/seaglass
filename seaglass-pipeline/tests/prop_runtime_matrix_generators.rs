@@ -72,7 +72,7 @@ fn effective_replay_seed_note() -> String {
 fn assert_property_replay_metadata(case_bound: u32) {
     let seed_note = effective_replay_seed_note();
     assert!(case_bound > ROOT_NODE_INDEX);
-    assert!(!seed_note.is_empty());
+    assert_ne!(seed_note.len(), 0);
 }
 
 fn draw_bool(tc: &TestCase) -> bool {
@@ -124,7 +124,10 @@ fn draw_valid_nodes(tc: &TestCase, node_count: u32, should_include_unmatched: bo
     debug_assert!(node_count <= MAX_VALID_NODE_COUNT);
     let mut nodes = Vec::with_capacity(usize_from_u32(node_count));
     for node_index in ROOT_NODE_INDEX..node_count {
-        let mut node = Node::new(node_id(node_index).try_into().expect("valid fixture ID"), format!("Generated node {node_index}"));
+        let mut node = Node::new(
+            node_id(node_index).try_into().expect("valid fixture ID"),
+            format!("Generated node {node_index}"),
+        );
         node.transformations.push(draw_supported_transformation(
             tc,
             should_include_unmatched,
@@ -159,7 +162,11 @@ fn draw_valid_input_source(
         },
     );
     if should_include_unmatched && source_kind == UNMATCHED_SOURCE_KIND {
-        return InputSource::NodeUnmatched((node_id(ROOT_NODE_INDEX)).try_into().expect("valid fixture ID"));
+        return InputSource::NodeUnmatched(
+            (node_id(ROOT_NODE_INDEX))
+                .try_into()
+                .expect("valid fixture ID"),
+        );
     }
     if source_kind == ORIGINAL_SOURCE_KIND {
         return InputSource::Original;
@@ -171,7 +178,11 @@ fn draw_valid_input_source(
             max: node_index.saturating_sub(1_u32),
         },
     );
-    InputSource::Node((node_id(source_index)).try_into().expect("valid fixture ID"))
+    InputSource::Node(
+        (node_id(source_index))
+            .try_into()
+            .expect("valid fixture ID"),
+    )
 }
 
 fn draw_supported_transformation(
@@ -481,21 +492,50 @@ fn downgrade(label: &'static str) -> InvalidRuntimeClassification {
 }
 
 fn missing_reference_nodes() -> Vec<Node> {
-    let root = Node::new(node_id(ROOT_NODE_INDEX).try_into().expect("valid fixture ID"), "root");
-    let mut child = Node::new(node_id(FIRST_CHILD_INDEX).try_into().expect("valid fixture ID"), "child");
-    child.input_source = InputSource::Node((MISSING_NODE_ID.to_string()).try_into().expect("valid fixture ID"));
+    let root = Node::new(
+        node_id(ROOT_NODE_INDEX)
+            .try_into()
+            .expect("valid fixture ID"),
+        "root",
+    );
+    let mut child = Node::new(
+        node_id(FIRST_CHILD_INDEX)
+            .try_into()
+            .expect("valid fixture ID"),
+        "child",
+    );
+    child.input_source = InputSource::Node(
+        (MISSING_NODE_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
     vec![root, child]
 }
 
 fn unsupported_input_nodes() -> Vec<Node> {
-    let mut node = Node::new(node_id(ROOT_NODE_INDEX).try_into().expect("valid fixture ID"), "root");
+    let mut node = Node::new(
+        node_id(ROOT_NODE_INDEX)
+            .try_into()
+            .expect("valid fixture ID"),
+        "root",
+    );
     node.input_source = InputSource::File;
     vec![node]
 }
 
 fn invalid_unmatched_nodes() -> Vec<Node> {
-    let root = Node::new(node_id(ROOT_NODE_INDEX).try_into().expect("valid fixture ID"), "plain root");
-    let mut child = Node::new(node_id(FIRST_CHILD_INDEX).try_into().expect("valid fixture ID"), "unmatched child");
+    let root = Node::new(
+        node_id(ROOT_NODE_INDEX)
+            .try_into()
+            .expect("valid fixture ID"),
+        "plain root",
+    );
+    let mut child = Node::new(
+        node_id(FIRST_CHILD_INDEX)
+            .try_into()
+            .expect("valid fixture ID"),
+        "unmatched child",
+    );
     child.input_source = InputSource::NodeUnmatched(root.id.clone());
     vec![root, child]
 }
@@ -566,7 +606,7 @@ fn invalid_runtime_matrix_generators_fail_closed_before_mutation(tc: TestCase) {
     assert_property_replay_metadata(INVALID_PROPERTY_CASE_BOUND);
     let generated = draw_invalid_runtime_case(&tc);
     let classification = classify_invalid_case(&generated);
-    assert!(!classification.label.is_empty());
+    assert_ne!(classification.label.len(), 0);
     assert!(!classification.mutates_runtime_state);
 }
 

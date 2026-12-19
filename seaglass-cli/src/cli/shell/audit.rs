@@ -119,8 +119,8 @@ pub fn report_json(
             Some(receipt.failed_phase.as_str()),
         ),
     };
-    debug_assert!(!kind.is_empty());
-    debug_assert!(!id.is_empty());
+    debug_assert_ne!(kind, "");
+    debug_assert_ne!(id, "");
 
     serde_json::json!({
         "available": true,

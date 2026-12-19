@@ -87,7 +87,7 @@ fn execute_delete_node(
         crate::models::DataChannel,
     >,
 ) {
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
 
     let command = Box::new(crate::commands::DeleteNodeCommand::new_at(
         node_id,
@@ -111,7 +111,7 @@ fn execute_disconnect(
         crate::models::DataChannel,
     >,
 ) {
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
 
     let command = Box::new(crate::commands::DeleteConnectionCommand::new_at(
         node_id,

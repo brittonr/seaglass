@@ -85,7 +85,7 @@ pub fn load_and_validate_with_paths(
     path: &str,
     import_paths: &[std::path::PathBuf],
 ) -> Result<Pipeline, PipelineIoError> {
-    debug_assert!(!path.trim().is_empty(), "pipeline path cannot be empty");
+    debug_assert_ne!(path.trim().len(), 0, "pipeline path cannot be empty");
     debug_assert!(import_paths.iter().all(|path| !path.as_os_str().is_empty()));
     let file_path = Path::new(path);
 
@@ -146,7 +146,7 @@ fn load_nickel_pipeline_with_paths(
     path: &Path,
     import_paths: &[std::path::PathBuf],
 ) -> Result<Pipeline, PipelineIoError> {
-    debug_assert!(!path.as_os_str().is_empty(), "Nickel path cannot be empty");
+    debug_assert_ne!(path.as_os_str().len(), 0, "Nickel path cannot be empty");
     debug_assert!(import_paths.iter().all(|path| !path.as_os_str().is_empty()));
     debug!(path = %path.display(), "Loading Nickel pipeline");
 
@@ -177,7 +177,7 @@ fn load_nickel_pipeline_with_paths(
 /// Functional core: build a test pipeline schema with an explicit timestamp.
 /// Pure — no I/O or clock access.
 pub fn build_test_pipeline_schema(created_at: String) -> crate::schema::Pipeline {
-    debug_assert!(!created_at.trim().is_empty(), "created_at cannot be empty");
+    debug_assert_ne!(created_at.trim().len(), 0, "created_at cannot be empty");
     debug_assert!(created_at.len() <= MAX_CREATED_AT_BYTES);
     let mut pipeline = crate::schema::Pipeline::new();
 
@@ -266,8 +266,8 @@ struct TestTransformationInput<'a> {
 }
 
 fn test_transformation(input: TestTransformationInput<'_>) -> crate::schema::Transformation {
-    debug_assert!(!input.column_name.trim().is_empty());
-    debug_assert!(!input.description.trim().is_empty());
+    debug_assert_ne!(input.column_name.trim().len(), 0);
+    debug_assert_ne!(input.description.trim().len(), 0);
     crate::schema::Transformation {
         type_name: input.type_name,
         column: input.column_name.to_string(),
@@ -333,7 +333,7 @@ mod tests {
                 .expect("path is UTF-8"),
         )
         .expect("a case-variant Nickel pipeline loads");
-        assert!(loaded.pipeline.is_empty());
+        assert_eq!(loaded.pipeline.len(), 0);
 
         std::fs::write(directory.path().join("p.TOML"), r#"version = "0.1.0""#)
             .expect("write toml");

@@ -36,7 +36,6 @@ pub struct SelectOption {
 }
 
 impl SelectOption {
-
     pub fn disabled(mut self) -> Self {
         self.disabled = Some(true);
         self
@@ -103,7 +102,7 @@ pub struct FormFieldProps {
 
 #[component]
 pub fn FormField(props: FormFieldProps) -> Element {
-    debug_assert!(!props.label.is_empty());
+    debug_assert_ne!(props.label.len(), 0);
 
     let field_id = use_signal(|| format!("field_{}", std::ptr::addr_of!(props) as usize));
     let input_type = input_type_to_meteorite(props.input_type.clone());

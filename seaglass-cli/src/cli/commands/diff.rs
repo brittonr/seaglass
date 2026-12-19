@@ -17,6 +17,7 @@ pub struct Options {
 
 /// Extract validated options from `clap::ArgMatches`.
 pub fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
+    debug_assert!(matches.ids().count() <= 16);
     let left =
         matches
             .get_one::<String>("left")
@@ -38,6 +39,7 @@ pub fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
     let receipt_path = matches
         .get_one::<String>("receipt")
         .map(std::path::PathBuf::from);
+    debug_assert_ne!(left, "");
     Ok(Options {
         left_path: std::path::PathBuf::from(left),
         right_path: std::path::PathBuf::from(right),
@@ -68,6 +70,8 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
 
 /// Execute semantic table diff via `seaglass_runtime::diff` and optionally write a sealed receipt.
 pub fn run_diff(options: &Options) -> Result<seaglass_runtime::diff::TableDiffReport> {
+    debug_assert_ne!(options.left_path.as_os_str(), "");
+    debug_assert_ne!(options.right_path.as_os_str(), "");
     if !options.left_path.is_file() {
         return Err(Error::InputFileNotFound {
             path: options.left_path.clone(),
@@ -154,6 +158,8 @@ fn drift_summary(report: &seaglass_runtime::diff::TableDiffReport) -> String {
 
 /// Format a deterministic human-readable tabular diff summary.
 pub fn format_text_report(report: &seaglass_runtime::diff::TableDiffReport) -> String {
+    debug_assert_ne!(report.schema_version, "");
+    debug_assert_ne!(report.receipt_digest_b3, "");
     let mut out = String::new();
     let status = if report.has_drift() {
         "DRIFT DETECTED"
@@ -223,6 +229,7 @@ pub fn format_text_report(report: &seaglass_runtime::diff::TableDiffReport) -> S
 }
 
 fn append_sample_changes(out: &mut String, report: &seaglass_runtime::diff::TableDiffReport) {
+    debug_assert_ne!(report.sample_changes.len(), 0);
     out.push_str(&format!(
         "  sample changes ({}):\n",
         report.sample_changes.len()
@@ -247,6 +254,7 @@ fn append_sample_changes(out: &mut String, report: &seaglass_runtime::diff::Tabl
             ));
         }
     }
+    debug_assert_ne!(out.len(), 0);
 }
 
 #[cfg(test)]

@@ -164,7 +164,7 @@ mod tests {
 
         match error {
             NickelEditError::Evaluation { message } => {
-                assert!(!message.is_empty());
+                assert_ne!(message.len(), 0);
             }
         }
     }

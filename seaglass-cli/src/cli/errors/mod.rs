@@ -176,86 +176,130 @@ fn streaming_refused(reason: &str) -> bool {
     unsupported || reason.contains("don't support streaming")
 }
 
+const LIMIT_HINT_RULES: &[(&[&str], &str)] = &[
+    (
+        &["Output row limit exceeded:"],
+        "raise the limit with --max-output-rows <ROWS>, or filter or aggregate earlier in the \
+         pipeline so fewer rows reach the output",
+    ),
+    (
+        &["read limit exceeded"],
+        "JSON and XML inputs are read whole and bounded by this limit; convert a large input \
+         to CSV, which loads without it",
+    ),
+    (
+        &["output parent is unavailable"],
+        "create the output file's parent directory first; only --log-file and generate-data \
+         create missing parents",
+    ),
+    (
+        &["output path is a directory"],
+        "choose a file path for the output, not an existing directory",
+    ),
+    (
+        &["Not a directory", "not a directory"],
+        "the output path's parent is a file; choose a path under a directory",
+    ),
+    (
+        &[
+            "output path traversal is not allowed",
+            "output path escapes the allowed output root",
+        ],
+        "choose an output path inside the working directory",
+    ),
+    (
+        &["invalid utf-8 sequence"],
+        "inputs are read as UTF-8; re-encode the file first, for example \
+         `iconv -f WINDOWS-1252 -t UTF-8 input.csv > input-utf8.csv`",
+    ),
+    (
+        &["a time zone is part of the input"],
+        "the date or timestamp text includes a time-zone offset, which this cast cannot infer; \
+         remove the offset or parse the column with an explicit format before the comparison",
+    ),
+    (
+        &["could not find an appropriate format to parse dates"],
+        "the date text does not match an inferred layout; write it as YYYY-MM-DD or parse the \
+         column with ParseDate/ToDate and an explicit format",
+    ),
+    (
+        &[
+            "conversion from `str` to `date` failed",
+            "conversion from `str` to `datetime` failed",
+            "Invalid date format:",
+        ],
+        "the date or timestamp text is not a real calendar value; check the DATE/TIMESTAMP \
+         literal (month 01-12 and a day that exists in that month)",
+    ),
+    (
+        &["cannot compare string with numeric type"],
+        "one side of the comparison is text: write a number without quotes (`amount > 6`, \
+         not `amount > '6'`), or convert a text column first with ToInt or ToFloat",
+    ),
+    (
+        &["cannot compare 'date/datetime/time' to a string value"],
+        "a quoted value is text, not a date: write `DATE '2024-01-15'` or \
+         `TIMESTAMP '2024-01-15 10:00:00'` in the condition",
+    ),
+    (
+        &[
+            "failed to determine supertype of bool and date",
+            "failed to determine supertype of bool and datetime",
+            "failed to determine supertype of bool and time",
+        ],
+        "a Boolean conditional cast cannot combine with a date, datetime, or time column in \
+         the other branch; render it with FormatDate first, or cast the whole column with \
+         ToBoolean",
+    ),
+    (
+        &[
+            "expected `String`, got `date`",
+            "expected `String`, got `datetime`",
+        ],
+        "the column already holds a date or datetime, not text; remove a redundant ToDate step, \
+         or use FormatDate to render it as text for a step that expects text",
+    ),
+    (
+        &["expected `String`, got `"],
+        "the column is not text; convert it first with ToString",
+    ),
+];
+
+fn select_limit_hint(reason: &str) -> Option<&'static str> {
+    debug_assert_ne!(LIMIT_HINT_RULES.len(), 0);
+    if reason.contains("existing output requires explicit overwrite policy")
+        && !reason.contains("overwrite=true")
+    {
+        return Some("pass --overwrite to replace the existing output file");
+    }
+    if text_column_where_typed_value_needed(reason) {
+        return Some(
+            "the column holds text; convert it first with ParseDate or ToDate for dates, \
+             ToDateTime for timestamps, or ToInt or ToFloat for numbers",
+        );
+    }
+    if reason.contains("Validation") && reason.contains("unable to find column") {
+        return Some(
+            "a validation rule sees the node's input before its transformations; put a rule that \
+             checks a column this node creates on the next node",
+        );
+    }
+    for (needles, hint) in LIMIT_HINT_RULES {
+        if needles.iter().any(|needle| reason.contains(needle)) {
+            return Some(hint);
+        }
+    }
+    let result = streaming_refused(reason)
+        .then_some("run without --enable-streaming to process the whole input in memory");
+    debug_assert!(result.is_none() || streaming_refused(reason));
+    result
+}
+
 /// Say how to get past a tripped output row limit, whole-file read limit,
 /// existing output file, input that is not valid UTF-8, a column whose type
 /// does not suit the operation, or a pipeline that cannot stream.
 fn limit_hint(reason: String) -> String {
-    let hint = if reason.contains("Output row limit exceeded:") {
-        "raise the limit with --max-output-rows <ROWS>, or filter or aggregate earlier in the \
-         pipeline so fewer rows reach the output"
-    } else if reason.contains("read limit exceeded") {
-        "JSON and XML inputs are read whole and bounded by this limit; convert a large input \
-         to CSV, which loads without it"
-    } else if reason.contains("existing output requires explicit overwrite policy")
-        && !reason.contains("overwrite=true")
-    {
-        // An `Export` side file names its own `overwrite=true` parameter in the reason.
-        "pass --overwrite to replace the existing output file"
-    } else if reason.contains("output parent is unavailable") {
-        "create the output file's parent directory first; only --log-file and generate-data \
-         create missing parents"
-    } else if reason.contains("output path is a directory") {
-        "choose a file path for the output, not an existing directory"
-    } else if reason.contains("Not a directory") || reason.contains("not a directory") {
-        "the output path's parent is a file; choose a path under a directory"
-    } else if reason.contains("output path traversal is not allowed")
-        || reason.contains("output path escapes the allowed output root")
-    {
-        "choose an output path inside the working directory"
-    } else if reason.contains("invalid utf-8 sequence") {
-        // Polars names no row or byte offset; the usual cause is a Latin-1 or Windows-1252 export.
-        "inputs are read as UTF-8; re-encode the file first, for example \
-         `iconv -f WINDOWS-1252 -t UTF-8 input.csv > input-utf8.csv`"
-    } else if text_column_where_typed_value_needed(&reason) {
-        // The CSV reader loads dates as text, and any column with a non-numeric value as text.
-        "the column holds text; convert it first with ParseDate or ToDate for dates, \
-         ToDateTime for timestamps, or ToInt or ToFloat for numbers"
-    } else if reason.contains("a time zone is part of the input") {
-        // Polars cannot infer a time zone for a strict DATE/TIMESTAMP cast or a validation
-        // literal; an offset in the text needs an explicit policy the CLI does not take.
-        "the date or timestamp text includes a time-zone offset, which this cast cannot infer; \
-         remove the offset or parse the column with an explicit format before the comparison"
-    } else if reason.contains("could not find an appropriate format to parse dates") {
-        "the date text does not match an inferred layout; write it as YYYY-MM-DD or parse the \
-         column with ParseDate/ToDate and an explicit format"
-    } else if reason.contains("conversion from `str` to `date` failed")
-        || reason.contains("conversion from `str` to `datetime` failed")
-        || reason.contains("Invalid date format:")
-    {
-        // Polars suggests `strict = false`, which a typed SQL DATE/TIMESTAMP literal or a
-        // validation rule cannot set, and which would turn a typo into a null.
-        "the date or timestamp text is not a real calendar value; check the DATE/TIMESTAMP \
-         literal (month 01-12 and a day that exists in that month)"
-    } else if reason.contains("cannot compare string with numeric type") {
-        // The engine does not say which side is text: a text column, or a quoted literal.
-        "one side of the comparison is text: write a number without quotes (`amount > 6`, \
-         not `amount > '6'`), or convert a text column first with ToInt or ToFloat"
-    } else if reason.contains("cannot compare 'date/datetime/time' to a string value") {
-        "a quoted value is text, not a date: write `DATE '2024-01-15'` or \
-         `TIMESTAMP '2024-01-15 10:00:00'` in the condition"
-    } else if reason.contains("Validation") && reason.contains("unable to find column") {
-        "a validation rule sees the node's input before its transformations; put a rule that \
-         checks a column this node creates on the next node"
-    } else if reason.contains("failed to determine supertype of bool and date")
-        || reason.contains("failed to determine supertype of bool and datetime")
-        || reason.contains("failed to determine supertype of bool and time")
-    {
-        // ConditionalCast keeps the untouched branch; bool and temporal have no common type.
-        "a Boolean conditional cast cannot combine with a date, datetime, or time column in \
-         the other branch; render it with FormatDate first, or cast the whole column with \
-         ToBoolean"
-    } else if reason.contains("expected `String`, got `date`")
-        || reason.contains("expected `String`, got `datetime`")
-    {
-        // A date column reached a text-only step, often a redundant ToDate after ParseDate.
-        "the column already holds a date or datetime, not text; remove a redundant ToDate step, \
-         or use FormatDate to render it as text for a step that expects text"
-    } else if reason.contains("expected `String`, got `") {
-        // Text operations on a column the CSV reader inferred as numbers, such as zero-padded IDs.
-        "the column is not text; convert it first with ToString"
-    } else if streaming_refused(&reason) {
-        "run without --enable-streaming to process the whole input in memory"
-    } else {
+    let Some(hint) = select_limit_hint(&reason) else {
         return reason;
     };
     if hint.contains("a quoted value is text") && reason.contains("Validation") {

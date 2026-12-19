@@ -29,6 +29,13 @@ mod workbench;
 pub mod preview {
     pub use crate::workbench::*;
 }
+/// Ephemeral presence and chart cross-filter viewmodel surface.
+pub mod collab {
+    pub use crate::workbench::{
+        PresenceCursor, PresenceRegistry, PresenceWindow, StudioChartCrossFilterState,
+        DEFAULT_MAX_PRESENCE_PEERS, DEFAULT_PRESENCE_TTL_MS, HARD_MAX_PRESENCE_PEERS,
+    };
+}
 pub mod state_access;
 pub mod transformation_shell;
 

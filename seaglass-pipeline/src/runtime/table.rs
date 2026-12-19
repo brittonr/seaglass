@@ -322,7 +322,7 @@ impl RuntimeColumn {
     /// Build a column from values converted by a backend adapter whose frame
     /// shape was already validated.
     pub(crate) fn from_converted_values(name: String, values: Vec<RuntimeValue>) -> Self {
-        debug_assert!(!name.trim().is_empty(), "frame column names are validated");
+        debug_assert_ne!(name.trim().len(), 0, "frame column names are validated");
         debug_assert!(values.len() <= MAX_RUNTIME_PUBLIC_COUNT);
         let data_type = infer_data_type(&values);
         Self {

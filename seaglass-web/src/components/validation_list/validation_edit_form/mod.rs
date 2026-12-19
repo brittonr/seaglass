@@ -21,8 +21,8 @@ pub struct Props {
 /// Form for editing existing validation rules.
 #[component]
 pub fn ValidationEditForm(props: Props) -> Element {
-    debug_assert!(!props.node_id.is_empty());
-    debug_assert!(!props.validation.name.is_empty());
+    debug_assert_ne!(props.node_id.len(), 0);
+    debug_assert_ne!(props.validation.name.len(), 0);
 
     let name = use_signal(|| props.validation.name.clone());
     let description = use_signal(|| props.validation.description.clone().unwrap_or_default());

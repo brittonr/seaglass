@@ -3,7 +3,7 @@ const PRIMARY_SECOND_ID: i64 = 2;
 pub(crate) fn build_source_frame(
     endpoint: &str,
 ) -> Result<polars::prelude::DataFrame, seaglass_registry_model::ProviderDispatchError> {
-    debug_assert!(!endpoint.is_empty());
+    debug_assert_ne!(endpoint.len(), 0);
     let frame = match endpoint {
         "primary_rows" => polars::prelude::df![
             "id" => [1_i64, PRIMARY_SECOND_ID],
@@ -34,8 +34,8 @@ pub(crate) fn build_source_receipt(
     data_hash: String,
 ) -> Result<seaglass_registry_model::ExecutionReceipt, seaglass_registry_model::ProviderDispatchError>
 {
-    debug_assert!(!request.provider.is_empty());
-    debug_assert!(!data_hash.is_empty());
+    debug_assert_ne!(request.provider.len(), 0);
+    debug_assert_ne!(data_hash.len(), 0);
     let endpoint_ref = Some(format!("redacted:Wave8Source:{}", request.endpoint));
     let hashed_params = crate::first::params_hash(&request.params)?;
     Ok(seaglass_registry_model::ExecutionReceipt {
@@ -96,7 +96,7 @@ pub(crate) fn build_transform_diagnostics() -> Vec<seaglass_registry_model::AbiD
         .with_rule_id("RULE-CANARY")
         .with_fix_hint("password=never-leak-this"),
     ];
-    debug_assert!(!diagnostics.is_empty());
+    debug_assert_ne!(diagnostics.len(), 0);
     debug_assert_eq!(diagnostics[0].code, "cell_policy_warning");
     diagnostics
 }
@@ -107,8 +107,8 @@ pub(crate) fn build_transform_receipt(
     should_fail_transform: bool,
 ) -> Result<seaglass_registry_model::ExecutionReceipt, seaglass_registry_model::ProviderDispatchError>
 {
-    debug_assert!(!request.provider.is_empty());
-    debug_assert!(!output_hash.is_empty());
+    debug_assert_ne!(request.provider.len(), 0);
+    debug_assert_ne!(output_hash.len(), 0);
     let status = if should_fail_transform {
         seaglass_registry_model::ExecutionReceiptStatus::Failed
     } else {
@@ -167,7 +167,7 @@ pub(crate) fn build_payload(
         ))
     })?;
     debug_assert!(byte_count > 0);
-    debug_assert!(!data_hash.is_empty());
+    debug_assert_ne!(data_hash.len(), 0);
     Ok(seaglass_registry_model::DataPlanePayload {
         format: seaglass_registry_model::DataPlaneFormat::ArrowIpc,
         bytes: Some(bytes),

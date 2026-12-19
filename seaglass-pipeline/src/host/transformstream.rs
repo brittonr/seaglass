@@ -30,7 +30,7 @@ pub(crate) fn apply_transform_batches(
     params: TransformBatchParams<'_>,
 ) -> Result<(polars::prelude::DataFrame, ProviderReceipt), super::first::ProviderTransformError> {
     debug_assert!(params.batch_rows > 0);
-    debug_assert!(!params.endpoint.provider().is_empty());
+    debug_assert_ne!(params.endpoint.provider().len(), 0);
     let total_rows = input.height();
     let limits = params.policy.limits;
     let wire_format = params.wire_format;
@@ -92,8 +92,8 @@ fn verify_stream_receipt(
     endpoint: &EndpointSpec,
     params_hash: &blake3::Hash,
 ) -> Result<(), super::first::ProviderTransformError> {
-    debug_assert!(!summary.expected_input_data_hash.is_empty());
-    debug_assert!(!summary.expected_output_data_hash.is_empty());
+    debug_assert_ne!(summary.expected_input_data_hash.len(), 0);
+    debug_assert_ne!(summary.expected_output_data_hash.len(), 0);
     super::first::ensure_receipt_identity(
         &summary.receipt,
         endpoint,
@@ -132,7 +132,7 @@ fn decode_and_accumulate_batch(
     limits: seaglass_registry_model::AbiLimits,
 ) -> Result<(), ExecError> {
     debug_assert!(limits.max_payload_bytes > 0);
-    debug_assert!(!batch.output.data_hash.is_empty());
+    debug_assert_ne!(batch.output.data_hash.len(), 0);
     let batch_frame = super::third::decode_provider_dataframe(
         &batch.output,
         &batch.output_schema,

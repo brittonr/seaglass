@@ -43,6 +43,7 @@ pub fn display_error_and_exit(error: &Error) -> ! {
 /// `No such file or directory` after the pipeline had already run.
 pub(crate) fn display_message(error: &Error) -> String {
     let mut message = error.to_string();
+    debug_assert_ne!(message, "");
     let source = match error {
         Error::OutputWrite { source, .. }
         | Error::RunReportWrite { source, .. }
@@ -61,6 +62,7 @@ pub(crate) fn display_message(error: &Error) -> String {
         message
             .push_str("\nHint: the artifact's parent is a file; choose a path under a directory");
     }
+    debug_assert_ne!(message, "");
     message
 }
 
@@ -69,6 +71,7 @@ pub(crate) fn display_message(error: &Error) -> String {
 /// structural one even when metadata contains the same text).
 pub(crate) fn escape_error_message(text: &str) -> String {
     const HINT_BREAK: &str = "\nHint: ";
+    debug_assert_ne!(HINT_BREAK, "");
     // A source diagnostic (Nickel's codespan snippet, marked by its `┌─` location line)
     // keeps its lines, indented so none starts at column 0 like a new `Error:` or log
     // record. Any other message escapes newlines too: there they come from data values
@@ -86,14 +89,16 @@ pub(crate) fn escape_error_message(text: &str) -> String {
             .collect::<Vec<_>>()
             .join("\n  ")
     };
-    match text.rfind(HINT_BREAK) {
+    let rendered = match text.rfind(HINT_BREAK) {
         Some(at) => format!(
             "{}{HINT_BREAK}{}",
             escape(&text[..at]),
             escape(&text[at + HINT_BREAK.len()..])
         ),
         None => escape(text),
-    }
+    };
+    debug_assert!(text.is_empty() || !rendered.is_empty());
+    rendered
 }
 
 /// Imperative shell: prints recovery suggestions to stderr.

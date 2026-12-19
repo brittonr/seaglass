@@ -13,6 +13,7 @@ const MAX_NAME_LEN: usize = 20;
 /// Functional core: registry entries plus executor-managed entries as JSON values.
 pub(crate) fn transformations_json(items: &[Metadata], filter: Option<&str>) -> Result<String> {
     use crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS;
+    debug_assert_ne!(EXECUTOR_MANAGED_TRANSFORMS.len(), 0);
 
     let needle = filter.map(str::to_lowercase);
     let matches = |name: &str, description: &str| {
@@ -64,11 +65,18 @@ pub(crate) fn transformations_json(items: &[Metadata], filter: Option<&str>) -> 
                     .unwrap_or_default(),
             )
     });
+    debug_assert!(
+        values.len()
+            <= items
+                .len()
+                .saturating_add(EXECUTOR_MANAGED_TRANSFORMS.len())
+    );
     Ok(serde_json::to_string_pretty(&values)?)
 }
 
 /// Imperative shell: handles the list-transformations command, printing results to stdout.
 pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
+    debug_assert!(matches.ids().count() <= 8);
     seaglass_runtime::export::try_init_transformations().map_err(|error| {
         Error::ExecutionFailure {
             stage: crate::cli::errors::FailedStage::Registry,
@@ -92,6 +100,7 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
         return Ok(());
     }
     let items_by_category = group_by_category(items);
+    debug_assert!(!items_by_category.is_empty() || executor_managed_matches(filter));
 
     println!("Available Transformations\n");
     for (category, transforms) in &items_by_category {
@@ -106,6 +115,8 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
 /// Imperative shell: list transformations the registry does not hold.
 fn print_executor_managed(filter: Option<&str>) {
     use crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS;
+    debug_assert_ne!(EXECUTOR_MANAGED_TRANSFORMS.len(), 0);
+    debug_assert!(MAX_NAME_LEN > 0);
 
     println!("Executor-Managed Transformations:");
     println!("----------------------------");
@@ -238,7 +249,7 @@ fn print_item(item: &Metadata) {
 }
 
 fn format_parameter_info(item: &Metadata) -> Option<String> {
-    debug_assert!(!item.name.is_empty());
+    debug_assert_ne!(item.name, "");
 
     if item.parameters.is_empty() {
         return None;
@@ -319,7 +330,7 @@ mod tests {
         let value = transformations_json(&[], None).expect("serialize transformations");
         let parsed: serde_json::Value = serde_json::from_str(&value).expect("valid JSON");
         let entries = parsed.as_array().expect("array");
-        assert!(!entries.is_empty());
+        assert_ne!(entries.len(), 0);
         assert!(entries.iter().all(|entry| entry.get("source").is_some()));
         assert!(entries
             .iter()

@@ -58,7 +58,7 @@ fn every_executable_manifest_entry_produces_accepted_evidence() {
         manifest.source_manifest,
         "docs/example-fixture-coverage.ncl"
     );
-    assert!(!manifest.entries.is_empty());
+    assert_ne!(manifest.entries.len(), 0);
 
     let is_injecting_mismatch =
         std::env::var(INJECT_MISMATCH_ENV).is_ok_and(|value| value == INJECT_MISMATCH_VALUE);
@@ -104,8 +104,9 @@ fn every_executable_manifest_entry_produces_accepted_evidence() {
     if is_injecting_mismatch && !has_injected_mismatch {
         failures.push("controlled mismatch was not injected".to_string());
     }
-    assert!(
-        failures.is_empty(),
+    assert_eq!(
+        failures.len(),
+        0,
         "proof-carrying example execution failures:\n{}",
         failures.join("\n")
     );
@@ -114,14 +115,20 @@ fn every_executable_manifest_entry_produces_accepted_evidence() {
 #[test]
 fn output_exact_rejects_mutated_public_runner_output() {
     let root = project_root();
-    let text = read_text(&root.join(GENERATED_MANIFEST), "read proof fixture manifest");
+    let text = read_text(
+        &root.join(GENERATED_MANIFEST),
+        "read proof fixture manifest",
+    );
     let manifest: Manifest = must_ok(serde_json::from_str(&text), "parse proof fixture manifest");
     let raw = manifest
         .entries
         .into_iter()
         .find(|entry| entry.pipeline_path == "examples/audit-receipts/pipeline.ncl")
         .expect("audit output-exact fixture");
-    must_ok(verify_identities(&root, &raw), "verify audit fixture identities");
+    must_ok(
+        verify_identities(&root, &raw),
+        "verify audit fixture identities",
+    );
     let spec = ParsedFixtureSpec::parse(raw).expect("audit fixture parses");
     let observed = execute_and_observe(&root, &spec, true).expect("run and mutate audit output");
     assert_eq!(observed.exit_code, spec.expected_exit());
@@ -341,8 +348,8 @@ fn proof_manifest_mutations_fail_with_stable_classes() {
         .find(|entry| entry.pipeline_path == "examples/parameterized.ncl")
         .cloned()
         .expect("parameterized fixture entry");
-    let parameterized = ParsedFixtureSpec::parse(parameterized_raw)
-        .expect("parameterized fixture spec parses");
+    let parameterized =
+        ParsedFixtureSpec::parse(parameterized_raw).expect("parameterized fixture spec parses");
     assert_eq!(parameterized.required_nodes(), ["node_1", "node_2"]);
     let missing_second_node = FixtureObservation {
         exit_code: 0,
@@ -353,15 +360,21 @@ fn proof_manifest_mutations_fail_with_stable_classes() {
     };
     assert_eq!(
         classify_fixture_observation(&parameterized, &missing_second_node),
-        Err(seaglass_runtime_fixtures::proof::FixtureEvidenceError::RequiredNodeMissing(
-            "node_2".to_string()
-        ))
+        Err(
+            seaglass_runtime_fixtures::proof::FixtureEvidenceError::RequiredNodeMissing(
+                "node_2".to_string()
+            )
+        )
     );
 
     let validation_raw = manifest
         .entries
         .iter()
-        .find(|entry| entry.pipeline_path.ends_with("validation_modes_example.ncl"))
+        .find(|entry| {
+            entry
+                .pipeline_path
+                .ends_with("validation_modes_example.ncl")
+        })
         .cloned()
         .expect("validation modes entry");
     let validation_spec = ParsedFixtureSpec::parse(validation_raw).expect("validation spec");
@@ -372,10 +385,12 @@ fn proof_manifest_mutations_fail_with_stable_classes() {
         output_digest: None,
         diagnostic: None,
     };
-    assert!(classify_fixture_observation(&validation_spec, &missing_validation)
-        .expect_err("successful exit without declared observations must fail")
-        .to_string()
-        .contains("validation mode"));
+    assert!(
+        classify_fixture_observation(&validation_spec, &missing_validation)
+            .expect_err("successful exit without declared observations must fail")
+            .to_string()
+            .contains("validation mode")
+    );
     let zero_warnings = FixtureObservation {
         exit_code: 0,
         reached_nodes: validation_spec.required_nodes().to_vec(),
@@ -417,8 +432,10 @@ fn proof_manifest_mutations_fail_with_stable_classes() {
         output_digest: None,
         diagnostic: Some("unrelated failure".to_string()),
     };
-    assert!(classify_fixture_observation(&diagnostic_spec, &wrong_diagnostic)
-        .expect_err("wrong expected diagnostic must fail")
-        .to_string()
-        .contains("diagnostic mismatch"));
+    assert!(
+        classify_fixture_observation(&diagnostic_spec, &wrong_diagnostic)
+            .expect_err("wrong expected diagnostic must fail")
+            .to_string()
+            .contains("diagnostic mismatch")
+    );
 }

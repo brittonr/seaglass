@@ -14,7 +14,7 @@ pub(crate) fn decode_provider_dataframe(
     limits: seaglass_registry_model::AbiLimits,
     role_label: &str,
 ) -> Result<polars::prelude::DataFrame, crate::executor::ExecutorError> {
-    debug_assert!(!role_label.is_empty());
+    debug_assert_ne!(role_label.len(), 0);
     debug_assert!(limits.max_payload_bytes > 0);
     seaglass_registry_model::validate_data_plane_payload(payload, limits)
         .map_err(|error| crate::executor::ExecutorError::BoundaryViolation(error.message))?;
@@ -49,7 +49,7 @@ fn validate_decoded_frame(
     limits: seaglass_registry_model::AbiLimits,
     role_label: &str,
 ) -> Result<(), crate::executor::ExecutorError> {
-    debug_assert!(!role_label.is_empty());
+    debug_assert_ne!(role_label.len(), 0);
     debug_assert!(limits.max_payload_bytes > 0);
     let height = super::second::usize_to_u64(frame.height())?;
     let estimated_bytes = super::second::usize_to_u64(frame.estimated_size())?;

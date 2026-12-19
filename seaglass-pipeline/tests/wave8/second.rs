@@ -17,7 +17,7 @@ impl seaglass_registry_model::ProviderEndpointDispatcher for crate::first::TestF
             seaglass_pipeline::provider_execution::dataframe_to_table_schema(&frame);
         let output = crate::fourth::build_payload(&frame, bytes, data_hash.clone())?;
         let receipt = crate::fourth::build_source_receipt(request, data_hash)?;
-        debug_assert!(!receipt.operation.is_empty());
+        debug_assert_ne!(receipt.operation.len(), 0);
         debug_assert!(output.byte_count > 0);
         Ok(seaglass_registry_model::SourceResponse {
             output,
@@ -32,7 +32,7 @@ impl seaglass_registry_model::ProviderEndpointDispatcher for crate::first::TestF
     ) -> Result<seaglass_registry_model::SinkResponse, seaglass_registry_model::ProviderDispatchError>
     {
         assert_eq!(request.input.format, self.preferred_format);
-        debug_assert!(!request.provider.is_empty());
+        debug_assert_ne!(request.provider.len(), 0);
         let hashed_params = crate::first::params_hash(&request.params)?;
         let output_hash = blake3::hash(
             format!("verdict:{}:{}", request.input.data_hash, hashed_params).as_bytes(),
@@ -131,7 +131,7 @@ impl seaglass_registry_model::ProviderEndpointDispatcher for crate::first::TestF
             output_hash,
             self.should_fail_transform,
         )?;
-        debug_assert!(!receipt.diagnostics.is_empty());
+        debug_assert_ne!(receipt.diagnostics.len(), 0);
         Ok(seaglass_registry_model::TransformResponse {
             output,
             output_schema,

@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 
 pub(crate) fn render(args: super::ColumnArgs) -> Element {
-    debug_assert!(!args.type_name.is_empty());
+    debug_assert_ne!(args.type_name.len(), 0);
     debug_assert!(args.available_columns.len() <= args.available_columns.capacity());
 
     let has_error = super::model::has_error(&(args.validation_error)());

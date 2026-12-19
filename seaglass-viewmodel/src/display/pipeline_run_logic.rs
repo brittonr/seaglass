@@ -690,7 +690,10 @@ mod tests {
     }
 
     fn make_named_node(fixture: NamedNodeFixture<'_>) -> Node {
-        let mut node = Node::new((fixture.id).try_into().expect("valid fixture ID"), fixture.name);
+        let mut node = Node::new(
+            (fixture.id).try_into().expect("valid fixture ID"),
+            fixture.name,
+        );
         node.execution_state = fixture.state;
         node
     }

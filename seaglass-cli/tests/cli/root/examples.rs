@@ -12,7 +12,8 @@ const GETTING_STARTED_OUTPUT_FILE: &str = "customer-cleanup-output.csv";
 const TRUE_E2E_DEMO_OUTPUT_ROOT: &str = ".seaglass-test-tmp/true-e2e-demo-cli";
 const TRUE_E2E_DEMO_PIPELINE: &str = "examples/true-e2e-demo/pipeline.ncl";
 const TRUE_E2E_DEMO_VALIDATIONS: &str = "examples/true-e2e-demo/validations.ncl";
-const TRUE_E2E_DEMO_CANONICAL_VALIDATIONS: &str = "seaglass-config-nickel/src/stdlib/validations.ncl";
+const TRUE_E2E_DEMO_CANONICAL_VALIDATIONS: &str =
+    "seaglass-config-nickel/src/stdlib/validations.ncl";
 const TRUE_E2E_DEMO_CANONICAL_VALIDATIONS_IMPORT: &str =
     "../../seaglass-config-nickel/src/stdlib/validations.ncl";
 const TRUE_E2E_DEMO_EXPECTED_OUTPUT: &str = "examples/true-e2e-demo/expected-output.csv";
@@ -63,7 +64,7 @@ impl std::fmt::Display for OutputComparisonError {
 
 #[test]
 fn root_pipeline_examples_execute_successfully() {
-    debug_assert!(!RUNNABLE_ROOT_EXAMPLES.is_empty());
+    debug_assert_ne!(RUNNABLE_ROOT_EXAMPLES.len(), 0);
 
     let mut failures = Vec::with_capacity(RUNNABLE_ROOT_EXAMPLES.len());
     for name in RUNNABLE_ROOT_EXAMPLES {
@@ -73,8 +74,9 @@ fn root_pipeline_examples_execute_successfully() {
         }
     }
 
-    assert!(
-        failures.is_empty(),
+    assert_eq!(
+        failures.len(),
+        0,
         "root examples should execute successfully:\n{}",
         failures.join("\n")
     );
@@ -196,7 +198,10 @@ fn typed_join_keys_execute_and_invalid_keys_fail_closed() {
         "mismatched join keys must fail authored graph validation"
     );
     let diagnostic = String::from_utf8_lossy(&mismatched.stderr);
-    assert!(diagnostic.contains("left_on") && diagnostic.contains("right_on"), "{diagnostic}");
+    assert!(
+        diagnostic.contains("left_on") && diagnostic.contains("right_on"),
+        "{diagnostic}"
+    );
     assert!(!output.exists(), "failed join must not write output");
 
     let (non_string, output) = run("non-string", NON_STRING_KEY);
@@ -508,9 +513,9 @@ fn assert_demo_report_matches_expected(report: &serde_json::Value, expected: &se
 }
 
 fn run_root_example(name: &str) -> std::process::Output {
-    debug_assert!(!name.is_empty());
+    debug_assert_ne!(name, "");
     debug_assert!(name.ends_with(".ncl"));
-    debug_assert!(!ROOT_EXAMPLE_OUTPUT_ROOT.is_empty());
+    debug_assert_ne!(ROOT_EXAMPLE_OUTPUT_ROOT, "");
 
     let root = project_root();
     let ncl = root.join("examples").join(name);
@@ -546,7 +551,7 @@ fn run_root_example(name: &str) -> std::process::Output {
 }
 
 fn format_failure(name: &str, output: &std::process::Output) -> String {
-    debug_assert!(!name.is_empty());
+    debug_assert_ne!(name, "");
 
     format!(
         "{name}: status={:?}\nstdout:\n{}\nstderr:\n{}",

@@ -45,8 +45,9 @@ pub fn rename_column_static_native_metadata() -> TransformationMetadata {
 pub fn schema_transform_plan_for_transformation(
     transformation: &Transformation,
 ) -> Result<TransformPlan, ExecutorError> {
-    debug_assert!(
-        !transformation.type_name.as_str().trim().is_empty(),
+    debug_assert_ne!(
+        transformation.type_name.as_str().trim().len(),
+        0,
         "schema transformation type must not be empty"
     );
 
@@ -269,8 +270,9 @@ fn admit_data_plane_payload(
         policy.limits.max_payload_bytes > 0,
         "payload byte limit must be nonzero"
     );
-    debug_assert!(
-        !policy.allowed_capabilities.is_empty(),
+    debug_assert_ne!(
+        policy.allowed_capabilities.len(),
+        0,
         "host data-plane policy must declare capabilities"
     );
 
@@ -498,8 +500,9 @@ fn resolve_remove(
     columns: &[PlSmallStr],
     columns_to_remove: &[String],
 ) -> Result<SchemaStepEffect, ExecutorError> {
-    debug_assert!(
-        !columns_to_remove.is_empty(),
+    debug_assert_ne!(
+        columns_to_remove.len(),
+        0,
         "remove-columns plan should include at least one column"
     );
 

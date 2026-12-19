@@ -421,7 +421,7 @@ pub fn validate_task_layout_plan(
     plan: &TaskLayoutPlan,
     available_panels: &[&str],
 ) -> Result<(), TaskLayoutError> {
-    debug_assert!(!available_panels.is_empty());
+    debug_assert_ne!(available_panels.len(), 0);
     debug_assert_eq!(plan.zones.len(), PLAN_ZONE_COUNT);
 
     for zone in plan.zones {
@@ -530,7 +530,7 @@ fn split_node(
     first: LayoutNode,
     second: LayoutNode,
 ) -> LayoutNode {
-    debug_assert!(!id.is_empty());
+    debug_assert_ne!(id.len(), 0);
     debug_assert!(ratio.is_finite());
 
     LayoutNode::Split {
@@ -543,8 +543,8 @@ fn split_node(
 }
 
 fn zone_node(plan: &TaskLayoutZonePlan) -> LayoutNode {
-    debug_assert!(!plan.legacy_name.is_empty());
-    debug_assert!(!plan.panels.is_empty());
+    debug_assert_ne!(plan.legacy_name.len(), 0);
+    debug_assert_ne!(plan.panels.len(), 0);
     debug_assert!(plan.panels.contains(&plan.active_panel));
 
     let mut content = ZoneContent::new();

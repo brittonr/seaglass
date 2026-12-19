@@ -76,8 +76,8 @@ pub(crate) fn read_pipeline_source_detailed(
     host: &EndpointCapability,
     options: &crate::executor::ExecutionOptions,
 ) -> Result<(polars::prelude::DataFrame, ProviderReceipt), super::first::ProviderSourceError> {
-    debug_assert!(!endpoint.provider().is_empty());
-    debug_assert!(!endpoint.endpoint().is_empty());
+    debug_assert_ne!(endpoint.provider().len(), 0);
+    debug_assert_ne!(endpoint.endpoint().len(), 0);
     let projection = if super::projection::options_allow_column_skipping(options) {
         crate::provider_boundary::resolve_pipeline_source(
             &*host.0,
@@ -109,8 +109,8 @@ pub(crate) fn read_source_detailed_with_projection(
     host: &EndpointCapability,
     projected_columns: Option<Vec<String>>,
 ) -> Result<(polars::prelude::DataFrame, ProviderReceipt), super::first::ProviderSourceError> {
-    debug_assert!(!endpoint.provider().is_empty());
-    debug_assert!(!endpoint.endpoint().is_empty());
+    debug_assert_ne!(endpoint.provider().len(), 0);
+    debug_assert_ne!(endpoint.endpoint().len(), 0);
     let policy = host.0.endpoint_policy_for_provider(endpoint.provider());
     let mut resolved = crate::provider_boundary::resolve_pipeline_source(
         &*host.0,

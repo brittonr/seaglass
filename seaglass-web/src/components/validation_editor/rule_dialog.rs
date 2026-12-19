@@ -88,8 +88,8 @@ fn init_from_rule(args: InitRuleArgs) {
         mut custom_expression,
     } = args;
     if let Some(existing) = rule.as_ref() {
-        debug_assert!(!existing.id.is_empty());
-        debug_assert!(!existing.column.is_empty());
+        debug_assert_ne!(existing.id.len(), 0);
+        debug_assert_ne!(existing.column.len(), 0);
     }
 
     use_effect(move || {

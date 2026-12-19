@@ -320,8 +320,8 @@ fn analyze_multiple_columns() {
     if !analyze_or_return(&mut engine, &data_frame, ANALYZE_CONTEXT_MULTI) {
         return;
     }
-    assert!(engine.get_required_conversions(COLUMN_NAME).is_empty());
-    assert!(engine.get_required_conversions(COLUMN_VALUE).is_empty());
+    assert_eq!(engine.get_required_conversions(COLUMN_NAME).len(), 0);
+    assert_eq!(engine.get_required_conversions(COLUMN_VALUE).len(), 0);
 }
 
 #[test]

@@ -20,21 +20,6 @@ use seaglass_types::pipeline::{NodeRoleFacts, NodeRoleMetadata, NodeRolePlan};
 use super::materialization::MaterializationPolicy;
 use super::{ExecutionOptions, ExecutorError};
 
-const SOURCE_BOUNDED_FORMAT_CSV: &str = "csv";
-const SOURCE_BOUNDED_STREAMING_SUPPORTED_REASON: &str =
-    "csv source to csv sink supports source-bounded streaming";
-const SOURCE_BOUNDED_CSV_XML_REASON: &str =
-    "csv source to generated XML sink supports source-bounded streaming";
-const SOURCE_BOUNDED_CSV_XLSX_REASON: &str =
-    "csv source to XLSX sink supports source-bounded streaming";
-const SOURCE_BOUNDED_NDJSON_SUPPORTED_REASON: &str =
-    "explicit NDJSON source to NDJSON sink supports source-bounded streaming";
-const SOURCE_BOUNDED_PARQUET_SUPPORTED_REASON: &str =
-    "Parquet source to Parquet sink supports row-group-bounded streaming";
-const STREAMING_NOT_REQUESTED_REASON: &str = "streaming was not requested or selected";
-/// Smallest DAG group that can benefit from parallel scheduling.
-const MIN_PARALLEL_GROUP_NODES: usize = 2;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchedulerPolicy {
     Sequential,
@@ -316,18 +301,18 @@ fn validate_chunk_row_count(
 }
 
 #[derive(Debug, Default)]
-struct PipelineFeatures {
-    retained_output_keys: HashSet<String>,
-    additional_edges: Vec<(String, String)>,
-    required_table_source_ids: HashSet<String>,
-    barrier_node_ids: HashSet<String>,
-    has_join_source: bool,
-    has_unmatched_branching: bool,
-    has_cross_node_dependencies: bool,
-    streaming_incompatible_transforms: Vec<String>,
+pub(super) struct PipelineFeatures {
+    pub(super) retained_output_keys: HashSet<String>,
+    pub(super) additional_edges: Vec<(String, String)>,
+    pub(super) required_table_source_ids: HashSet<String>,
+    pub(super) barrier_node_ids: HashSet<String>,
+    pub(super) has_join_source: bool,
+    pub(super) has_unmatched_branching: bool,
+    pub(super) has_cross_node_dependencies: bool,
+    pub(super) streaming_incompatible_transforms: Vec<String>,
     /// `'rule' on node 'id'` for each evaluated rule that calls an aggregate function.
-    streaming_incompatible_validations: Vec<String>,
-    capability_gaps: Vec<String>,
+    pub(super) streaming_incompatible_validations: Vec<String>,
+    pub(super) capability_gaps: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1247,279 +1232,11 @@ fn record_input_source(source: &crate::InputSource, features: &mut PipelineFeatu
 
 /// Functional core: choose the scheduler requested by the caller's parallel options.
 ///
-/// `enable_parallel` forces a parallel request; otherwise an enabled `ParallelConfig`
-/// requests it only when some DAG group reaches `min_nodes_for_parallel`. The config
-/// also carries the thread cap and the per-group minimum the scheduler enforces.
-fn requested_scheduler(options: &ExecutionOptions, groups: &[NodeGroup]) -> SchedulerPolicy {
-    let config = options.parallel_config.as_ref();
-    let min_group_nodes = config
-        .and_then(|config| usize::try_from(config.min_nodes_for_parallel).ok())
-        .map_or(MIN_PARALLEL_GROUP_NODES, |min| {
-            min.max(MIN_PARALLEL_GROUP_NODES)
-        });
-    let has_eligible_group = groups
-        .iter()
-        .any(|group| group.can_parallelize && group.node_ids.len() >= min_group_nodes);
-    let is_requested = options.enable_parallel
-        || config.is_some_and(|config| config.enabled && has_eligible_group);
-    if !is_requested {
-        return SchedulerPolicy::Sequential;
-    }
-
-    let max_threads = config
-        .and_then(|config| config.max_threads)
-        .and_then(|threads| usize::try_from(threads).ok())
-        .and_then(NonZeroUsize::new);
-    SchedulerPolicy::Parallel {
-        max_threads,
-        min_group_nodes,
-    }
-}
-
-fn requested_streaming(
-    options: &ExecutionOptions,
-    facts: &ExecutionFacts,
-    input_data_provided: bool,
-) -> StreamingRequestPolicy {
-    // A configured file's size cannot auto-select streaming for an overriding frame.
-    let file_size_bytes = if input_data_provided {
-        None
-    } else {
-        facts.first_input_file_size_bytes
-    };
-    decide_streaming_request_policy(
-        StreamingRequestFacts::new(options.enable_streaming, file_size_bytes),
-        options.streaming_config.as_ref(),
-    )
-}
-
-fn select_streaming_mode(
-    pipeline: &Pipeline,
-    options: &ExecutionOptions,
-    request: StreamingRequestPolicy,
-    features: &PipelineFeatures,
-    input_data_provided: bool,
-) -> StreamingModeSelection {
-    if request == StreamingRequestPolicy::None {
-        return StreamingModeSelection {
-            mode: StreamingExecutionMode::Memory,
-            reason: STREAMING_NOT_REQUESTED_REASON.to_string(),
-        };
-    }
-    if !input_data_provided && pipeline.io.input_format.as_str() == "excel" {
-        return StreamingModeSelection {
-            mode: StreamingExecutionMode::Memory,
-            reason: "streaming execution is not supported for Excel source files".to_string(),
-        };
-    }
-    if let Some(reason) = unsupported_streaming_reason(features) {
-        return StreamingModeSelection {
-            mode: StreamingExecutionMode::Memory,
-            reason,
-        };
-    }
-
-    if let Some(reason) = source_bounded_streaming_rejection(
-        pipeline,
-        options,
-        request,
-        features,
-        input_data_provided,
-    ) {
-        return StreamingModeSelection {
-            mode: StreamingExecutionMode::ChunkedOutputCompatibility,
-            reason: format!(
-                "{reason}; chunked-output compatibility materializes the complete input and result in memory"
-            ),
-        };
-    }
-
-    StreamingModeSelection {
-        mode: StreamingExecutionMode::SourceBounded,
-        reason: match (
-            pipeline.io.input_format.as_str(),
-            pipeline.io.output_format.as_str(),
-        ) {
-            ("json", _) => SOURCE_BOUNDED_NDJSON_SUPPORTED_REASON,
-            ("parquet", _) => SOURCE_BOUNDED_PARQUET_SUPPORTED_REASON,
-            ("csv", "xml") => SOURCE_BOUNDED_CSV_XML_REASON,
-            ("csv", "excel") => SOURCE_BOUNDED_CSV_XLSX_REASON,
-            _ => SOURCE_BOUNDED_STREAMING_SUPPORTED_REASON,
-        }
-        .to_string(),
-    }
-}
-
-fn source_bounded_streaming_rejection(
-    pipeline: &Pipeline,
-    options: &ExecutionOptions,
-    request: StreamingRequestPolicy,
-    features: &PipelineFeatures,
-    input_data_provided: bool,
-) -> Option<String> {
-    if request == StreamingRequestPolicy::None {
-        return Some(STREAMING_NOT_REQUESTED_REASON.to_string());
-    }
-    if input_data_provided {
-        return Some(
-            "supplied in-memory input cannot use source-bounded file streaming".to_string(),
-        );
-    }
-    if options.enable_cache {
-        return Some("source-bounded streaming does not yet support cache replay".to_string());
-    }
-    if options.track_memory {
-        return Some("source-bounded streaming does not yet support memory tracking".to_string());
-    }
-    if pipeline.io.input_files().len() != 1 {
-        return Some("source-bounded streaming requires exactly one file input".to_string());
-    }
-    if pipeline.io.output_file().is_none() {
-        return Some("source-bounded streaming requires a file output sink".to_string());
-    }
-    let input_format = pipeline.io.input_format.as_str();
-    let output_format = pipeline.io.output_format.as_str();
-    if input_format == "parquet" || output_format == "parquet" {
-        if input_format != "parquet" || output_format != "parquet" {
-            return Some(
-                "source-bounded Parquet requires a matching Parquet source and sink".to_string(),
-            );
-        }
-    }
-    if input_format == "json" && output_format == "json" {
-        let input = pipeline
-            .io
-            .input_files()
-            .first()
-            .expect("one file checked above");
-        let output = pipeline.io.output_file().expect("file sink checked above");
-        if !is_explicit_ndjson_path(input) || !is_explicit_ndjson_path(output) {
-            return Some(
-                "source-bounded JSON requires explicit .jsonl/.ndjson source and sink paths; .json keeps array-document compatibility semantics"
-                    .to_string(),
-            );
-        }
-    } else if input_format != "parquet" && input_format != SOURCE_BOUNDED_FORMAT_CSV {
-        return Some(
-            "source-bounded streaming supports only CSV, Parquet, or explicit .jsonl/.ndjson source files"
-                .to_string(),
-        );
-    } else if input_format == SOURCE_BOUNDED_FORMAT_CSV
-        && !matches!(output_format, SOURCE_BOUNDED_FORMAT_CSV | "xml" | "excel")
-    {
-        return Some("source-bounded CSV requires CSV, generated XML, or XLSX sink".to_string());
-    }
-    if !features.barrier_node_ids.is_empty() {
-        return Some(
-            "source-bounded streaming does not yet support barrier transformations".to_string(),
-        );
-    }
-    None
-}
-
-pub(crate) fn is_explicit_ndjson_path(path: &str) -> bool {
-    std::path::Path::new(path)
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("jsonl") || extension.eq_ignore_ascii_case("ndjson")
-        })
-}
-
-fn capability_gap_reason(context: &str, features: &PipelineFeatures) -> String {
-    debug_assert!(
-        !context.trim().is_empty(),
-        "capability gap context is required"
-    );
-    debug_assert!(
-        !features.capability_gaps.is_empty(),
-        "capability gap reason requires at least one gap"
-    );
-
-    format!(
-        "{context} requires planner capability metadata: {}",
-        features.capability_gaps.join("; ")
-    )
-}
-
-fn unsupported_streaming_reason(features: &PipelineFeatures) -> Option<String> {
-    debug_assert!(
-        features
-            .streaming_incompatible_transforms
-            .iter()
-            .all(|name| !name.is_empty()),
-        "streaming-incompatible transform names must be non-empty"
-    );
-    debug_assert!(
-        features
-            .barrier_node_ids
-            .iter()
-            .all(|node_id| !node_id.is_empty()),
-        "streaming barrier node ids must be non-empty"
-    );
-
-    if features.has_join_source {
-        return Some("streaming execution does not yet preserve join_source semantics".to_string());
-    }
-    if features.has_unmatched_branching {
-        return Some(
-            "streaming execution does not yet preserve ConditionalSplit unmatched routing"
-                .to_string(),
-        );
-    }
-    if !features.capability_gaps.is_empty() {
-        return Some(capability_gap_reason("streaming execution", features));
-    }
-    if features.has_cross_node_dependencies {
-        return Some(
-            "streaming execution does not yet preserve additional table dependency semantics"
-                .to_string(),
-        );
-    }
-    if !features.streaming_incompatible_transforms.is_empty() {
-        if features.streaming_incompatible_transforms.len() == 1 {
-            return Some(format!(
-                "Transformation '{}' is not compatible with streaming mode",
-                features.streaming_incompatible_transforms[0]
-            ));
-        }
-        let transforms = features.streaming_incompatible_transforms.join(", ");
-        return Some(format!(
-            "Transformations [{transforms}] are not compatible with streaming mode"
-        ));
-    }
-    if let Some(rule) = features.streaming_incompatible_validations.first() {
-        return Some(format!(
-            "Validation {rule} calls an aggregate function (SUM, COUNT, AVG, MIN, MAX, ...), \
-             which needs the whole table, but streaming evaluates rules one chunk at a time"
-        ));
-    }
-    None
-}
-
-fn effective_materialization(
-    options: &ExecutionOptions,
-    sink: SinkPolicy,
-) -> MaterializationPolicy {
-    match sink {
-        SinkPolicy::StreamingFile => non_streaming_materialization(options),
-        SinkPolicy::Memory | SinkPolicy::NativeFile | SinkPolicy::ProviderEndpoint => {
-            if options.enable_streaming {
-                non_streaming_materialization(options)
-            } else {
-                MaterializationPolicy::from_options(options)
-            }
-        }
-    }
-}
-
-fn non_streaming_materialization(options: &ExecutionOptions) -> MaterializationPolicy {
-    if options.track_memory || options.enable_cache || !options.fully_lazy_execution {
-        MaterializationPolicy::Eager
-    } else {
-        MaterializationPolicy::Checkpoint
-    }
-}
+use super::pure::routing::{
+    capability_gap_reason, effective_materialization, requested_scheduler, requested_streaming,
+    select_streaming_mode, unsupported_streaming_reason, STREAMING_NOT_REQUESTED_REASON,
+};
+pub(crate) use super::pure::streamguard::is_explicit_ndjson_path;
 
 #[cfg(test)]
 mod tests {

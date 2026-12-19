@@ -111,3 +111,100 @@ jobs:
           cargo test --locked \
             -p seaglass-datalog-analysis \
             -p seaglass-daemon
+
+  pipeline-and-cli:
+    name: Pipeline & CLI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero SSH git URLs in Cargo.lock
+        run: |
+          if grep -n 'git+ssh://' Cargo.lock; then
+            echo "Found forbidden SSH git dependency in Cargo.lock" >&2
+            exit 1
+          fi
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: pipeline-cli
+
+      - name: Clippy on pipeline and CLI crates
+        run: |
+          cargo clippy --locked --no-deps \
+            -p seaglass-pipeline \
+            -p seaglass-cli \
+            --lib --bins -- -D warnings
+
+      - name: Test CLI binaries
+        run: |
+          cargo test --locked -p seaglass-cli --bins
+
+      - name: Test pipeline streaming and wave suites
+        run: |
+          cargo test --locked \
+            -p seaglass-pipeline \
+            --test oocstreaming \
+            --test wave12 \
+            --test wave16
+
+  ui-and-web-wasm:
+    name: UI, Web & WASM Target
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify zero SSH git URLs in Cargo.lock
+        run: |
+          if grep -n 'git+ssh://' Cargo.lock; then
+            echo "Found forbidden SSH git dependency in Cargo.lock" >&2
+            exit 1
+          fi
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+
+      - name: Install Rust toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ui-web-wasm
+
+      - name: Clippy on UI and Web crates
+        run: |
+          cargo clippy --locked --no-deps \
+            -p seaglass-ui \
+            -p seaglass-web \
+            --lib --tests -- -D warnings
+
+      - name: Test UI and Web crates
+        run: |
+          cargo test --locked \
+            -p seaglass-ui \
+            -p seaglass-web
+
+      - name: Check Web crate for wasm32-unknown-unknown
+        run: |
+          cargo check --locked \
+            -p seaglass-web \
+            --target wasm32-unknown-unknown

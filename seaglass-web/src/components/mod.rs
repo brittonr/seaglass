@@ -18,6 +18,7 @@ pub mod sql_autocomplete;
 pub mod sql_query_editor;
 
 pub mod aggregation_builder;
+pub mod charts;
 pub mod config_panel;
 pub mod nickel_preview;
 pub mod processports;

@@ -94,13 +94,9 @@ pub(crate) fn csv_read_options_with_delimiter(has_header: bool, delimiter: u8) -
 const BYTES_PER_KIBIBYTE: u64 = 1024;
 const KIBIBYTES_PER_MEBIBYTE: u64 = 1024;
 const DEFAULT_WHOLE_FILE_READ_LIMIT_MIB: u64 = 64;
-/// Reads as prose in the operator message: `<missing>`/`<absent>` sentinels used to leak into
-/// `expected Int64, found <absent>`.
-const NO_SUCH_COLUMN_SCHEMA_VALUE: &str = "no such column";
-
 /// Bytes read from the start of a CSV source to resolve its column names
 /// before a projected load.
-const CSV_PROJECTION_PROBE_BYTES: usize = 1 << 20;
+pub(super) const CSV_PROJECTION_PROBE_BYTES: usize = 1 << 20;
 
 /// Which source columns the eager CSV/Parquet readers load.
 #[derive(Clone, Copy)]
@@ -311,54 +307,23 @@ pub(crate) fn validate_structured_selectors(
     xml_row_path: bool,
     xml_column_paths: bool,
 ) -> Result<(), ExecutorError> {
-    for (label, expected, row, columns) in [
-        (
-            "JSON row pointer and column paths",
-            "JSON",
-            json_row_pointer,
-            json_column_paths,
-        ),
-        (
-            "XML row path and column paths",
-            "XML",
-            xml_row_path,
-            xml_column_paths,
-        ),
-    ] {
-        if !row && !columns {
-            continue;
-        }
-        if !input_format.eq_ignore_ascii_case(expected) {
-            return Err(ExecutorError::Configuration(format!(
-                "{label} apply only to a {expected} input format, but this pipeline reads {input_format}"
-            )));
-        }
-        if !row || !columns {
-            return Err(ExecutorError::Configuration(format!(
-                "{label} must be supplied together"
-            )));
-        }
-    }
-    Ok(())
+    super::pure::admission::validate_structured_selectors(
+        input_format,
+        super::pure::admission::StructuredSelectorFlags {
+            has_json_row_pointer: json_row_pointer,
+            has_json_column_paths: json_column_paths,
+            has_xml_row_path: xml_row_path,
+            has_xml_column_paths: xml_column_paths,
+        },
+    )
 }
 
-/// Validate the static shape of explicit JSON/XML selectors: pointer syntax, the
-/// absolute XML row path, and the column-name maps. The pair and format rules live in
-/// [`validate_structured_selectors`]; these can be checked without reading the file, so
-/// `validate` reports them before a run starts.
-pub(crate) fn validate_selector_syntax(io_config: &IoConfig) -> Result<(), ExecutorError> {
-    if let (Some(pointer), Some(columns)) =
-        (&io_config.json_row_pointer, &io_config.json_column_paths)
-    {
-        seaglass_data_io::records::validate_mapped_json_selectors(pointer, columns)
-            .map_err(|reason| ExecutorError::Configuration(format!("JSON mapping: {reason}")))?;
-    }
-    if let (Some(path), Some(columns)) = (&io_config.xml_row_path, &io_config.xml_column_paths) {
-        seaglass_data_io::markup::validate_mapped_xml_selectors(path, columns)
-            .map_err(|reason| ExecutorError::Configuration(format!("XML mapping: {reason}")))?;
-    }
-    Ok(())
-}
+pub use super::pure::admission::validate_input_file_paths;
+pub(crate) use super::pure::admission::{
+    admit_multi_input_file_set, enforce_whole_file_read_limit, validate_input_path,
+    validate_selector_syntax,
+};
+pub(crate) use super::pure::alignment::append_matching_input_frame;
 
 impl DataLoadConfig {
     /// Functional core: create from IoConfig.
@@ -413,276 +378,10 @@ impl FileLoadPolicy {
     pub fn for_input_files(input_files: &[String]) -> Self {
         let approved_roots = input_files
             .iter()
-            .map(|path| approval_root_for_path(path))
+            .map(|path| super::pure::admission::approval_root_for_path(path))
             .collect();
         Self::new(approved_roots, DEFAULT_WHOLE_FILE_READ_LIMIT_BYTES)
     }
-}
-
-fn approval_root_for_path(file_path: &str) -> PathBuf {
-    let requested = Path::new(file_path);
-    requested
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf()
-}
-
-pub(crate) fn canonicalize_approved_roots(
-    policy: &FileLoadPolicy,
-) -> Result<Vec<PathBuf>, ExecutorError> {
-    policy
-        .approved_roots
-        .iter()
-        .map(|root| {
-            root.canonicalize().map_err(|error| {
-                ExecutorError::IoError(format!(
-                    "Failed to canonicalize approved root '{}': {error}",
-                    root.display()
-                ))
-            })
-        })
-        .collect()
-}
-
-/// Public preflight: refuse an input whose canonical path escapes the approved roots.
-///
-/// The executor builds one policy from the whole input list, so an input may resolve into
-/// another input's directory. Validate that same list once; `seaglass-cli validate` used to
-/// open a symlink and report OK, while the run later withheld a redacted policy failure.
-pub fn validate_input_file_paths(file_paths: &[String]) -> Result<(), String> {
-    let policy = FileLoadPolicy::for_input_files(file_paths);
-    for file_path in file_paths {
-        if validate_input_path(file_path, &policy).is_err() {
-            return Err(format!(
-                "Input path '{}' is outside approved roots",
-                input_file_label(Path::new(file_path))
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn validate_input_path(
-    file_path: &str,
-    policy: &FileLoadPolicy,
-) -> Result<PathBuf, ExecutorError> {
-    if file_path.trim().is_empty() {
-        return Err(ExecutorError::Configuration(
-            "Input path must not be empty".to_string(),
-        ));
-    }
-    ensure_whole_file_read_limit_policy(policy)?;
-
-    debug_assert!(!file_path.trim().is_empty(), "input path must not be empty");
-    debug_assert!(
-        policy.max_whole_file_read_bytes > 0,
-        "whole-file read limit must be positive"
-    );
-
-    let requested = Path::new(file_path);
-    let canonical_path = requested.canonicalize().map_err(|error| {
-        ExecutorError::IoError(format!(
-            "Failed to canonicalize input path '{}': {error}",
-            requested.display()
-        ))
-    })?;
-    let canonical_roots = canonicalize_approved_roots(policy)?;
-
-    if canonical_roots
-        .iter()
-        .any(|approved_root| canonical_path.starts_with(approved_root))
-    {
-        return Ok(canonical_path);
-    }
-
-    Err(ExecutorError::PathNotApproved {
-        path: canonical_path,
-        approved_roots: canonical_roots,
-        label: input_file_label(requested),
-    })
-}
-
-pub(crate) fn enforce_whole_file_read_limit(
-    path: &Path,
-    policy: &FileLoadPolicy,
-) -> Result<u64, ExecutorError> {
-    ensure_whole_file_read_limit_policy(policy)?;
-    let size_bytes = std::fs::metadata(path)
-        .map_err(|error| {
-            ExecutorError::IoError(format!("Failed to stat '{}': {error}", path.display()))
-        })?
-        .len();
-    if size_bytes > policy.max_whole_file_read_bytes {
-        return Err(ExecutorError::WholeFileReadLimitExceeded {
-            path: path.to_path_buf(),
-            size_bytes,
-            limit_bytes: policy.max_whole_file_read_bytes,
-        });
-    }
-    Ok(size_bytes)
-}
-
-fn ensure_whole_file_read_limit_policy(policy: &FileLoadPolicy) -> Result<(), ExecutorError> {
-    if policy.max_whole_file_read_bytes == 0 {
-        return Err(ExecutorError::Configuration(
-            "Whole-file read limit must be positive".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-pub(crate) fn admit_multi_input_file_set(
-    input_files: &[String],
-    policy: &FileLoadPolicy,
-) -> Result<(), ExecutorError> {
-    ensure_whole_file_read_limit_policy(policy)?;
-    let mut aggregate_size_bytes = 0_u64;
-    for input_file in input_files {
-        let approved_path = validate_input_path(input_file, policy)?;
-        let size_bytes = enforce_whole_file_read_limit(&approved_path, policy)?;
-        aggregate_size_bytes = aggregate_size_bytes
-            .checked_add(size_bytes)
-            .ok_or_else(|| ExecutorError::AggregateInputReadLimitExceeded {
-                path: approved_path.clone(),
-                aggregate_size_bytes: u64::MAX,
-                limit_bytes: policy.max_whole_file_read_bytes,
-            })?;
-        if aggregate_size_bytes > policy.max_whole_file_read_bytes {
-            return Err(ExecutorError::AggregateInputReadLimitExceeded {
-                path: approved_path,
-                aggregate_size_bytes,
-                limit_bytes: policy.max_whole_file_read_bytes,
-            });
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn append_matching_input_frame(
-    combined: &mut DataFrame,
-    next: DataFrame,
-    input_file: &str,
-) -> Result<(), ExecutorError> {
-    // A file with no rows carries no column types (the CSV reader infers text for every
-    // column of a header-only file), so it takes the other input's types; its column set
-    // must still match.
-    if combined.height() == 0 && next.height() > 0 {
-        *combined = adopt_column_types(combined, &next)?;
-    }
-    let next = if next.height() == 0 {
-        adopt_column_types(&next, combined)?
-    } else {
-        next
-    };
-    let aligned = align_matching_input_schema(combined, next, input_file)?;
-    let expected_rows =
-        checked_aggregate_row_count(combined.height(), aligned.height(), Path::new(input_file))?;
-    combined.vstack_mut(&aligned).map_err(|error| {
-        ExecutorError::DataLoading(format!(
-            "Failed to concatenate input '{}': {error}",
-            input_file
-        ))
-    })?;
-    debug_assert_eq!(
-        combined.height(),
-        expected_rows,
-        "vertical input concatenation must preserve the checked row total"
-    );
-    Ok(())
-}
-
-/// `empty` (a frame with no rows) with each column cast to the type of the same-named
-/// column of `typed`; columns `typed` lacks keep their type for the schema check to report.
-fn adopt_column_types(empty: &DataFrame, typed: &DataFrame) -> Result<DataFrame, ExecutorError> {
-    debug_assert_eq!(empty.height(), 0);
-    let columns = empty
-        .columns()
-        .iter()
-        .map(|column| match typed.column(column.name().as_str()) {
-            Ok(model) if model.dtype() != column.dtype() => column.cast(model.dtype()),
-            _ => Ok(column.clone()),
-        })
-        .collect::<PolarsResult<Vec<_>>>()?;
-    DataFrame::new(0, columns).map_err(ExecutorError::from)
-}
-
-fn align_matching_input_schema(
-    expected: &DataFrame,
-    actual: DataFrame,
-    input_file: &str,
-) -> Result<DataFrame, ExecutorError> {
-    for expected_column in expected.columns() {
-        let column_name = expected_column.name().as_str();
-        let actual_column = actual.column(column_name).map_err(|_| {
-            input_schema_mismatch(
-                input_file,
-                column_name,
-                schema_dtype_name(expected_column.dtype()),
-                NO_SUCH_COLUMN_SCHEMA_VALUE.to_string(),
-            )
-        })?;
-        if expected_column.dtype() != actual_column.dtype() {
-            return Err(input_schema_mismatch(
-                input_file,
-                column_name,
-                schema_dtype_name(expected_column.dtype()),
-                schema_dtype_name(actual_column.dtype()),
-            ));
-        }
-    }
-    for actual_column in actual.columns() {
-        let column_name = actual_column.name().as_str();
-        if expected.column(column_name).is_err() {
-            return Err(input_schema_mismatch(
-                input_file,
-                column_name,
-                NO_SUCH_COLUMN_SCHEMA_VALUE.to_string(),
-                schema_dtype_name(actual_column.dtype()),
-            ));
-        }
-    }
-
-    let aligned_columns = expected
-        .columns()
-        .iter()
-        .map(|column| actual.column(column.name().as_str()).cloned())
-        .collect::<PolarsResult<Vec<_>>>()?;
-    DataFrame::new(actual.height(), aligned_columns).map_err(ExecutorError::from)
-}
-
-fn input_schema_mismatch(
-    input_file: &str,
-    column: &str,
-    expected: String,
-    actual: String,
-) -> ExecutorError {
-    ExecutorError::InputSchemaMismatch {
-        path: PathBuf::from(input_file),
-        column: column.to_string(),
-        expected,
-        actual,
-    }
-}
-
-fn schema_dtype_name(dtype: &DataType) -> String {
-    format!("{dtype:?}")
-}
-
-fn checked_aggregate_row_count(
-    current_rows: usize,
-    additional_rows: usize,
-    path: &Path,
-) -> Result<usize, ExecutorError> {
-    current_rows.checked_add(additional_rows).ok_or_else(|| {
-        let current_rows = u128::try_from(current_rows).unwrap_or(u128::MAX);
-        let additional_rows = u128::try_from(additional_rows).unwrap_or(u128::MAX);
-        ExecutorError::AggregateInputRowLimitExceeded {
-            path: path.to_path_buf(),
-            requested_rows: current_rows.saturating_add(additional_rows),
-            limit_rows: u128::try_from(usize::MAX).unwrap_or(u128::MAX),
-        }
-    })
 }
 
 /// Trait for loading data - allows dependency injection
@@ -729,8 +428,9 @@ fn load_data_by_format_with_columns(
         .map_err(|error| ExecutorError::UnsupportedFormat(error.to_string()))?;
     ensure_tabular_boundary_supported(&config.format, TabularFileDirection::Source)?;
     let approved_path = validate_input_path(path, policy)?;
-    debug_assert!(
-        !approved_path.as_os_str().is_empty(),
+    debug_assert_ne!(
+        approved_path.as_os_str().len(),
+        0,
         "approved data input path must not be empty"
     );
     debug_assert!(
@@ -793,256 +493,14 @@ fn load_data_by_format_with_columns(
     }
 }
 
-/// Public preflight: refuse a CSV header containing an empty column name.
-///
-/// Every sink (CSV, JSON, Parquet, Excel) rejects an empty output column name, and an empty
-/// CSV header cannot be addressed by a transformation to rename or remove it. The header is
-/// decoded with the same `csv-core` parser as the quoted-header repair.
-pub fn validate_csv_input_header(path: &Path, delimiter: u8) -> Result<(), String> {
-    let label = input_file_label(path);
-    let mut file =
-        std::fs::File::open(path).map_err(|error| format!("Failed to open CSV file: {error}"))?;
-    let mut prefix = Vec::new();
-    file.by_ref()
-        .take(CSV_PROJECTION_PROBE_BYTES as u64)
-        .read_to_end(&mut prefix)
-        .map_err(|error| format!("Failed to read CSV file: {error}"))?;
-    let Some(names) = csv_header_names(
-        &prefix,
-        super::lex::CsvHeaderSyntax {
-            separator: delimiter,
-            quote: b'"',
-        },
-    ) else {
-        return Ok(());
-    };
-    if names.iter().any(|name| name.trim().is_empty()) {
-        return Err(format!(
-            "CSV input '{label}' has an empty column name; remove the extra delimiter or name the column"
-        ));
-    }
-    Ok(())
-}
-
-/// Warn about CSV headers Polars renamed because an earlier column had the same name.
-///
-/// The names come from the raw header, not the loaded schema: a file that already has
-/// columns `id` and `id_duplicated_0` is not a duplicate, but its loaded schema is
-/// indistinguishable from one where Polars renamed a repeated `id`.
-pub(crate) fn warn_duplicated_raw_csv_headers(label: &str, path: &Path, config: &DataLoadConfig) {
-    debug_assert!(!label.is_empty());
-    if !config.has_header {
-        return;
-    }
-    for warning in csv_header_name_warnings(path, config.csv_delimiter) {
-        tracing::warn!("{warning}");
-    }
-}
-
-/// Detect a blank physical CSV record outside quoted fields.
-///
-/// Polars pads a blank line in a multi-column file into an all-null row. The scan carries
-/// quote state across read chunks so a newline inside a quoted field is not a record.
-fn csv_has_blank_record<R: std::io::Read>(mut reader: R) -> bool {
-    let mut buffer = [0_u8; 8192];
-    let mut in_quotes = false;
-    let mut pending_quote = false;
-    let mut line_has_content = false;
-    loop {
-        let Ok(read) = reader.read(&mut buffer) else {
-            return false;
-        };
-        if read == 0 {
-            return false;
-        }
-        let mut index = 0;
-        while index < read {
-            let byte = buffer[index];
-            if pending_quote {
-                pending_quote = false;
-                if byte == b'"' {
-                    line_has_content = true;
-                    index += 1;
-                    continue;
-                }
-                in_quotes = false;
-            }
-            if byte == b'"' {
-                line_has_content = true;
-                if in_quotes {
-                    if index + 1 < read {
-                        if buffer[index + 1] == b'"' {
-                            index += 2;
-                            continue;
-                        }
-                        in_quotes = false;
-                        index += 1;
-                        continue;
-                    }
-                    pending_quote = true;
-                    index += 1;
-                    continue;
-                }
-                in_quotes = true;
-            } else if byte == b'\n' && !in_quotes {
-                if !line_has_content {
-                    return true;
-                }
-                line_has_content = false;
-            } else if byte != b'\r' {
-                line_has_content = true;
-            }
-            index += 1;
-        }
-    }
-}
-
-/// Whether a CSV has any data after its first (possibly quoted multi-line) record.
-fn csv_has_data_after_header<R: std::io::Read>(mut reader: R) -> bool {
-    let mut buffer = [0_u8; 8192];
-    let mut in_quotes = false;
-    let mut pending_quote = false;
-    let mut header_ended = false;
-    loop {
-        let Ok(read) = reader.read(&mut buffer) else {
-            return false;
-        };
-        if read == 0 {
-            return false;
-        }
-        for &byte in &buffer[..read] {
-            if header_ended {
-                if byte != b'\n' && byte != b'\r' {
-                    return true;
-                }
-                continue;
-            }
-            if pending_quote {
-                pending_quote = false;
-                if byte == b'"' {
-                    continue;
-                }
-                in_quotes = false;
-            }
-            if byte == b'"' {
-                if in_quotes {
-                    pending_quote = true;
-                } else {
-                    in_quotes = true;
-                }
-            } else if byte == b'\n' && !in_quotes {
-                header_ended = true;
-            }
-        }
-    }
-}
-
-/// Warning text for a lone header-only CSV.
-fn header_only_csv_warning(label: &str) -> String {
-    format!(
-        "CSV input '{label}' has no data rows; its columns read as text, so numeric \
-         aggregations (sum, mean) and numeric comparisons fail — populate the file \
-         or convert the column first"
-    )
-}
-
-/// Warning text for a header-only CSV input, or `None` when it has data.
-pub fn csv_header_only_warning(path: &Path) -> Option<String> {
-    let metadata = std::fs::metadata(path).ok()?;
-    if metadata.len() == 0 {
-        return None;
-    }
-    let file = File::open(path).ok()?;
-    if csv_has_data_after_header(file) {
-        return None;
-    }
-    Some(header_only_csv_warning(&input_file_label(path)))
-}
-
-/// Warning text for a CSV with a blank record that Polars will load as an all-null row.
-pub fn blank_csv_record_warning(path: &Path) -> Option<String> {
-    let file = File::open(path).ok()?;
-    csv_has_blank_record(file).then(|| {
-        let label = input_file_label(path);
-        format!(
-            "CSV input '{label}' has a blank line; Polars loads it as a row of null values. \
-             Remove blank lines or filter them"
-        )
-    })
-}
-
-/// Warn when a CSV has a blank record.
-pub fn warn_blank_csv_records(path: &Path) {
-    if let Some(warning) = blank_csv_record_warning(path) {
-        tracing::warn!("{warning}");
-    }
-}
-
-/// Warnings for CSV headers that name a repeated column or lookalike whitespace variants.
-///
-/// `seaglass-cli validate` prints these before a run, and the loader logs the same text.
-pub fn csv_header_name_warnings(path: &Path, delimiter: u8) -> Vec<String> {
-    let label = input_file_label(path);
-    let Some(headers) = csv_raw_header_names(path, delimiter) else {
-        return Vec::new();
-    };
-    let mut warnings = Vec::new();
-    for (name, renamed) in duplicated_raw_csv_headers(&headers) {
-        warnings.push(format!(
-            "CSV input '{label}' repeats the column name '{name}'; the repeat loads as \
-             '{renamed}', so steps and rules that name '{name}' read only the first. \
-             Rename one of them in the file"
-        ));
-    }
-    for (first, second) in whitespace_variant_csv_headers(&headers) {
-        warnings.push(format!(
-            "CSV input '{label}' has column names '{first}' and '{second}' that differ only \
-             by surrounding whitespace; address them exactly as written"
-        ));
-    }
-    if let Some(other) = other_csv_delimiter(&headers, delimiter) {
-        warnings.push(format!(
-            "CSV input '{label}' loads as one column, but its header contains '{}'; if the \
-             file separates fields with it, set io.delimiter = \"{}\"",
-            other.escape_default(),
-            match other {
-                '\t' => "tab",
-                ';' => "semicolon",
-                _ => "pipe",
-            }
-        ));
-    }
-    warnings
-}
-
-/// Pure: a common field separator other than `delimiter` in a single-column header,
-/// the shape a semicolon- or tab-separated file takes under the default comma.
-fn other_csv_delimiter(headers: &[String], delimiter: u8) -> Option<char> {
-    let [header] = headers else { return None };
-    [';', '\t', '|']
-        .into_iter()
-        .filter(|candidate| u8::try_from(*candidate).ok() != Some(delimiter))
-        .find(|candidate| header.contains(*candidate))
-}
-
-/// Pure: `(first, second)` for headers whose trimmed forms are equal but raw forms differ.
-fn whitespace_variant_csv_headers(headers: &[String]) -> Vec<(String, String)> {
-    let mut first_by_trimmed = std::collections::BTreeMap::<&str, &str>::new();
-    let mut variants = Vec::new();
-    for header in headers {
-        let trimmed = header.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match first_by_trimmed.insert(trimmed, header.as_str()) {
-            Some(first) if first != header => {
-                variants.push((first.to_string(), header.clone()));
-            }
-            _ => {}
-        }
-    }
-    variants
-}
+use super::pure::csvscan::header_only_csv_warning;
+pub use super::pure::csvscan::{
+    blank_csv_record_warning, csv_header_only_warning, warn_blank_csv_records,
+};
+pub use super::pure::inspection::{
+    csv_header_name_warnings, csv_input_column_names, validate_csv_input_header,
+};
+pub(crate) use super::pure::inspection::{input_file_label, warn_duplicated_raw_csv_headers};
 
 /// The column types a load would give a headed CSV file, inferred from the same
 /// leading sample of records the load reads first. `None` when the file cannot be
@@ -1055,57 +513,6 @@ pub fn csv_sampled_input_schema(path: &Path, delimiter: u8) -> Option<Schema> {
     read_csv_with_sampled_types(options, file)
         .ok()
         .map(|frame| frame.schema().as_ref().clone())
-}
-
-/// The CSV header's column names as a load names them, or `None` when the file
-/// cannot be read or repeats a name (the load renames repeats).
-pub fn csv_input_column_names(path: &Path, delimiter: u8) -> Option<Vec<String>> {
-    let headers = csv_raw_header_names(path, delimiter)?;
-    duplicated_raw_csv_headers(&headers)
-        .is_empty()
-        .then_some(headers)
-}
-
-fn csv_raw_header_names(path: &Path, delimiter: u8) -> Option<Vec<String>> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut prefix = Vec::new();
-    file.by_ref()
-        .take(CSV_PROJECTION_PROBE_BYTES as u64)
-        .read_to_end(&mut prefix)
-        .ok()?;
-    csv_header_names(
-        &prefix,
-        super::lex::CsvHeaderSyntax {
-            separator: delimiter,
-            quote: b'"',
-        },
-    )
-}
-
-/// Pure: `(name, renamed)` for each raw CSV header Polars repeats as
-/// `name`, `name_duplicated_0`, `name_duplicated_1`, ...
-fn duplicated_raw_csv_headers(headers: &[String]) -> Vec<(String, String)> {
-    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
-    let mut duplicates = Vec::new();
-    for header in headers {
-        let count = counts.entry(header.as_str()).or_insert(0);
-        if *count > 0 {
-            duplicates.push((
-                header.clone(),
-                format!("{header}_duplicated_{}", *count - 1),
-            ));
-        }
-        *count = count.saturating_add(1);
-    }
-    duplicates
-}
-
-/// The file name of an input path, for diagnostics that must not print private directories.
-pub(crate) fn input_file_label(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 pub(crate) fn ensure_native_excel_source_path_is_supported(
@@ -1380,7 +787,7 @@ fn warn_header_only_csv_inputs(
 /// One diagnostic for a CSV whose header is all it has, shared by the in-memory loader and the
 /// source-bounded streaming source.
 pub(crate) fn warn_header_only_csv(label: &str) {
-    debug_assert!(!label.is_empty());
+    debug_assert_ne!(label.len(), 0);
     tracing::warn!("{}", header_only_csv_warning(label));
 }
 
@@ -1706,7 +1113,7 @@ fn load_arrow_from_file(
     path: &Path,
     columns: SourceColumnSelection<'_>,
 ) -> Result<DataFrame, ExecutorError> {
-    debug_assert!(!path.as_os_str().is_empty());
+    debug_assert_ne!(path.as_os_str().len(), 0);
     let file = File::open(path)
         .map_err(|e| ExecutorError::IoError(format!("Failed to open Arrow IPC file: {e}")))?;
     let read_error =
@@ -1871,11 +1278,29 @@ pub use super::ordinal::{
 
 #[cfg(test)]
 mod tests {
+    use super::super::pure::csvscan::{csv_has_blank_record, csv_has_data_after_header};
+    use super::super::pure::inspection::{
+        duplicated_raw_csv_headers, other_csv_delimiter, whitespace_variant_csv_headers,
+    };
     use super::super::ragged::OverlongCsvRecord;
     use super::super::sniff::{reject_cr_only_csv, reject_wide_unicode_csv};
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    fn checked_aggregate_row_count(
+        current_rows: usize,
+        additional_rows: usize,
+        path: &Path,
+    ) -> Result<usize, ExecutorError> {
+        super::super::pure::alignment::checked_aggregate_row_count(
+            super::super::pure::alignment::RowCountSum {
+                current_rows,
+                additional_rows,
+            },
+            path,
+        )
+    }
 
     const CONCATENATED_ROW_COUNT: usize = 3;
     const LAST_CONCATENATED_ROW_INDEX: usize = CONCATENATED_ROW_COUNT - 1;
@@ -3180,6 +2605,6 @@ mod tests {
             .into_iter()
             .map(str::to_string)
             .collect();
-        assert!(duplicated_raw_csv_headers(&headers).is_empty());
+        assert_eq!(duplicated_raw_csv_headers(&headers).len(), 0);
     }
 }

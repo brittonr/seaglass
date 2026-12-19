@@ -1,9 +1,8 @@
 //! Pure Unicode/ANSI box-drawn frame renderer for `seaglass-cli tui`.
 
+use super::layout::{box_border, compute_column_widths, on_off, pad_cell, BorderGlyphs};
 use super::state::TuiExplorerState;
 
-const MAX_CELL_DISPLAY_WIDTH: usize = 22;
-const MIN_COL_DISPLAY_WIDTH: usize = 6;
 const ANSI_BOLD: &str = "\x1b[1m";
 const ANSI_REVERSE: &str = "\x1b[7m";
 const ANSI_DIM: &str = "\x1b[2m";
@@ -28,6 +27,7 @@ pub fn render_frame(state: &TuiExplorerState, ansi_enabled: bool) -> String {
 }
 
 fn render_header(out: &mut String, state: &TuiExplorerState, ansi: bool) {
+    debug_assert_ne!(state.format_label, "");
     let filter_badge = match &state.filter_expr {
         Some(expr) => format!(" | filter: /{expr}"),
         None => String::new(),
@@ -51,9 +51,11 @@ fn render_header(out: &mut String, state: &TuiExplorerState, ansi: bool) {
         out.push_str(&line);
     }
     out.push('\n');
+    debug_assert_ne!(out.len(), 0);
 }
 
 fn render_table_grid(out: &mut String, state: &TuiExplorerState, ansi: bool) {
+    debug_assert!(state.viewport_cols > 0);
     let total_cols = state.table.column_names.len();
     if total_cols == 0 {
         out.push_str("┌──────────────────────────┐\n");
@@ -83,10 +85,25 @@ fn render_table_grid(out: &mut String, state: &TuiExplorerState, ansi: bool) {
     let mut all_widths = Vec::with_capacity(widths.len() + 1);
     all_widths.push(5); // `#` row index column
     all_widths.extend_from_slice(&widths);
+    debug_assert_eq!(all_widths.len(), visible_cols.len() + 1);
 
-    out.push_str(&box_border('┌', '┬', '┐', &all_widths));
+    out.push_str(&box_border(
+        BorderGlyphs {
+            left: '┌',
+            mid: '┬',
+            right: '┐',
+        },
+        &all_widths,
+    ));
     render_header_row(out, state, &visible_cols, &widths, ansi);
-    out.push_str(&box_border('├', '┼', '┤', &all_widths));
+    out.push_str(&box_border(
+        BorderGlyphs {
+            left: '├',
+            mid: '┼',
+            right: '┤',
+        },
+        &all_widths,
+    ));
 
     if visible_rows.is_empty() {
         let inner = all_widths
@@ -111,7 +128,14 @@ fn render_table_grid(out: &mut String, state: &TuiExplorerState, ansi: bool) {
             );
         }
     }
-    out.push_str(&box_border('└', '┴', '┘', &all_widths));
+    out.push_str(&box_border(
+        BorderGlyphs {
+            left: '└',
+            mid: '┴',
+            right: '┘',
+        },
+        &all_widths,
+    ));
 }
 
 fn render_header_row(
@@ -121,6 +145,7 @@ fn render_header_row(
     widths: &[usize],
     ansi: bool,
 ) {
+    debug_assert_eq!(visible_cols.len(), widths.len());
     out.push_str("│ ");
     out.push_str(&pad_cell("#", 5));
     for (idx, col_idx) in visible_cols.iter().enumerate() {
@@ -152,6 +177,7 @@ fn render_header_row(
         }
     }
     out.push_str(" │\n");
+    debug_assert_ne!(out.len(), 0);
 }
 
 fn render_data_row(
@@ -163,6 +189,7 @@ fn render_data_row(
     widths: &[usize],
     ansi: bool,
 ) {
+    debug_assert_eq!(visible_cols.len(), widths.len());
     let row_marker = if view_idx == state.selected_row {
         format!(">{src_idx}")
     } else {
@@ -188,9 +215,11 @@ fn render_data_row(
         }
     }
     out.push_str(" │\n");
+    debug_assert_ne!(out.len(), 0);
 }
 
 fn render_footer(out: &mut String, state: &TuiExplorerState, ansi: bool) {
+    debug_assert_ne!(state.format_label, "");
     let col_name = state
         .table
         .column_names
@@ -212,86 +241,5 @@ fn render_footer(out: &mut String, state: &TuiExplorerState, ansi: bool) {
         out.push_str(&footer);
     }
     out.push('\n');
-}
-
-fn compute_column_widths(
-    state: &TuiExplorerState,
-    visible_cols: &[usize],
-    visible_rows: &[(usize, usize)],
-) -> Vec<usize> {
-    let mut widths = Vec::with_capacity(visible_cols.len());
-    for col_idx in visible_cols {
-        let name_len = state
-            .table
-            .column_names
-            .get(*col_idx)
-            .map(|s| s.chars().count())
-            .unwrap_or(0);
-        let dtype_len = state
-            .table
-            .column_types
-            .get(*col_idx)
-            .map(|s| s.chars().count().saturating_add(1))
-            .unwrap_or(0);
-        let mut width = name_len
-            .saturating_add(dtype_len)
-            .max(MIN_COL_DISPLAY_WIDTH);
-        for (_, src_idx) in visible_rows {
-            if let Some(cell) = state
-                .table
-                .rows
-                .get(*src_idx)
-                .and_then(|row| row.get(*col_idx))
-            {
-                width = width.max(cell.chars().count());
-            }
-        }
-        widths.push(width.min(MAX_CELL_DISPLAY_WIDTH));
-    }
-    widths
-}
-
-fn box_border(left: char, mid: char, right: char, widths: &[usize]) -> String {
-    let mut line = String::new();
-    line.push(left);
-    for (idx, width) in widths.iter().enumerate() {
-        if idx > 0 {
-            line.push(mid);
-        }
-        for _ in 0..width.saturating_add(2) {
-            line.push('─');
-        }
-    }
-    line.push(right);
-    line.push('\n');
-    line
-}
-
-fn pad_cell(raw: &str, width: usize) -> String {
-    let clean: String = raw
-        .chars()
-        .map(|ch| if ch.is_control() { ' ' } else { ch })
-        .collect();
-    let count = clean.chars().count();
-    if count <= width {
-        let mut padded = clean;
-        for _ in 0..width.saturating_sub(count) {
-            padded.push(' ');
-        }
-        padded
-    } else if width <= 1 {
-        clean.chars().take(width).collect()
-    } else {
-        let mut truncated: String = clean.chars().take(width.saturating_sub(1)).collect();
-        truncated.push('…');
-        truncated
-    }
-}
-
-const fn on_off(flag: bool) -> &'static str {
-    if flag {
-        "on"
-    } else {
-        "off"
-    }
+    debug_assert_ne!(out.len(), 0);
 }

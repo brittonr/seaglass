@@ -19,8 +19,9 @@ fn NodeHistoryFocus() {
 fn node_history_diff_panel_exposes_stable_selectors() {
     let missing = missing_terms(HISTORY_PANEL_SOURCE, REQUIRED_NODE_HISTORY_TERMS);
 
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "node history/diff panel is missing selector contract terms: {missing:?}"
     );
 }

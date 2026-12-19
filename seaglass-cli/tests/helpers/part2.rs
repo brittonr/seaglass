@@ -47,10 +47,7 @@ fn append_transformations(buffer: &mut NickelBuffer, transformations: &[Transfor
 }
 
 fn append_validations(buffer: &mut NickelBuffer, validations: &[ValidationBlock]) {
-    debug_assert!(
-        !validations.is_empty(),
-        "validations block requires entries"
-    );
+    debug_assert_ne!(validations.len(), 0, "validations block requires entries");
     debug_assert!(
         validations
             .iter()
@@ -93,7 +90,7 @@ fn append_validations(buffer: &mut NickelBuffer, validations: &[ValidationBlock]
 }
 
 fn append_pipeline_nodes(buffer: &mut NickelBuffer, nodes: &[NodeConfig]) {
-    debug_assert!(!nodes.is_empty(), "pipeline requires at least one node");
+    debug_assert_ne!(nodes.len(), 0, "pipeline requires at least one node");
     debug_assert!(
         nodes.iter().all(|node| !node.id.is_empty()),
         "node IDs must be present"
@@ -180,10 +177,7 @@ pub fn read_text(path: &std::path::Path, context: &str) -> String {
 
 pub fn stdout_text_or_abort(output: &[u8], context: &str) -> String {
     let stdout = must_ok(String::from_utf8(output.to_vec()), context);
-    assert!(
-        !stdout.trim().is_empty(),
-        "{context}: stdout should not be empty"
-    );
+    assert_ne!(stdout.trim(), "", "{context}: stdout should not be empty");
     stdout
 }
 
@@ -351,7 +345,7 @@ pub fn assert_error_report_json_schema(json: &serde_json::Value) {
         json["error"]["message"].as_str(),
         "error message should decode as string",
     );
-    assert!(!msg.is_empty(), "error message should not be empty");
+    assert_ne!(msg, "", "error message should not be empty");
 }
 
 // ---------------------------------------------------------------------------

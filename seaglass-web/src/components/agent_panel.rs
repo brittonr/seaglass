@@ -30,7 +30,7 @@ fn policy_for_trust_mode(trust_mode: AgentTrustMode) -> AgentPolicy {
         ],
     };
 
-    assert!(!permissions.is_empty());
+    assert_ne!(permissions.len(), 0);
     assert!(permissions.contains(&AgentPermission::Observe));
     AgentPolicy {
         permissions,

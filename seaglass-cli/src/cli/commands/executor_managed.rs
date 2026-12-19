@@ -94,8 +94,7 @@ pub const EXECUTOR_MANAGED_TRANSFORMS: &[ExecutorManagedTransform] = &[
 pub fn contract_violations(
     pipeline_json: &serde_json::Value,
 ) -> Vec<seaglass_config_nickel::contract_validation::ContractViolation> {
-    use seaglass_config_nickel::contract_validation::ContractViolation;
-
+    debug_assert_ne!(EXECUTOR_MANAGED_TRANSFORMS.len(), 0);
     let mut violations = Vec::new();
     let Some(nodes) = pipeline_json
         .get("pipeline")
@@ -115,60 +114,68 @@ pub fn contract_violations(
             continue;
         };
         for transform in transforms {
-            let Some(type_name) = transform.get("type").and_then(|kind| kind.as_str()) else {
-                continue;
-            };
-            let Some(spec) = EXECUTOR_MANAGED_TRANSFORMS
-                .iter()
-                .find(|spec| spec.name == type_name)
-            else {
-                continue;
-            };
-            if transform
-                .get("enabled")
-                .and_then(serde_json::Value::as_bool)
-                == Some(false)
-            {
-                continue;
-            }
-            let params = transform
-                .get("params")
-                .and_then(|params| params.as_object());
-            for (name, _param_type, required) in spec.parameters {
-                if !required {
-                    continue;
-                }
-                let supplied = |key: &str| {
-                    params
-                        .is_some_and(|params| params.get(key).is_some_and(|value| !value.is_null()))
-                };
-                // ConditionalSplit reads `params.condition` or `params.where_clause` (what
-                // `T.conditional_split` writes); the executor ignores a top-level
-                // `where_clause` on it, so that does not count.
-                let via_where_clause =
-                    *name == CONDITION_PARAMETER && supplied(SPLIT_WHERE_CLAUSE_PARAMETER);
-                if supplied(name) || via_where_clause {
-                    continue;
-                }
-                violations.push(ContractViolation {
-                    node_id: node_id.to_string(),
-                    transformation: type_name.to_string(),
-                    parameter: (*name).to_string(),
-                    message: format!("required parameter '{name}' is missing"),
-                });
-            }
-            violations.extend(unknown_parameter_violations(node_id, type_name, params));
-            violations.extend(blank_required_string_violations(node_id, type_name, params));
-            if type_name == EXPORT_TRANSFORM {
-                violations.extend(export_delimiter_violation(node_id, params));
-                violations.extend(export_format_violation(node_id, params));
-                violations.extend(export_overwrite_violation(node_id, params));
-                violations.extend(export_output_path_violation(node_id, params));
-                violations.extend(export_limit_violations(node_id, params));
-            }
+            collect_transform_violations(node_id, transform, &mut violations);
         }
     }
+    debug_assert!(violations.len() <= 100_000);
     violations
+}
+
+fn collect_transform_violations(
+    node_id: &str,
+    transform: &serde_json::Value,
+    violations: &mut Vec<seaglass_config_nickel::contract_validation::ContractViolation>,
+) {
+    use seaglass_config_nickel::contract_validation::ContractViolation;
+    debug_assert_ne!(node_id, "");
+    let Some(type_name) = transform.get("type").and_then(|kind| kind.as_str()) else {
+        return;
+    };
+    let Some(spec) = EXECUTOR_MANAGED_TRANSFORMS
+        .iter()
+        .find(|spec| spec.name == type_name)
+    else {
+        return;
+    };
+    if transform
+        .get("enabled")
+        .and_then(serde_json::Value::as_bool)
+        == Some(false)
+    {
+        return;
+    }
+    let params = transform
+        .get("params")
+        .and_then(|params| params.as_object());
+    for (name, _param_type, required) in spec.parameters {
+        if !required {
+            continue;
+        }
+        let supplied = |key: &str| {
+            params.is_some_and(|params| params.get(key).is_some_and(|value| !value.is_null()))
+        };
+        let via_where_clause =
+            *name == CONDITION_PARAMETER && supplied(SPLIT_WHERE_CLAUSE_PARAMETER);
+        if supplied(name) || via_where_clause {
+            continue;
+        }
+        violations.push(ContractViolation {
+            node_id: node_id.to_string(),
+            transformation: type_name.to_string(),
+            parameter: (*name).to_string(),
+            message: format!("required parameter '{name}' is missing"),
+        });
+    }
+    violations.extend(unknown_parameter_violations(node_id, type_name, params));
+    violations.extend(blank_required_string_violations(node_id, type_name, params));
+    if type_name == EXPORT_TRANSFORM {
+        violations.extend(export_delimiter_violation(node_id, params));
+        violations.extend(export_format_violation(node_id, params));
+        violations.extend(export_overwrite_violation(node_id, params));
+        violations.extend(export_output_path_violation(node_id, params));
+        violations.extend(export_limit_violations(node_id, params));
+    }
+    debug_assert_ne!(type_name, "");
 }
 
 /// Parameter name that `ConditionalSplit` may also supply as `params.where_clause`.
@@ -203,6 +210,8 @@ fn export_output_path_violation(
 ) -> Option<seaglass_config_nickel::contract_validation::ContractViolation> {
     use seaglass_config_nickel::contract_validation::ContractViolation;
     use seaglass_runtime::executor_compat::validate_relative_output_path;
+    debug_assert_ne!(node_id, "");
+    debug_assert_ne!(EXPORT_OUTPUT_PATH_PARAMETER, "");
 
     let output_path = params
         .and_then(|params| params.get(EXPORT_OUTPUT_PATH_PARAMETER))
@@ -256,6 +265,8 @@ fn export_limit_violations(
     params: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Vec<seaglass_config_nickel::contract_validation::ContractViolation> {
     use seaglass_config_nickel::contract_validation::ContractViolation;
+    debug_assert_ne!(node_id, "");
+    debug_assert_ne!(EXPORT_LIMIT_PARAMETERS.len(), 0);
 
     let Some(params) = params else {
         return Vec::new();
@@ -293,6 +304,8 @@ fn blank_required_string_violations(
     params: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Vec<seaglass_config_nickel::contract_validation::ContractViolation> {
     use seaglass_config_nickel::contract_validation::ContractViolation;
+    debug_assert_ne!(node_id, "");
+    debug_assert_ne!(type_name, "");
 
     let required = match type_name {
         "RenameColumn" => Some("new_name"),
@@ -331,6 +344,8 @@ fn unknown_parameter_violations(
     params: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Vec<seaglass_config_nickel::contract_validation::ContractViolation> {
     use seaglass_config_nickel::contract_validation::ContractViolation;
+    debug_assert_ne!(node_id, "");
+    debug_assert_ne!(type_name, "");
 
     let Some(params) = params else {
         return Vec::new();
@@ -367,6 +382,8 @@ fn export_format_violation(
     params: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Option<seaglass_config_nickel::contract_validation::ContractViolation> {
     use seaglass_config_nickel::contract_validation::ContractViolation;
+    debug_assert_ne!(node_id, "");
+    debug_assert_ne!(EXPORT_FORMAT_PARAMETER, "");
 
     let value = params?.get(EXPORT_FORMAT_PARAMETER)?;
     let Some(text) = value.as_str() else {
@@ -400,6 +417,8 @@ fn export_overwrite_violation(
     params: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Option<seaglass_config_nickel::contract_validation::ContractViolation> {
     use seaglass_config_nickel::contract_validation::ContractViolation;
+    debug_assert_ne!(node_id, "");
+    debug_assert_ne!(EXPORT_OVERWRITE_PARAMETER, "");
 
     let value = params?.get(EXPORT_OVERWRITE_PARAMETER)?;
     if value.as_bool().is_some() {
@@ -437,6 +456,8 @@ fn export_delimiter_violation(
 ) -> Option<seaglass_config_nickel::contract_validation::ContractViolation> {
     use seaglass_config_nickel::contract_validation::ContractViolation;
     use seaglass_data_io::formats::CsvDelimiter;
+    debug_assert_ne!(node_id, "");
+    debug_assert_ne!(EXPORT_DELIMITER_PARAMETER, "");
 
     let param = |name: &str| params.and_then(|params| params.get(name));
     let format = param(EXPORT_FORMAT_PARAMETER)
@@ -514,7 +535,7 @@ mod tests {
             "params": { "new_name": "full_name" }
         })));
 
-        assert!(found.is_empty(), "unexpected violations: {found:?}");
+        assert_eq!(found.len(), 0, "unexpected violations: {found:?}");
     }
 
     #[test]
@@ -525,7 +546,7 @@ mod tests {
             "enabled": false
         })));
 
-        assert!(found.is_empty(), "unexpected violations: {found:?}");
+        assert_eq!(found.len(), 0, "unexpected violations: {found:?}");
     }
 
     #[test]
@@ -545,7 +566,7 @@ mod tests {
             "column": "*",
             "params": { "output_path": "side.xlsx", "format": "XLSX" }
         })));
-        assert!(found.is_empty(), "unexpected violations: {found:?}");
+        assert_eq!(found.len(), 0, "unexpected violations: {found:?}");
     }
 
     #[test]
@@ -579,7 +600,7 @@ mod tests {
                 "csv_delimiter": 1
             }
         })));
-        assert!(found.is_empty(), "unexpected violations: {found:?}");
+        assert_eq!(found.len(), 0, "unexpected violations: {found:?}");
     }
 
     #[test]
@@ -593,7 +614,7 @@ mod tests {
                 "overwrite": true
             }
         })));
-        assert!(found.is_empty(), "unexpected violations: {found:?}");
+        assert_eq!(found.len(), 0, "unexpected violations: {found:?}");
     }
 
     #[test]
@@ -607,7 +628,7 @@ mod tests {
                 "label_unmatched": "minors"
             }
         })));
-        assert!(found.is_empty(), "unexpected violations: {found:?}");
+        assert_eq!(found.len(), 0, "unexpected violations: {found:?}");
     }
 
     #[test]
@@ -660,10 +681,7 @@ mod tests {
                 "max_estimated_bytes": "1024"
             }
         })));
-        assert!(
-            documented.is_empty(),
-            "unexpected violations: {documented:?}"
-        );
+        assert_eq!(documented.len(), 0, "unexpected violations: {documented:?}");
 
         let zero_limit = violations(pipeline_with(serde_json::json!({
             "type": "Export",
@@ -701,7 +719,7 @@ mod tests {
             "column": "*",
             "params": { "where_clause": "amount > 0" }
         })));
-        assert!(split.is_empty(), "unexpected violations: {split:?}");
+        assert_eq!(split.len(), 0, "unexpected violations: {split:?}");
 
         let rename = violations(pipeline_with(serde_json::json!({
             "type": "RenameColumn",
@@ -731,11 +749,12 @@ mod tests {
             "type": "ConditionalSplit", "column": "*", "where_clause": "amount > 0"
         }));
 
-        assert!(
-            helper_shape.is_empty(),
+        assert_eq!(
+            helper_shape.len(),
+            0,
             "unexpected violations: {helper_shape:?}"
         );
-        assert!(condition.is_empty(), "unexpected violations: {condition:?}");
+        assert_eq!(condition.len(), 0, "unexpected violations: {condition:?}");
         assert_eq!(
             top_level,
             ["[n1] ConditionalSplit.condition: required parameter 'condition' is missing"]
@@ -803,7 +822,7 @@ mod tests {
         );
         assert_eq!(empty.len(), 1, "{empty:?}");
         assert!(empty[0].contains("must not be empty"), "{empty:?}");
-        assert!(relative.is_empty(), "unexpected violations: {relative:?}");
+        assert_eq!(relative.len(), 0, "unexpected violations: {relative:?}");
     }
 
     #[test]
@@ -814,10 +833,7 @@ mod tests {
                 "format": format
             })));
 
-            assert!(
-                found.is_empty(),
-                "{format}: unexpected violations: {found:?}"
-            );
+            assert_eq!(found.len(), 0, "{format}: unexpected violations: {found:?}");
         }
     }
 
@@ -842,8 +858,9 @@ mod tests {
                 "csv_delimiter": delimiter
             })));
 
-            assert!(
-                found.is_empty(),
+            assert_eq!(
+                found.len(),
+                0,
                 "{delimiter:?}: unexpected violations: {found:?}"
             );
         }

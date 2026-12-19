@@ -35,7 +35,7 @@ fn setup_apply_effect(args: SetupApplyEffectArgs) {
         mut error_message,
         mut success_message,
     } = args;
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
     debug_assert!(available_columns.read().iter().all(|name| !name.is_empty()),);
 
     use_effect(move || {

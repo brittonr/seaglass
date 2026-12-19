@@ -90,7 +90,9 @@ fn parameter_input_from_meteorite_error(
     error: met_widgets::ParameterValidationError,
 ) -> super::ParameterValidationError {
     match error {
-        met_widgets::ParameterValidationError::Required => super::ParameterValidationError::Required,
+        met_widgets::ParameterValidationError::Required => {
+            super::ParameterValidationError::Required
+        }
         met_widgets::ParameterValidationError::InvalidFormat => {
             super::ParameterValidationError::InvalidFormat
         }
@@ -104,7 +106,10 @@ fn parameter_input_from_meteorite_error(
             super::ParameterValidationError::InvalidColumn
         }
         met_widgets::ParameterValidationError::InvalidChoice { options } => {
-            super::ParameterValidationError::Custom(format!("Must be one of: {}", options.join(", ")))
+            super::ParameterValidationError::Custom(format!(
+                "Must be one of: {}",
+                options.join(", ")
+            ))
         }
     }
 }
@@ -123,9 +128,7 @@ pub(super) fn parameter_input_determine_type(
     debug_assert!(available_columns.len() <= 1000);
 
     match &param_def.param_type {
-        seaglass_registry_model::ParameterType::String => {
-            super::super::fields::InputType::Text
-        }
+        seaglass_registry_model::ParameterType::String => super::super::fields::InputType::Text,
         seaglass_registry_model::ParameterType::Integer { min, max } => {
             super::super::fields::InputType::Number {
                 min: min.map(|v| v as f64),
@@ -156,18 +159,16 @@ pub(super) fn parameter_input_determine_type(
                 ],
             }
         }
-        seaglass_registry_model::ParameterType::Column => {
-            super::super::fields::InputType::Select {
-                options: available_columns
-                    .iter()
-                    .map(|col| super::super::fields::SelectOption {
-                        value: col.clone(),
-                        label: col.clone(),
-                        disabled: None,
-                    })
-                    .collect(),
-            }
-        }
+        seaglass_registry_model::ParameterType::Column => super::super::fields::InputType::Select {
+            options: available_columns
+                .iter()
+                .map(|col| super::super::fields::SelectOption {
+                    value: col.clone(),
+                    label: col.clone(),
+                    disabled: None,
+                })
+                .collect(),
+        },
         seaglass_registry_model::ParameterType::Enum { options } => {
             super::super::fields::InputType::Select {
                 options: options
@@ -180,12 +181,8 @@ pub(super) fn parameter_input_determine_type(
                     .collect(),
             }
         }
-        seaglass_registry_model::ParameterType::Regex => {
-            super::super::fields::InputType::Text
-        }
-        seaglass_registry_model::ParameterType::DateFormat => {
-            super::super::fields::InputType::Text
-        }
+        seaglass_registry_model::ParameterType::Regex => super::super::fields::InputType::Text,
+        seaglass_registry_model::ParameterType::DateFormat => super::super::fields::InputType::Text,
     }
 }
 
@@ -217,7 +214,7 @@ pub(super) fn state_from_result(
 pub(super) fn parameter_input_build_help_text(
     param_def: &seaglass_registry_model::ParameterDef,
 ) -> Option<String> {
-    debug_assert!(!param_def.name.is_empty());
+    debug_assert_ne!(param_def.name.len(), 0);
 
     let mut help_parts = Vec::new();
 
@@ -241,7 +238,7 @@ pub(super) fn parameter_input_get_final_validation_state(
     external_error: Option<&String>,
 ) -> super::super::fields::ValidationState {
     if let Some(error) = external_error {
-        debug_assert!(!error.is_empty());
+        debug_assert_ne!(error.len(), 0);
         super::super::fields::ValidationState::Error(error.clone())
     } else {
         current_state

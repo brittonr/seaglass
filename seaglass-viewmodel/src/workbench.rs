@@ -1,5 +1,7 @@
 //! Studio live-preview, cell-pinned diagnostic, diff-preview, and provider-catalog projections.
 
+pub mod crossfilter;
+pub mod cursors;
 pub mod fifth;
 pub mod first;
 pub mod second;
@@ -7,10 +9,17 @@ pub mod sixth;
 pub mod third;
 
 #[cfg(test)]
+mod collabtests;
+#[cfg(test)]
 mod fourth;
 #[cfg(test)]
 mod seventh;
 
+pub use crossfilter::StudioChartCrossFilterState;
+pub use cursors::{
+    PresenceCursor, PresenceRegistry, PresenceWindow, DEFAULT_MAX_PRESENCE_PEERS,
+    DEFAULT_PRESENCE_TTL_MS, HARD_MAX_PRESENCE_PEERS,
+};
 pub use fifth::{
     StudioColumnTypeDrift, StudioLineageContractReport, StudioLineageStep, StudioTableDiffSample,
     StudioTableDiffSummary,

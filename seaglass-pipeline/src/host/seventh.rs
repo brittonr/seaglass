@@ -22,7 +22,7 @@ pub(crate) fn ensure_plan_idempotency_invariants(
 }
 
 pub(crate) fn validate_sink_plan_policy(plan: &SinkPlan) -> Result<(), ExecError> {
-    debug_assert!(!plan.target.identity.is_empty());
+    debug_assert_ne!(plan.target.identity.len(), 0);
     debug_assert!(!plan.redaction_fields.iter().any(String::is_empty));
     let is_format_supported = matches!(
         plan.format,
@@ -100,8 +100,8 @@ pub(crate) fn validate_sink_declaration(
     endpoint: &seaglass_registry_model::EndpointMetadata,
     plan: &SinkPlan,
 ) -> Result<(), ExecError> {
-    debug_assert!(!endpoint.name.is_empty());
-    debug_assert!(!plan.target.identity.is_empty());
+    debug_assert_ne!(endpoint.name.len(), 0);
+    debug_assert_ne!(plan.target.identity.len(), 0);
     if let Some(declaration) = endpoint.sink_declaration.as_ref() {
         seaglass_registry_model::validate_sink_mode_against_declaration(
             plan.write_mode,
@@ -135,8 +135,8 @@ pub(crate) fn verify_sink_receipt(
     params_hash: &blake3::Hash,
     input_hash: &str,
 ) -> Result<ProviderReceipt, super::first::ProviderSinkError> {
-    debug_assert!(!input_hash.is_empty());
-    debug_assert!(!endpoint.provider().is_empty());
+    debug_assert_ne!(input_hash.len(), 0);
+    debug_assert_ne!(endpoint.provider().len(), 0);
     super::first::ensure_receipt_identity(
         &receipt,
         endpoint,

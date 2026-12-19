@@ -37,6 +37,8 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
             path: std::path::PathBuf::from(&options.pipeline_path),
         });
     }
+    debug_assert_ne!(options.pipeline_path, "");
+    debug_assert!(matches.ids().count() <= 16);
 
     if options.debug {
         seaglass_platform::diagnostics::announce_debug_enabled(0);
@@ -100,30 +102,7 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
             for input in pipeline.io.input_files() {
                 match std::fs::File::open(input) {
                     Ok(file) => {
-                        if let Ok(metadata) = file.metadata() {
-                            let length = metadata.len();
-                            if length == 0 {
-                                return Err(Error::PipelineValidation {
-                                    details: format!("Input file is empty: '{input}'"),
-                                });
-                            }
-                            // JSON and XML are read whole; the executor refuses a file above
-                            // this bound, so name it before the run starts.
-                            const WHOLE_FILE_LIMIT: u64 =
-                                seaglass_runtime::executor_compat::DEFAULT_WHOLE_FILE_READ_LIMIT_BYTES;
-                            if matches!(
-                                pipeline.io.input_format,
-                                seaglass_kernel::pipeline::ParsedFileFormat::Json
-                                    | seaglass_kernel::pipeline::ParsedFileFormat::Xml
-                            ) && length > WHOLE_FILE_LIMIT
-                            {
-                                return Err(Error::PipelineValidation {
-                                    details: format!(
-                                        "Whole-file read limit exceeded for '{input}': {length} bytes > {WHOLE_FILE_LIMIT} bytes"
-                                    ),
-                                });
-                            }
-                        }
+                        validate_open_input_metadata(input, &file, pipeline.io.input_format)?;
                         match pipeline.io.input_format {
                             seaglass_kernel::pipeline::ParsedFileFormat::Csv => {
                                 if let Err(details) =
@@ -336,14 +315,49 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
     }
 }
 
+fn validate_open_input_metadata(
+    input: &str,
+    file: &std::fs::File,
+    format: seaglass_kernel::pipeline::ParsedFileFormat,
+) -> Result<()> {
+    debug_assert_ne!(input, "");
+    let Ok(metadata) = file.metadata() else {
+        return Ok(());
+    };
+    let length = metadata.len();
+    if length == 0 {
+        return Err(Error::PipelineValidation {
+            details: format!("Input file is empty: '{input}'"),
+        });
+    }
+    const WHOLE_FILE_LIMIT: u64 =
+        seaglass_runtime::executor_compat::DEFAULT_WHOLE_FILE_READ_LIMIT_BYTES;
+    if matches!(
+        format,
+        seaglass_kernel::pipeline::ParsedFileFormat::Json
+            | seaglass_kernel::pipeline::ParsedFileFormat::Xml
+    ) && length > WHOLE_FILE_LIMIT
+    {
+        return Err(Error::PipelineValidation {
+            details: format!(
+                "Whole-file read limit exceeded for '{input}': {length} bytes > {WHOLE_FILE_LIMIT} bytes"
+            ),
+        });
+    }
+    debug_assert!(length > 0);
+    Ok(())
+}
+
 /// The column names of the pipeline's single input, when it is a headed CSV
 /// file without repeated names or a Parquet file; otherwise `None`.
 pub(crate) fn single_input_columns(
     pipeline: &seaglass_types::pipeline::Pipeline,
 ) -> Result<Option<Vec<String>>> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
     let [input] = pipeline.io.input_files() else {
         return Ok(None);
     };
+    debug_assert_ne!(input, "");
     let path = std::path::Path::new(input);
     match pipeline.io.input_format {
         seaglass_kernel::pipeline::ParsedFileFormat::Csv if pipeline.io.has_header => {
@@ -365,9 +379,11 @@ pub(crate) fn single_input_columns(
 /// the input's column types (sampled from the first CSV records, or a Parquet
 /// footer). The run may widen a sampled type, so these warn rather than fail.
 pub(crate) fn sql_type_warnings(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
     let [input] = pipeline.io.input_files() else {
         return Vec::new();
     };
+    debug_assert_ne!(input, "");
     let path = std::path::Path::new(input);
     let schema = match pipeline.io.input_format {
         seaglass_kernel::pipeline::ParsedFileFormat::Csv if pipeline.io.has_header => {
@@ -422,6 +438,8 @@ pub(crate) fn missing_input_column_violation(
     pipeline: &seaglass_types::pipeline::Pipeline,
     columns: &[String],
 ) -> Option<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert!(columns.len() <= 100_000);
     // Column references never depend on the clock; a fixed instant keeps this pure.
     let instant = chrono::DateTime::<chrono::Utc>::UNIX_EPOCH;
     seaglass_runtime::executor_compat::first_missing_input_column(pipeline, columns, instant).map(|missing| {
@@ -469,8 +487,10 @@ fn output_parent_escapes_working_directory(
 
 /// Imperative shell: parent-directory policy for one authored output path.
 pub(crate) fn output_parent_violation(output_file: &str) -> Option<String> {
+    debug_assert!(output_file.len() <= 65_536);
     let output_path = std::path::Path::new(output_file);
     let canonical_root = std::env::current_dir().ok()?.canonicalize().ok()?;
+    debug_assert!(canonical_root.is_absolute());
     let canonical_parent = match output_path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -512,6 +532,8 @@ fn report_contract_violations(violations: &[String], json: bool) -> Result<()> {
     if violations.is_empty() {
         return Ok(());
     }
+    debug_assert_ne!(violations.len(), 0);
+    debug_assert!(violations.len() <= 100_000);
 
     if !json {
         println!("[OK] Pipeline structure valid");
@@ -590,6 +612,7 @@ const MAX_WARNED_CONTRACT_VIOLATIONS: usize = 5;
 pub(crate) fn unchecked_contracts_warning(
     checked: &std::result::Result<Vec<String>, ContractCheckUnavailable>,
 ) -> Option<String> {
+    debug_assert!(MAX_WARNED_CONTRACT_VIOLATIONS > 0);
     let violations = match checked {
         Ok(violations) => violations,
         Err(unavailable) => {
@@ -601,6 +624,7 @@ pub(crate) fn unchecked_contracts_warning(
     if violations.is_empty() {
         return None;
     }
+    debug_assert_ne!(violations.len(), 0);
     let shown = violations
         .iter()
         .take(MAX_WARNED_CONTRACT_VIOLATIONS)

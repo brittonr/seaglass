@@ -296,7 +296,7 @@ fn parse_validation_rhs(
     op: CompOp,
     pos: usize,
 ) -> Result<ParsedAggregateValidation, ExecutorError> {
-    debug_assert!(!tokens.is_empty());
+    debug_assert_ne!(tokens.len(), 0);
     debug_assert!(pos <= tokens.len());
 
     if let Some((right_aggregate, end_pos)) = try_parse_aggregate_expr(tokens, pos)? {
@@ -410,7 +410,7 @@ fn tokenize_number(input: &[char], pos: &mut usize) -> Result<Token, ExecutorErr
 
     debug_assert!(*pos > start, "should have parsed at least one character");
     let num_str: String = input[start..*pos].iter().collect();
-    debug_assert!(!num_str.is_empty(), "number string should not be empty");
+    debug_assert_ne!(num_str.len(), 0, "number string should not be empty");
 
     let num = num_str
         .parse::<f64>()
@@ -455,7 +455,7 @@ fn tokenize_quoted_string(
         return Err(parse_err("quoted identifier must not be empty"));
     }
 
-    debug_assert!(!ident.is_empty(), "identifier should not be empty");
+    debug_assert_ne!(ident.len(), 0, "identifier should not be empty");
     Ok(Token::Ident(ident))
 }
 
@@ -470,7 +470,7 @@ fn tokenize_word(input: &[char], pos: &mut usize) -> Token {
 
     debug_assert!(*pos > start, "should have parsed at least one character");
     let ident: String = input[start..*pos].iter().collect();
-    debug_assert!(!ident.is_empty(), "identifier should not be empty");
+    debug_assert_ne!(ident.len(), 0, "identifier should not be empty");
 
     Token::Ident(ident)
 }
@@ -519,7 +519,7 @@ fn next_token(input: &[char], pos: &mut usize) -> Result<Option<Token>, Executor
 }
 
 fn tokenize_punctuation(input: &[char], pos: &mut usize) -> Option<Token> {
-    debug_assert!(!input.is_empty());
+    debug_assert_ne!(input.len(), 0);
     debug_assert!(*pos < input.len());
 
     let current = input[*pos];

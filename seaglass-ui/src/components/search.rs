@@ -30,7 +30,7 @@ pub struct SearchableSelectProps {
 /// A reusable searchable select component with dropdown and filtering functionality
 #[component]
 pub fn SearchableSelect(props: SearchableSelectProps) -> Element {
-    debug_assert!(!props.options.is_empty());
+    debug_assert_ne!(props.options.len(), 0);
     debug_assert!(props.options.len() <= MAX_OPTION_COUNT);
     debug_assert!(props.placeholder.len() <= MAX_PLACEHOLDER_BYTES);
 

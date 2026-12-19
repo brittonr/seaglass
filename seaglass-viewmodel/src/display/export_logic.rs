@@ -271,7 +271,10 @@ mod tests {
     #[test]
     fn compatibility_extract_uses_owner_wrapped_dataframe() {
         let mut pipeline = Pipeline::create_pipeline(CREATED_AT.to_string());
-        let mut node = Node::new((CURRENT_NODE_ID).try_into().expect("valid fixture ID"), NODE_NAME);
+        let mut node = Node::new(
+            (CURRENT_NODE_ID).try_into().expect("valid fixture ID"),
+            NODE_NAME,
+        );
         node.output_df = Some(empty_shared_dataframe());
         pipeline.pipeline.push(node);
         pipeline.selected_node_id = Some(CURRENT_NODE_ID.to_string());

@@ -23,7 +23,7 @@ pub struct Props {
 
 #[component]
 pub fn ValidationForm(props: Props) -> Element {
-    debug_assert!(!props.node_id.is_empty());
+    debug_assert_ne!(props.node_id.len(), 0);
     debug_assert!(props.node_id.len() <= props.node_id.capacity());
 
     let mut expanded = use_signal(|| false);

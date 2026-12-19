@@ -9,6 +9,7 @@ pub mod browser_file_import;
 pub mod browser_platform;
 pub mod browser_shell;
 pub mod clipboard_service;
+pub mod collab;
 pub mod debounce_service;
 pub mod document_persistence;
 pub mod e2e_state_reset_service;

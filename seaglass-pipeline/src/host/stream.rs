@@ -30,8 +30,8 @@ pub(crate) fn read_source_batches(
     stream_host: &dyn seaglass_registry_model::ProviderEndpointStreamHost,
     params: SourceBatchParams<'_>,
 ) -> Result<(polars::prelude::DataFrame, ProviderReceipt), super::first::ProviderSourceError> {
-    debug_assert!(!params.endpoint.provider().is_empty());
-    debug_assert!(!params.endpoint.endpoint().is_empty());
+    debug_assert_ne!(params.endpoint.provider().len(), 0);
+    debug_assert_ne!(params.endpoint.endpoint().len(), 0);
     let limits = params.policy.limits;
     let stream_req = seaglass_registry_model::SourceStreamRequest {
         request: seaglass_registry_model::SourceRequest {
@@ -99,7 +99,7 @@ fn decode_and_accumulate_batch(
     limits: seaglass_registry_model::AbiLimits,
 ) -> Result<(), ExecError> {
     debug_assert!(limits.max_payload_bytes > 0);
-    debug_assert!(!batch.output.data_hash.is_empty());
+    debug_assert_ne!(batch.output.data_hash.len(), 0);
     let batch_frame = super::third::decode_provider_dataframe(
         &batch.output,
         &batch.output_schema,
@@ -134,7 +134,7 @@ pub(crate) fn write_sink_batches(
     params: SinkBatchParams<'_>,
 ) -> Result<ProviderReceipt, super::first::ProviderSinkError> {
     debug_assert!(params.batch_rows > 0);
-    debug_assert!(!params.endpoint.provider().is_empty());
+    debug_assert_ne!(params.endpoint.provider().len(), 0);
     let total_rows = output.height();
     let limits = params.policy.limits;
     let wire_format = params.wire_format;

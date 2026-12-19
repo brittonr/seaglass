@@ -17,8 +17,8 @@ pub fn plan_sink(
     max_rows: u64,
     max_bytes: u64,
 ) -> Result<SinkPlan, ExecError> {
-    debug_assert!(!endpoint.provider().is_empty());
-    debug_assert!(!endpoint.endpoint().is_empty());
+    debug_assert_ne!(endpoint.provider().len(), 0);
+    debug_assert_ne!(endpoint.endpoint().len(), 0);
     let policy = host.0.endpoint_policy_for_provider(endpoint.provider());
     let resolved = crate::provider_boundary::resolve_pipeline_sink(
         &*host.0,
@@ -178,8 +178,8 @@ fn write_sink_with_plan_mode(
     plan: &SinkPlan,
     forced_batch_rows: Option<usize>,
 ) -> Result<ProviderReceipt, super::first::ProviderSinkError> {
-    debug_assert!(!endpoint.provider().is_empty());
-    debug_assert!(!endpoint.endpoint().is_empty());
+    debug_assert_ne!(endpoint.provider().len(), 0);
+    debug_assert_ne!(endpoint.endpoint().len(), 0);
     let policy = host.0.endpoint_policy_for_provider(endpoint.provider());
     super::seventh::validate_sink_plan_policy(plan)?;
     let admitted_now = host

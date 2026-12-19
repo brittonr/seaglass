@@ -164,11 +164,8 @@ fn path_for_pipeline_config(path: &std::path::Path) -> String {
 }
 
 fn append_io_block(buffer: &mut NickelBuffer, config: &PipelineConfig) {
-    debug_assert!(!config.input_format.is_empty(), "input format is required");
-    debug_assert!(
-        !config.output_format.is_empty(),
-        "output format is required"
-    );
+    debug_assert_ne!(config.input_format, "", "input format is required");
+    debug_assert_ne!(config.output_format, "", "output format is required");
     buffer.push_line("  io = {");
     if let Some(delimiter) = config.delimiter.as_ref() {
         buffer.push_line(&format!("    delimiter = \"{delimiter}\","));

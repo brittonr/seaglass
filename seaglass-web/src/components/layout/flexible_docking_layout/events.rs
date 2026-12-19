@@ -338,7 +338,7 @@ fn resize_selected_split(
     delta: f32,
     vp: Signal<(f32, f32)>,
 ) {
-    debug_assert!(!split_id.is_empty());
+    debug_assert_ne!(split_id.len(), 0);
     debug_assert!(delta.is_finite());
 
     let current_ratio = {

@@ -796,8 +796,9 @@ fn apply_scheduled_result(
         result.node_idx < pipeline.pipeline.len(),
         "scheduled node index must be within pipeline bounds"
     );
-    debug_assert!(
-        !result.node_id.is_empty(),
+    debug_assert_ne!(
+        result.node_id.len(),
+        0,
         "scheduled node id must not be empty"
     );
 

@@ -142,10 +142,7 @@ fn sized_node_pool(threads: NonZeroUsize) -> Result<Arc<rayon::ThreadPool>, Exec
 
 fn execute_single(item: PreparedNodeExecution) -> Result<ScheduledNodeResult, ExecutorError> {
     let start = scheduled_node_start_time();
-    debug_assert!(
-        !item.node_id.is_empty(),
-        "scheduled node id must not be empty"
-    );
+    debug_assert_ne!(item.node_id.len(), 0, "scheduled node id must not be empty");
     let ctx = ProcessingContext {
         node_outputs: item.context_outputs,
         named_source_keys: item.named_source_keys,

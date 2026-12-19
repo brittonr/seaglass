@@ -33,14 +33,28 @@ struct NodeLink<'a> {
 }
 
 fn node_with_source(link: NodeLink<'_>) -> Node {
-    let mut node = Node::new((link.node_id).try_into().expect("valid fixture ID"), link.node_id);
-    node.input_source = InputSource::Node((link.source_id.to_string()).try_into().expect("valid fixture ID"));
+    let mut node = Node::new(
+        (link.node_id).try_into().expect("valid fixture ID"),
+        link.node_id,
+    );
+    node.input_source = InputSource::Node(
+        (link.source_id.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
     node
 }
 
 fn node_unmatched(link: NodeLink<'_>) -> Node {
-    let mut node = Node::new((link.node_id).try_into().expect("valid fixture ID"), link.node_id);
-    node.input_source = InputSource::NodeUnmatched((link.source_id.to_string()).try_into().expect("valid fixture ID"));
+    let mut node = Node::new(
+        (link.node_id).try_into().expect("valid fixture ID"),
+        link.node_id,
+    );
+    node.input_source = InputSource::NodeUnmatched(
+        (link.source_id.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    );
     node
 }
 
@@ -175,7 +189,7 @@ fn empty_pipeline() {
     let Some(order) = topological_order(&nodes, "empty pipeline should sort") else {
         return;
     };
-    assert!(order.is_empty());
+    assert_eq!(order.len(), 0);
 }
 
 #[test]
@@ -201,7 +215,7 @@ fn get_dependencies_of_root() {
         }),
     ];
     let dag = PipelineDag::from_nodes(&nodes);
-    assert!(dag.get_dependencies(NODE_A_ID).is_empty());
+    assert_eq!(dag.get_dependencies(NODE_A_ID).len(), 0);
 }
 
 #[test]

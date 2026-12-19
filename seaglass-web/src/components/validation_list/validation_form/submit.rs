@@ -22,7 +22,7 @@ pub(super) fn handler(args: Args) -> impl FnMut(()) {
             tracing::error!("Name, expression, and error message are required");
             return;
         }
-        debug_assert!(!values.error_message.trim().is_empty());
+        debug_assert_ne!(values.error_message.trim().len(), 0);
 
         let Some(next_index) = ({
             let pipeline = pipeline_radio.read();

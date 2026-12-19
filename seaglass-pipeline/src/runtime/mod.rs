@@ -668,7 +668,7 @@ fn validation_failure_with_receipt(
     options: &ExecutionOptions,
     reason: String,
 ) -> RuntimeError {
-    debug_assert!(!reason.is_empty());
+    debug_assert_ne!(reason.len(), 0);
     let facts = options.execution_facts.clone().unwrap_or_default();
     let diagnostics = vec![reason.clone()];
     debug_assert_eq!(diagnostics.len(), 1);

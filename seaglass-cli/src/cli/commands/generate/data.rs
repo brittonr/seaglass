@@ -50,11 +50,13 @@ struct Summary {
 
 pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
     let options = extract_options(matches)?;
+    debug_assert_ne!(options.out_path.as_os_str(), "");
     validate_output_paths(&options)?;
     // Refuse both destinations before publishing either: writing `--out` and then failing on an
     // existing `--summary-json` left a new CSV beside the error.
     ensure_destinations_absent(&options)?;
     let (result, bytes) = generate(&options)?;
+    debug_assert_ne!(bytes.content.len(), 0);
     write_output(&options.out_path, &bytes.content, options.overwrite)?;
 
     let generation_summary = result.summary;
@@ -147,6 +149,11 @@ fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
 fn generate(
     options: &Options,
 ) -> Result<(synthetic_data::SyntheticGenerationResult, Exported<Vec<u8>>)> {
+    debug_assert_ne!(
+        options.schema_path.is_some(),
+        options.pipeline_path.is_some()
+    );
+    debug_assert!(options.rows <= MAX_GENERATE_ROWS);
     if let Some(schema_path) = &options.schema_path {
         let bytes =
             std::fs::read(schema_path).map_err(|error| Error::read_failure(schema_path, error))?;
@@ -260,6 +267,7 @@ fn parse_u64(matches: &clap::ArgMatches, name: &str, default_value: u64) -> Resu
 }
 
 fn validate_output_paths(options: &Options) -> Result<()> {
+    debug_assert_ne!(options.out_path.as_os_str(), "");
     crate::cli::shell::destinations::reject_stdio_path("--out", &options.out_path)?;
     if let Some(summary_path) = &options.summary_path {
         crate::cli::shell::destinations::reject_stdio_path("--summary-json", summary_path)?;
@@ -283,11 +291,13 @@ fn validate_output_paths(options: &Options) -> Result<()> {
             pipeline_path,
         ));
     }
+    debug_assert_ne!(files.len(), 0);
     admit_requested_files(&files)
 }
 
 /// Imperative shell: refuse an existing destination before either artifact is written.
 fn ensure_destination_shapes(options: &Options) -> Result<()> {
+    debug_assert_ne!(options.out_path.as_os_str(), "");
     for path in std::iter::once(&options.out_path).chain(options.summary_path.as_ref()) {
         if path.is_dir() {
             return Err(Error::InvalidArguments {
@@ -305,6 +315,7 @@ fn ensure_destination_shapes(options: &Options) -> Result<()> {
             }
         }
     }
+    debug_assert!(!options.out_path.is_dir());
     Ok(())
 }
 

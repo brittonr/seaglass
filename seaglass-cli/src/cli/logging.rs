@@ -18,7 +18,9 @@ struct LogFileState {
 
 /// Imperative shell: sets up logging based on CLI arguments.
 pub fn setup(matches: &clap::ArgMatches) -> Result<()> {
+    debug_assert!(!log_destination_admitted());
     if let Some(log_path) = matches.get_one::<String>("log-file") {
+        debug_assert_ne!(log_path, "");
         create_log_directory(log_path)?;
         let metadata = std::fs::metadata(log_path);
         let existed = metadata.is_ok();
@@ -156,7 +158,7 @@ pub fn log_destination_admitted() -> bool {
 
 /// Imperative shell: configures dual logging to file and console.
 fn setup_dual(log_path: &str, is_verbose: bool) -> Result<()> {
-    debug_assert!(!log_path.is_empty());
+    debug_assert_ne!(log_path, "");
 
     let file_layer = build_file_layer(log_path)?;
 

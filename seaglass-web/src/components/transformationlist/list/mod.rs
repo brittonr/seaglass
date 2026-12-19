@@ -71,7 +71,7 @@ fn empty_state() -> Element {
     let content = seaglass_viewmodel::display::empty_state_logic::empty_state_content(
         seaglass_viewmodel::display::empty_state_logic::EmptyStateContext::NoTransformations,
     );
-    debug_assert!(!content.message.is_empty());
+    debug_assert_ne!(content.message.len(), 0);
     debug_assert!(content.suggestions.len() <= content.suggestions.capacity());
     rsx! {
         div {

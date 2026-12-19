@@ -29,7 +29,7 @@ fn recoverable_cases() {
             limit_mb: 1024,
         },
     ];
-    debug_assert!(!cases.is_empty());
+    debug_assert_ne!(cases.len(), 0);
     for err in &cases {
         assert!(err.is_recoverable(), "expected recoverable: {err}");
     }
@@ -79,7 +79,7 @@ fn non_recoverable_cases() {
             reason: "sort".into(),
         },
     ];
-    debug_assert!(!cases.is_empty());
+    debug_assert_ne!(cases.len(), 0);
     for err in &cases {
         assert!(!err.is_recoverable(), "expected non-recoverable: {err}");
     }
@@ -193,10 +193,11 @@ fn suggestions_nonempty_for_recoverable() {
             details: "x".into(),
         },
     ];
-    debug_assert!(!cases.is_empty());
+    debug_assert_ne!(cases.len(), 0);
     for err in &cases {
-        assert!(
-            !err.suggestions().is_empty(),
+        assert_ne!(
+            err.suggestions().len(),
+            0,
             "expected suggestions for: {err}"
         );
     }
@@ -209,7 +210,7 @@ fn suggestions_fallback_for_non_recoverable() {
         reason: "r".into(),
     };
     let suggestions = err.suggestions();
-    assert!(!suggestions.is_empty(), "fallback suggestions should exist");
+    assert_ne!(suggestions.len(), 0, "fallback suggestions should exist");
 }
 
 #[test]

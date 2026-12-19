@@ -146,11 +146,8 @@ fn create_pipeline(
     input: &std::path::Path,
     output: &std::path::Path,
 ) -> std::path::PathBuf {
-    debug_assert!(!input.as_os_str().is_empty(), "input path must be present");
-    debug_assert!(
-        !output.as_os_str().is_empty(),
-        "output path must be present"
-    );
+    debug_assert_ne!(input.as_os_str(), "", "input path must be present");
+    debug_assert_ne!(output.as_os_str(), "", "output path must be present");
     let ncl = dir.join("pipeline.ncl");
     let content = format!(
         r#"{{

@@ -46,7 +46,7 @@ fn run_example_with_output(pipeline_name: &str) -> ExampleRun {
 }
 
 fn run_example_with_mode(pipeline_name: &str, output_mode: ExampleOutputMode) -> ExampleRun {
-    debug_assert!(!pipeline_name.is_empty());
+    debug_assert_ne!(pipeline_name, "");
     debug_assert!(pipeline_name.ends_with(".ncl"));
     let root = project_root();
     let ncl = root.join("examples/pipelines").join(pipeline_name);
@@ -98,10 +98,16 @@ fn assert_example_passes(name: &str) {
     );
 }
 
-fn run_authored_transform_example(source: &str, input_csv: &str) -> (std::process::Output, Option<String>) {
+fn run_authored_transform_example(
+    source: &str,
+    input_csv: &str,
+) -> (std::process::Output, Option<String>) {
     let root = project_root();
     let tmp_root = root.join(".seaglass-test-tmp/cli-example-pipelines");
-    must_ok(std::fs::create_dir_all(&tmp_root), "create authored example output root");
+    must_ok(
+        std::fs::create_dir_all(&tmp_root),
+        "create authored example output root",
+    );
     let dir = must_ok(
         tempfile::Builder::new()
             .prefix("authored-predicate-")
@@ -111,8 +117,14 @@ fn run_authored_transform_example(source: &str, input_csv: &str) -> (std::proces
     let input = dir.path().join("input.csv");
     let pipeline = dir.path().join("pipeline.ncl");
     let output = dir.path().join("output.csv");
-    must_ok(std::fs::write(&input, input_csv), "write authored example input");
-    must_ok(std::fs::write(&pipeline, source), "write authored example pipeline");
+    must_ok(
+        std::fs::write(&input, input_csv),
+        "write authored example input",
+    );
+    must_ok(
+        std::fs::write(&pipeline, source),
+        "write authored example pipeline",
+    );
     let relative_output = must_ok(output.strip_prefix(&root), "output must stay in workspace");
     let process = cli()
         .args([
@@ -126,7 +138,9 @@ fn run_authored_transform_example(source: &str, input_csv: &str) -> (std::proces
         ])
         .current_dir(&root)
         .output_or_abort("run authored predicate example");
-    let text = output.exists().then(|| read_text(&output, "read authored example output"));
+    let text = output
+        .exists()
+        .then(|| read_text(&output, "read authored example output"));
     (process, text)
 }
 
@@ -315,10 +329,8 @@ fn authored_index_boundaries_and_negative_days_produce_expected_rows() {
     ],
   }],
 }"#;
-    let (result, output) = run_authored_transform_example(
-        PIPELINE,
-        "date,text\n2024-01-02,abc\n2024-03-01,xabc\n",
-    );
+    let (result, output) =
+        run_authored_transform_example(PIPELINE, "date,text\n2024-01-02,abc\n2024-03-01,xabc\n");
     assert!(
         result.status.success(),
         "numeric boundaries must execute: {}",
@@ -441,7 +453,10 @@ fn authored_filter_and_conditional_replace_preserve_boundary_rows_and_custom_col
 
     let invalid = PIPELINE.replace("age >= 18 AND country = 'US'", "age >");
     let (result, output) = run_authored_transform_example(&invalid, input);
-    assert!(!result.status.success(), "invalid SQL condition must fail closed");
+    assert!(
+        !result.status.success(),
+        "invalid SQL condition must fail closed"
+    );
     assert!(output.is_none(), "invalid condition must not write a CSV");
 }
 
@@ -475,10 +490,7 @@ fn authored_literal_replace_does_not_interpret_regex_metacharacters() {
         "literal and regex replacements should execute: {}",
         String::from_utf8_lossy(&result.stderr)
     );
-    assert_eq!(
-        output.as_deref(),
-        Some("literal,regex\na-b,XXX\nabc,XXX\n")
-    );
+    assert_eq!(output.as_deref(), Some("literal,regex\na-b,XXX\nabc,XXX\n"));
 }
 
 #[test]

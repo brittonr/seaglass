@@ -756,10 +756,7 @@ pub async fn save_output_async(
     output_file: &str,
     format: Option<&str>,
 ) -> Result<Exported<()>, ExecutorError> {
-    debug_assert!(
-        !output_file.trim().is_empty(),
-        "output file must not be empty"
-    );
+    debug_assert_ne!(output_file.trim().len(), 0, "output file must not be empty");
     debug_assert_eq!(
         df.width(),
         df.get_column_names().len(),

@@ -91,7 +91,7 @@ fn fail_mode_records_structured_error() -> Result<(), String> {
     let (_output, findings) =
         result.map_err(|error| format!("fail-mode validation should return findings: {error}"))?;
     assert_eq!(findings.errors.len(), EXPECTED_FAILURE_COUNT);
-    assert!(findings.warnings.is_empty());
+    assert_eq!(findings.warnings.len(), 0);
     assert!(findings.errors[0].message().contains(VALIDATION_ERROR));
     Ok(())
 }
@@ -104,8 +104,8 @@ fn skip_mode_positive_records_no_findings() -> Result<(), String> {
 
     let (_output, findings) =
         result.map_err(|error| format!("skip-mode validation should return findings: {error}"))?;
-    assert!(findings.errors.is_empty());
-    assert!(findings.warnings.is_empty());
+    assert_eq!(findings.errors.len(), 0);
+    assert_eq!(findings.warnings.len(), 0);
     Ok(())
 }
 
@@ -120,7 +120,7 @@ fn malformed_aggregate_validation_fails_closed_at_node_boundary() -> Result<(), 
     let (_output, findings) = aggregate_validation_findings(dataframe, validations)?;
 
     assert_eq!(findings.errors.len(), EXPECTED_FAILURE_COUNT);
-    assert!(findings.warnings.is_empty());
+    assert_eq!(findings.warnings.len(), 0);
 
     let message = findings.errors[0].message();
     assert!(
@@ -163,7 +163,7 @@ fn oversized_aggregate_validation_fails_closed_at_node_boundary() -> Result<(), 
     let (_output, findings) = aggregate_validation_findings(dataframe, validations)?;
 
     assert_eq!(findings.errors.len(), EXPECTED_FAILURE_COUNT);
-    assert!(findings.warnings.is_empty());
+    assert_eq!(findings.warnings.len(), 0);
 
     let message = findings.errors[0].message();
     assert!(

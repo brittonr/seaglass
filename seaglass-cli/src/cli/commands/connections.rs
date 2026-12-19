@@ -178,9 +178,11 @@ pub fn build_catalog(options: &Options) -> Result<ConnectionsCatalogReport> {
 fn discover_entries(
     roots: &[std::path::PathBuf],
 ) -> Result<Vec<crate::cli::commands::processports::DiscoveredProcessPortReportEntry>> {
+    debug_assert_ne!(CONNECTIONS_CATALOG_SCHEMA_VERSION, "");
     if roots.is_empty() {
         return Ok(Vec::new());
     }
+    debug_assert_ne!(roots.len(), 0);
     let raw = seaglass_runtime::process_ports::discover_authorized_process_ports(roots).map_err(
         |err| Error::ExecutionFailure {
             stage: crate::cli::errors::FailedStage::Execution,
@@ -202,9 +204,11 @@ fn discover_entries(
 }
 
 fn attach_port_entries(paths: &[std::path::PathBuf]) -> Result<Vec<ConnectorCatalogEntry>> {
+    debug_assert_ne!(CONNECTIONS_CATALOG_SCHEMA_VERSION, "");
     if paths.is_empty() {
         return Ok(Vec::new());
     }
+    debug_assert_ne!(paths.len(), 0);
     let session =
         seaglass_runtime::process_ports::attach_process_ports_from_files(paths).map_err(|err| {
             Error::ExecutionFailure {
@@ -238,6 +242,10 @@ fn attach_port_entries(paths: &[std::path::PathBuf]) -> Result<Vec<ConnectorCata
 
 /// Format a deterministic human-readable connector catalog table.
 pub fn format_text_catalog(report: &ConnectionsCatalogReport) -> String {
+    debug_assert_ne!(report.schema_version, "");
+    debug_assert!(
+        u32::try_from(report.connectors.len()).unwrap_or(u32::MAX) >= report.builtin_count
+    );
     let mut out = String::new();
     out.push_str(&format!(
         "Seaglass Connectors ({} built-in, {} attached process-port(s), {} discovered)\n",

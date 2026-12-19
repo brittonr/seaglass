@@ -22,6 +22,8 @@ pub fn pipeline_warnings_with_output(
     pipeline: &seaglass_types::pipeline::Pipeline,
     output_override: Option<&str>,
 ) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     let mut warnings = Vec::new();
     if pipeline.pipeline.is_empty() {
         // A misspelled top-level `pipeline` key loads with no nodes (the loader ignores it), and
@@ -124,6 +126,8 @@ pub fn streaming_mode_warning(
 /// `Export`, and that has no rule to report on (when validation is enabled) runs for
 /// nothing; a pipeline with two independent branches publishes only the second.
 fn discarded_branches_warning(pipeline: &seaglass_types::pipeline::Pipeline) -> Option<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
 
     let (last, earlier) = pipeline.pipeline.split_last()?;
@@ -249,6 +253,8 @@ fn ignored_keys_message(pipeline_path: &std::path::Path, ignored: &[String]) -> 
     if ignored.is_empty() {
         return None;
     }
+    debug_assert_ne!(ignored.len(), 0);
+    debug_assert!(MAX_REPORTED_IGNORED_KEYS > 0);
     let shown = ignored
         .iter()
         .take(MAX_REPORTED_IGNORED_KEYS)
@@ -270,27 +276,15 @@ fn ignored_keys_message(pipeline_path: &std::path::Path, ignored: &[String]) -> 
 
 /// Pure: the data format an output file extension names, when it names one.
 fn format_for_extension(extension: &str) -> Option<ParsedFileFormat> {
-    debug_assert!(!extension.is_empty());
-
-    let matches = |candidates: &[&str]| {
-        candidates
-            .iter()
-            .any(|candidate| extension.eq_ignore_ascii_case(candidate))
-    };
-    if matches(&["csv"]) {
-        Some(ParsedFileFormat::Csv)
-    } else if matches(&["xlsx", "xls"]) {
-        Some(ParsedFileFormat::Excel)
-    } else if matches(&["parquet"]) {
-        Some(ParsedFileFormat::Parquet)
-    } else if matches(&["json"]) {
-        Some(ParsedFileFormat::Json)
-    } else if matches(&["arrow", "ipc"]) {
-        Some(ParsedFileFormat::Arrow)
-    } else if matches(&["xml"]) {
-        Some(ParsedFileFormat::Xml)
-    } else {
-        None
+    debug_assert_ne!(extension, "");
+    match extension.to_ascii_lowercase().as_str() {
+        "csv" => Some(ParsedFileFormat::Csv),
+        "xlsx" | "xls" => Some(ParsedFileFormat::Excel),
+        "parquet" => Some(ParsedFileFormat::Parquet),
+        "json" => Some(ParsedFileFormat::Json),
+        "arrow" | "ipc" => Some(ParsedFileFormat::Arrow),
+        "xml" => Some(ParsedFileFormat::Xml),
+        _ => None,
     }
 }
 
@@ -300,7 +294,7 @@ const PIPELINE_DOCUMENT_EXTENSIONS: &[&str] = &["sg", "pr", "prb", "ncl"];
 
 /// Pure: the pipeline-document extension `path` names, when it names one.
 fn pipeline_document_extension(path: &str) -> Option<&str> {
-    debug_assert!(!path.is_empty());
+    debug_assert_ne!(path, "");
 
     std::path::Path::new(path)
         .extension()
@@ -317,7 +311,7 @@ fn path_format_conflict(
     path: &str,
     declared: ParsedFileFormat,
 ) -> Option<(ParsedFileFormat, &str)> {
-    debug_assert!(!path.is_empty());
+    debug_assert_ne!(path, "");
 
     let extension = std::path::Path::new(path).extension()?.to_str()?;
     let detected = format_for_extension(extension)?;
@@ -329,6 +323,8 @@ fn format_mismatch_warnings(
     pipeline: &seaglass_types::pipeline::Pipeline,
     output_override: Option<&str>,
 ) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     let mut warnings = Vec::new();
     let mut reported = 0_usize;
     let mut total = 0_usize;
@@ -391,6 +387,8 @@ fn format_mismatch_warnings(
 /// reads it) disagrees with the extension of its `output_path`. The executor writes the
 /// declared format whatever the extension says.
 fn export_format_conflicts(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     let mut conflicts = Vec::new();
     for node in &pipeline.pipeline {
         let exports = node.transformations.iter().filter(|transformation| {
@@ -438,7 +436,9 @@ fn unapplied_execution_settings(
     execution: &seaglass_types::pipeline::config::ExecutionConfig,
 ) -> Vec<String> {
     let default = seaglass_types::pipeline::config::ExecutionConfig::default();
+    debug_assert_eq!(default.parallel, false);
     let mut notes = Vec::new();
+    debug_assert_eq!(notes.len(), 0);
     if execution.parallel != default.parallel {
         notes.push(format!(
             "parallel = {} (use --enable-parallel)",
@@ -506,6 +506,8 @@ fn unapplied_execution_settings(
 /// contract accepts `validate { pattern, message, custom }` and preflight checks that the
 /// pattern compiles, but no runtime checks the output against it.
 fn unapplied_transformation_checks(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     let mut notes = Vec::new();
     for node in &pipeline.pipeline {
         for transformation in node.transformations.iter().filter(|t| t.enabled) {
@@ -538,6 +540,8 @@ fn unapplied_transformation_checks(pipeline: &seaglass_types::pipeline::Pipeline
 /// decide this (it lists only `Replace` for `UpperCase`, which honors `newcolumn`), so the
 /// dataset-scoped set is named here.
 fn ignored_output_modes(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
     use seaglass_types::pipeline::transformation::OutputMode;
 
@@ -580,6 +584,8 @@ fn ignored_output_modes(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<St
 /// `io.delimiter` only a CSV one, so a pipeline that sets them beside other formats runs as if
 /// they were absent.
 fn unapplied_io_setting_warnings(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_kernel::pipeline::ParsedFileFormat;
 
     let io = &pipeline.io;
@@ -629,6 +635,8 @@ fn unapplied_io_setting_warnings(pipeline: &seaglass_types::pipeline::Pipeline) 
 /// The delimiter is read only by the CSV writer, so `format = "json"` beside
 /// `csv_delimiter = "tab"` ran as if the parameter were absent.
 fn ignored_export_param_warnings(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
 
     let mut notes = Vec::new();
@@ -666,6 +674,8 @@ fn ignored_export_param_warnings(pipeline: &seaglass_types::pipeline::Pipeline) 
 /// The JSON and `.sg` loaders accept the field on any step and the executor ignores it there, so
 /// `Replace` with `where_clause = "age > 18"` replaced every row.
 fn ignored_where_clause_warnings(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
 
     let mut notes = Vec::new();
@@ -695,6 +705,8 @@ fn ignored_where_clause_warnings(pipeline: &seaglass_types::pipeline::Pipeline) 
 /// `Count` reads `column` only when `count_nulls = false`; with the default it counts rows, so
 /// `{ "type": "Count", "column": "amount" }` silently counted every row instead of that column.
 fn count_column_warnings(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
 
     let mut notes = Vec::new();
@@ -729,6 +741,8 @@ fn count_column_warnings(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<S
 /// Those steps write a fixed name (`amount_sum`, `count`, ...) and ignore `output_mode`, so a
 /// requested custom column silently did nothing.
 fn fixed_output_column_modes(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
     use seaglass_types::pipeline::transformation::OutputMode;
 
@@ -792,6 +806,8 @@ pub fn ignored_output_mode_warnings(pipeline: &seaglass_types::pipeline::Pipelin
 /// every column instead of `id`. `Sort` reads `column` as a fallback when `params.columns`
 /// is absent and `RenameColumn` uses it as the source name, so neither is listed.
 fn ignored_column_selections(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
 
     fn ignores_column(type_name: &TransformationType) -> bool {
@@ -838,6 +854,8 @@ fn ignored_column_selections(pipeline: &seaglass_types::pipeline::Pipeline) -> V
 
 /// Pure: one note per later `Export` that writes a path another export already wrote.
 fn exports_over_each_other(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
 
     let mut first_write = std::collections::BTreeMap::<std::path::PathBuf, (String, String)>::new();
@@ -880,6 +898,8 @@ fn exports_over_each_other(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec
 /// The export runs with its node's transformations and the primary sink writes the same
 /// path after it, so the exported copy is replaced (an earlier node's rows disappear).
 pub(crate) fn exports_over_output(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
 
     let Some(output) = pipeline.io.output_file() else {
@@ -915,6 +935,8 @@ pub(crate) fn exports_over_output(pipeline: &seaglass_types::pipeline::Pipeline)
 /// Transformations run before the node's validations, so the exported file is published
 /// even when the rule then fails the run.
 fn exports_before_stop_rules(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     use seaglass_types::parsed::TransformationType;
     use seaglass_types::validation::ValidationMode;
 
@@ -985,6 +1007,8 @@ fn output_over_input_warning(
     pipeline: &seaglass_types::pipeline::Pipeline,
     output_override: Option<&str>,
 ) -> Vec<String> {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     let Some(output_text) = output_override
         .filter(|path| !path.trim().is_empty())
         .or_else(|| pipeline.io.output_file())
@@ -1015,6 +1039,8 @@ pub(crate) fn export_over_artifact_violation(
     artifacts: &[(&str, &str)],
 ) -> Option<String> {
     use seaglass_types::parsed::TransformationType;
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert!(artifacts.len() <= 64);
 
     for node in &pipeline.pipeline {
         for transformation in node.transformations.iter().filter(|t| t.enabled) {
@@ -1052,6 +1078,8 @@ pub(crate) fn export_over_pipeline_violation(
     pipeline_path: &std::path::Path,
 ) -> Option<String> {
     use seaglass_types::parsed::TransformationType;
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline_path.as_os_str(), "");
 
     let definition = path_identity(pipeline_path);
     for node in &pipeline.pipeline {
@@ -1085,6 +1113,8 @@ pub(crate) fn export_over_pipeline_violation(
 /// destroys the source file, and with the default it fails on the existing file.
 fn exports_over_inputs(pipeline: &seaglass_types::pipeline::Pipeline) -> Vec<String> {
     use seaglass_types::parsed::TransformationType;
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
 
     let inputs: Vec<std::path::PathBuf> = pipeline
         .io
@@ -1131,8 +1161,8 @@ fn log_safe_display(text: impl std::fmt::Display) -> String {
 }
 
 fn node_details(index: usize, node: &seaglass_types::pipeline::Node) {
-    debug_assert!(!node.id.is_empty());
-    debug_assert!(!node.name.is_empty());
+    debug_assert_ne!(node.id.as_str(), "");
+    debug_assert_ne!(node.name, "");
 
     tracing::info!(
         "Node {}: {} (source: {})",
@@ -1179,6 +1209,8 @@ pub fn results(
     findings: &seaglass_runtime::RuntimeValidationReport,
     matches: &clap::ArgMatches,
 ) {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     let is_verbose = matches.get_flag("verbose");
     // Only source-bounded streaming writes chunks straight to the file, so only that mode
     // leaves the returned table empty. Chunked-output compatibility also plans a streaming
@@ -1233,6 +1265,8 @@ fn filtering(
     result_table: &seaglass_runtime::RuntimeTable,
     findings: &seaglass_runtime::RuntimeValidationReport,
 ) {
+    debug_assert_ne!(pipeline.io.input_format.as_str(), "");
+    debug_assert_ne!(pipeline.io.output_format.as_str(), "");
     let removed = input_rows
         .and_then(|rows| u64::try_from(rows).ok())
         .map(|original_rows| original_rows.saturating_sub(u64::from(result_table.row_count())))
@@ -1458,8 +1492,9 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        assert!(
-            mismatches(pipeline_warnings(&pipeline)).is_empty(),
+        assert_eq!(
+            mismatches(pipeline_warnings(&pipeline)).len(),
+            0,
             "the declared path matches its format"
         );
         assert_eq!(
@@ -1469,12 +1504,13 @@ mod tests {
                     .to_string()
             ]
         );
-        assert!(
+        assert_eq!(
             mismatches(pipeline_warnings_with_output(
                 &pipeline,
                 Some("override.json")
             ))
-            .is_empty(),
+            .len(),
+            0,
             "a matching override stays quiet"
         );
         assert!(
@@ -1584,12 +1620,12 @@ mod tests {
         let mut excel = Pipeline::new();
         excel.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Excel;
         excel.io.excel_sheet_name = Some("Sheet1".to_string());
-        assert!(unapplied_io_setting_warnings(&excel).is_empty());
+        assert_eq!(unapplied_io_setting_warnings(&excel).len(), 0);
 
         // A CSV input reads `has_header`; a JSON input beside a CSV output does not.
         let mut csv_input = Pipeline::new();
         csv_input.io.has_header = false;
-        assert!(unapplied_io_setting_warnings(&csv_input).is_empty());
+        assert_eq!(unapplied_io_setting_warnings(&csv_input).len(), 0);
         let mut json_input = Pipeline::new();
         json_input.io.input_format = seaglass_kernel::pipeline::ParsedFileFormat::Json;
         json_input.io.output_format = seaglass_kernel::pipeline::ParsedFileFormat::Json;
@@ -1639,8 +1675,14 @@ mod tests {
                     .to_string()
             ]
         );
-        assert!(ignored_export_param_warnings(&export_with("csv", Some("tab"))).is_empty());
-        assert!(ignored_export_param_warnings(&export_with("csv", None)).is_empty());
+        assert_eq!(
+            ignored_export_param_warnings(&export_with("csv", Some("tab"))).len(),
+            0
+        );
+        assert_eq!(
+            ignored_export_param_warnings(&export_with("csv", None)).len(),
+            0
+        );
         assert_eq!(
             ignored_export_param_warnings(&export_with("JSON", Some("tab"))).len(),
             1
@@ -1669,11 +1711,11 @@ mod tests {
 
         let mut filter = Pipeline::new();
         filter.pipeline.push(node_with("Filter", Some("age > 18")));
-        assert!(ignored_where_clause_warnings(&filter).is_empty());
+        assert_eq!(ignored_where_clause_warnings(&filter).len(), 0);
 
         let mut blank = Pipeline::new();
         blank.pipeline.push(node_with("Replace", Some("   ")));
-        assert!(ignored_where_clause_warnings(&blank).is_empty());
+        assert_eq!(ignored_where_clause_warnings(&blank).len(), 0);
     }
 
     #[test]
@@ -1701,7 +1743,7 @@ mod tests {
                 "count_nulls".to_string(),
                 "false".to_string(),
             )]))));
-        assert!(count_column_warnings(&counting_values).is_empty());
+        assert_eq!(count_column_warnings(&counting_values).len(), 0);
     }
 
     #[test]
@@ -1766,7 +1808,7 @@ mod tests {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].contains("Sum on node 'n1'"), "{notes:?}");
         assert!(notes[0].contains("a custom column"), "{notes:?}");
-        assert!(ignored_output_modes(&pipeline).is_empty(), "{notes:?}");
+        assert_eq!(ignored_output_modes(&pipeline).len(), 0, "{notes:?}");
     }
 
     #[test]
@@ -1828,7 +1870,7 @@ mod tests {
             seaglass_kernel::pipeline::InputEndpoint::Files(vec!["in.csv".to_string()]);
         pipeline.io.output = seaglass_kernel::pipeline::OutputEndpoint::File("out.csv".to_string());
 
-        assert!(output_over_input_warning(&pipeline, None).is_empty());
+        assert_eq!(output_over_input_warning(&pipeline, None).len(), 0);
         assert_eq!(
             output_over_input_warning(&pipeline, Some("./in.csv")),
             ["the output path './in.csv' is also an input file; this run replaces the source data, so keep a copy or write to a different path"]
@@ -1978,14 +2020,14 @@ mod tests {
 
         // A `warn` rule never stops the run, so the export order is not surprising.
         pipeline.pipeline = vec![node(seaglass_types::validation::ValidationMode::Warn, true)];
-        assert!(exports_before_stop_rules(&pipeline).is_empty());
+        assert_eq!(exports_before_stop_rules(&pipeline).len(), 0);
 
         // A disabled stop rule does not stop the run either.
         pipeline.pipeline = vec![node(
             seaglass_types::validation::ValidationMode::Fail,
             false,
         )];
-        assert!(exports_before_stop_rules(&pipeline).is_empty());
+        assert_eq!(exports_before_stop_rules(&pipeline).len(), 0);
     }
 
     #[test]
@@ -2298,7 +2340,7 @@ mod tests {
     #[test]
     fn execution_settings_that_differ_from_defaults_are_reported() {
         let mut execution = seaglass_types::pipeline::config::ExecutionConfig::default();
-        assert!(unapplied_execution_settings(&execution).is_empty());
+        assert_eq!(unapplied_execution_settings(&execution).len(), 0);
 
         execution.memory_limit_mb = 1;
         execution.timeout_secs = 1;

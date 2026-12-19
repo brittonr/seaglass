@@ -94,8 +94,8 @@ impl RuleCollectionPort for WebRuleCollectionService {
         {
             return Err(RuleCollectionPortError::DuplicateCollection(name));
         }
-        debug_assert!(!name.trim().is_empty());
-        debug_assert!(!collection_id.trim().is_empty());
+        debug_assert_ne!(name.trim().len(), 0);
+        debug_assert_ne!(collection_id.trim().len(), 0);
 
         let created_id = collection_id.clone();
         self.collections.push(RuleCollection {
@@ -146,7 +146,7 @@ fn make_create_collection_handler(
                     return;
                 }
             };
-            debug_assert!(!request.name.trim().is_empty());
+            debug_assert_ne!(request.name.trim().len(), 0);
             debug_assert!(request.tags.iter().all(|tag| !tag.trim().is_empty()));
 
             let result = {
@@ -427,7 +427,7 @@ mod tests {
             error,
             RuleCollectionPortError::OperationFailed(COLLECTION_ID_REQUIRED.to_string()),
         );
-        assert!(snapshot.collections.is_empty());
+        assert_eq!(snapshot.collections.len(), 0);
     }
 
     #[test]

@@ -808,7 +808,7 @@ mod tests {
         let path = tmp.path().join(CACHE_METADATA_FILE_NAME);
 
         let metadata = load_metadata(&path).expect("missing metadata should be allowed");
-        assert!(metadata.is_empty());
+        assert_eq!(metadata.len(), 0);
     }
 
     #[test]

@@ -7,7 +7,7 @@
 /// Characters that must not reach a console or log line verbatim: C0 and C1
 /// controls (ESC, newlines, NUL, ...) and the Unicode line and paragraph
 /// separators.
-const fn is_unsafe_char(character: char) -> bool {
+fn is_unsafe_char(character: char) -> bool {
     character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
 }
 

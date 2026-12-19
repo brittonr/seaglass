@@ -336,7 +336,7 @@ pub fn write_rejected_rows(
     path: &str,
     allow_overwrite: bool,
 ) -> Result<seaglass_platform_core::download::payload::Exported<()>, ExecutorError> {
-    debug_assert!(!path.is_empty(), "rejected-rows path must not be empty");
+    debug_assert_ne!(path.len(), 0, "rejected-rows path must not be empty");
     let relative = RelativeOutputPath::try_from(path)?;
     let extension = path
         .rsplit('.')

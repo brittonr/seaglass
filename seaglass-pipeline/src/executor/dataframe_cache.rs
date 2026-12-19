@@ -183,7 +183,7 @@ pub fn get_or_insert_cached<F>(key: &str, f: F) -> Option<SharedDataFrame>
 where
     F: FnOnce() -> Option<SharedDataFrame>,
 {
-    debug_assert!(!key.trim().is_empty(), "cache key must not be empty");
+    debug_assert_ne!(key.trim().len(), 0, "cache key must not be empty");
     debug_assert!(
         !key.as_bytes().contains(&b'\0'),
         "cache key must not contain NUL bytes"

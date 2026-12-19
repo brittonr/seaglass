@@ -346,8 +346,9 @@ fn track_memory_default_mode_produces_stats() {
     let Some(stats) = some_or_return(result.memory_stats, "memory stats should exist") else {
         return;
     };
-    assert!(
-        !stats.node_stats.is_empty(),
+    assert_ne!(
+        stats.node_stats.len(),
+        0,
         "node_stats should contain at least one entry"
     );
 }
@@ -1048,10 +1049,12 @@ fn eager_skip_recomputes_when_saved_output_frame_changes() {
         .expect("changed saved output should trigger recomputation");
     assert_eq!(
         names_or_return(&replay.output, "recomputed output names should exist"),
-        Some(vec!["ALICE", "BOB", "CAROL", "DAVE", "EVE"]
-            .into_iter()
-            .map(str::to_string)
-            .collect())
+        Some(
+            vec!["ALICE", "BOB", "CAROL", "DAVE", "EVE"]
+                .into_iter()
+                .map(str::to_string)
+                .collect()
+        )
     );
     assert_eq!(
         pipeline.pipeline[0].execution_state,
@@ -1334,7 +1337,7 @@ fn execution_result_surfaces_supported_plan_outcome() {
 
 #[test]
 fn execution_result_surfaces_downgraded_plan_outcome() {
-    debug_assert!(!STREAMING_OUTPUT_FILE_NAME.is_empty());
+    debug_assert_ne!(STREAMING_OUTPUT_FILE_NAME.len(), 0);
     debug_assert!(STREAMING_CHUNK_SIZE > 0_u32);
     let output_dir = Path::new("target/tmp/seaglass-pipeline-tests");
     assert!(

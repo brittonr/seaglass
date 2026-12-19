@@ -39,6 +39,12 @@ pub(super) fn main() -> Vec<clap::Arg> {
 }
 
 pub(super) fn io() -> Vec<clap::Arg> {
+    let mut args = io_sources_and_ports();
+    args.extend(io_artifacts());
+    args
+}
+
+fn io_sources_and_ports() -> Vec<clap::Arg> {
     vec![
         clap::Arg::new("input")
             .short('i')
@@ -73,6 +79,11 @@ pub(super) fn io() -> Vec<clap::Arg> {
             .value_name("FILE")
             .help("Unsupported: this CLI cannot apply mapping documents (the Mapping transformation is not available)")
             .required(false),
+    ]
+}
+
+fn io_artifacts() -> Vec<clap::Arg> {
+    vec![
         clap::Arg::new("save-sg")
             .long("save-sg")
             .value_name("FILE")

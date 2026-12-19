@@ -910,9 +910,10 @@ mod tests {
         assert!(requirements.contains(&InferredType::String));
         assert!(requirements.contains(&InferredType::Float));
         assert!(!requirements.contains(&InferredType::Date));
-        assert!(engine
-            .get_required_conversions(TEST_MISSING_COLUMN)
-            .is_empty());
+        assert_eq!(
+            engine.get_required_conversions(TEST_MISSING_COLUMN).len(),
+            0
+        );
         Ok(())
     }
 

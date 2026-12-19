@@ -97,13 +97,16 @@ fn uppercase_transform() -> TransformationSpec {
 
 fn uppercase_spec() -> PipelineSpec {
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
-    role: None,
-    input_source: InputSource::Original,
-    join_source: None,
-    position: None,
-    validations: Vec::new(),
-    transformations: vec![uppercase_transform()], });
+    spec.pipeline.push(NodeSpec {
+        id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"),
+        name: NODE_NAME.to_string(),
+        role: None,
+        input_source: InputSource::Original,
+        join_source: None,
+        position: None,
+        validations: Vec::new(),
+        transformations: vec![uppercase_transform()],
+    });
     spec
 }
 
@@ -142,8 +145,9 @@ fn assert_expected_names(result: &RuntimeExecutionResult) {
 
 fn write_no_input_fixture(dir: &Path) -> PathBuf {
     debug_assert!(dir.is_dir(), "fixture directory must exist");
-    debug_assert!(
-        !PIPELINE_FILE_NAME.is_empty(),
+    debug_assert_ne!(
+        PIPELINE_FILE_NAME.len(),
+        0,
         "pipeline file name cannot be empty"
     );
 
@@ -180,10 +184,7 @@ fn write_no_input_fixture(dir: &Path) -> PathBuf {
 
 fn write_override_fixture(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
     debug_assert!(dir.is_dir(), "fixture directory must exist");
-    debug_assert!(
-        !INPUT_FILE_NAME.is_empty(),
-        "input file name cannot be empty"
-    );
+    debug_assert_ne!(INPUT_FILE_NAME.len(), 0, "input file name cannot be empty");
 
     let pipeline_path = dir.join(PIPELINE_FILE_NAME);
     let input_path = dir.join(INPUT_FILE_NAME);
@@ -261,13 +262,16 @@ fn embedded_runtime_in_memory_executes_pipeline_spec() {
 #[test]
 fn embedded_runtime_in_memory_rejects_invalid_spec() {
     let mut spec = uppercase_spec();
-    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: "duplicate".to_string(),
-    role: None,
-    input_source: InputSource::Original,
-    join_source: None,
-    position: None,
-    validations: Vec::new(),
-    transformations: Vec::new(), });
+    spec.pipeline.push(NodeSpec {
+        id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"),
+        name: "duplicate".to_string(),
+        role: None,
+        input_source: InputSource::Original,
+        join_source: None,
+        position: None,
+        validations: Vec::new(),
+        transformations: Vec::new(),
+    });
 
     let result = execute_in_memory(InMemoryRuntimeRequest {
         pipeline: spec,
@@ -305,7 +309,10 @@ fn embedded_runtime_file_applies_overrides_and_executes() {
     let input_path_text = input_path.display().to_string();
     let output_path_text = output_override.display().to_string();
     assert_eq!(result.pipeline.io.input_files(), [input_path_text]);
-    assert_eq!(result.pipeline.io.output_file(), Some(output_path_text.as_str()));
+    assert_eq!(
+        result.pipeline.io.output_file(),
+        Some(output_path_text.as_str())
+    );
     assert_eq!(
         result.pipeline.validation.rejected_output.as_deref(),
         Some(rejected_override.display().to_string().as_str())
@@ -334,7 +341,7 @@ fn embedded_runtime_file_reports_structured_missing_input_error() -> Result<(), 
 
     match result {
         Err(RuntimeError::PipelineValidationWithReceipt { receipt, .. }) => {
-            assert!(!receipt.failed_phase.is_empty());
+            assert_ne!(receipt.failed_phase.len(), 0);
             assert_eq!(receipt.failed_phase, "validation");
             Ok(())
         }
@@ -368,7 +375,7 @@ fn embedded_runtime_file_rejects_missing_input_without_override() -> Result<(), 
         Ok(_) => return Err("missing configured input should fail".to_string()),
     };
     let reason_lowercase = reason.to_ascii_lowercase();
-    debug_assert!(!reason_lowercase.is_empty(), "error reason cannot be empty");
+    debug_assert_ne!(reason_lowercase.len(), 0, "error reason cannot be empty");
     assert!(
         reason_lowercase.contains("input"),
         "missing configured input error should mention input: {reason}"

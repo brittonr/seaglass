@@ -50,6 +50,7 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
 /// Functional core: parameter contracts for registry and executor-managed transforms.
 pub(crate) fn contracts_json(name: Option<&str>, metadata: &[Metadata]) -> Result<String> {
     use crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS;
+    debug_assert_ne!(EXECUTOR_MANAGED_TRANSFORMS.len(), 0);
 
     let mut entries = Vec::with_capacity(
         metadata
@@ -110,12 +111,15 @@ pub(crate) fn contracts_json(name: Option<&str>, metadata: &[Metadata]) -> Resul
                     .unwrap_or_default(),
             )
     });
+    debug_assert!(name.is_none() || entries.len() == 1);
     Ok(serde_json::to_string_pretty(&entries)?)
 }
 
 /// Print the Nickel contract for a single transformation type.
 fn print_single(name: &str, metadata: &[Metadata]) -> Result<()> {
+    debug_assert_ne!(name, "");
     if let Some(contract) = executor_managed_contract_source(name) {
+        debug_assert_ne!(contract, "");
         println!("{contract}");
         return Ok(());
     }
@@ -154,6 +158,7 @@ fn print_single(name: &str, metadata: &[Metadata]) -> Result<()> {
 /// Nickel comment lines describing a registry transformation and its examples, printed
 /// above its contract so the output stays valid Nickel.
 fn contract_comment(item: &Metadata) -> String {
+    debug_assert_ne!(item.name, "");
     let mut comment = String::new();
     let description = item.description.trim();
     if !description.is_empty() {
@@ -181,6 +186,7 @@ fn contract_comment(item: &Metadata) -> String {
             example.input, example.output
         ));
     }
+    debug_assert!(comment.is_empty() || comment.starts_with('#'));
     comment
 }
 
@@ -193,6 +199,7 @@ fn contract_comment(item: &Metadata) -> String {
 /// annotations the catalog cannot express.
 fn executor_managed_contract_source(name: &str) -> Option<String> {
     use crate::cli::commands::executor_managed::EXECUTOR_MANAGED_TRANSFORMS;
+    debug_assert_ne!(EXECUTOR_MANAGED_TRANSFORMS.len(), 0);
 
     let spec = EXECUTOR_MANAGED_TRANSFORMS
         .iter()
@@ -222,6 +229,7 @@ fn executor_managed_contract_source(name: &str) -> Option<String> {
         }
     }
     contract.push_str("  },\n  ..\n}");
+    debug_assert_ne!(contract, "");
     Some(contract)
 }
 

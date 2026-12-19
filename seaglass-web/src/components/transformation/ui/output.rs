@@ -25,7 +25,7 @@ pub(crate) fn render(args: super::OutputArgs) -> Element {
 
 #[component]
 fn Toggle(mode: String, toggle_output_mode: EventHandler<MouseEvent>) -> Element {
-    debug_assert!(!mode.is_empty());
+    debug_assert_ne!(mode.len(), 0);
     debug_assert!(std::mem::align_of_val(&toggle_output_mode) > 0);
 
     let copy = super::model::output_copy(&mode);

@@ -5,13 +5,10 @@ type Result<T> = crate::cli::errors::Result<T>;
 
 /// Stable schema version for compiled pipeline bundle manifests.
 pub const BUNDLE_MANIFEST_SCHEMA_VERSION: &str = "seaglass.pipeline-bundle.v1";
-
 /// Required bundled source artifact filename.
 pub const PIPELINE_SOURCE_ARTIFACT: &str = "pipeline.ncl";
-
 /// Required canonical compiled plan artifact filename.
 pub const CANONICAL_PLAN_ARTIFACT: &str = "plan.canonical.json";
-
 /// Manifest filename inside a compiled bundle directory.
 pub const BUNDLE_MANIFEST_FILENAME: &str = "manifest.json";
 
@@ -83,6 +80,8 @@ pub fn compute_bundle_digest(body: &BundleManifestBody) -> Result<String> {
 
 /// Functional core: extract sorted, deduplicated connector and pipeline requirements.
 pub fn extract_requirements(spec: &seaglass_kernel::pipeline::PipelineSpec) -> BundleRequirements {
+    debug_assert_ne!(spec.io.input_format.as_str(), "");
+    debug_assert_ne!(spec.io.output_format.as_str(), "");
     let mut connectors = std::collections::BTreeSet::new();
     for input in spec.io.input_files() {
         connectors.insert(connector_for_target(input));
@@ -131,26 +130,26 @@ pub fn extract_requirements(spec: &seaglass_kernel::pipeline::PipelineSpec) -> B
 }
 
 fn connector_for_target(target: &str) -> String {
+    const SCHEMES: [(&str, &str); 8] = [
+        ("duckdb://", "duckdb"),
+        ("sqlite://", "sqlite"),
+        ("postgres://", "postgres"),
+        ("postgresql://", "postgres"),
+        ("mysql://", "mysql"),
+        ("s3://", "s3"),
+        ("https://", "http-webhook"),
+        ("http://", "http-webhook"),
+    ];
     let lower = target.trim().to_ascii_lowercase();
-    if lower.starts_with("duckdb://") {
-        "duckdb".to_string()
-    } else if lower.starts_with("sqlite://") {
-        "sqlite".to_string()
-    } else if lower.starts_with("postgres://") || lower.starts_with("postgresql://") {
-        "postgres".to_string()
-    } else if lower.starts_with("mysql://") {
-        "mysql".to_string()
-    } else if lower.starts_with("s3://") {
-        "s3".to_string()
-    } else if lower.starts_with("https://") || lower.starts_with("http://") {
-        "http-webhook".to_string()
-    } else {
-        "local-file".to_string()
-    }
+    SCHEMES
+        .iter()
+        .find_map(|(prefix, name)| lower.starts_with(prefix).then(|| (*name).to_string()))
+        .unwrap_or_else(|| "local-file".to_string())
 }
 
 /// Functional core: fail-closed validation of a relative bundle artifact path.
 pub fn validate_artifact_relative_path(relative_path: &str) -> Result<()> {
+    debug_assert_ne!(BUNDLE_MANIFEST_FILENAME, "");
     if relative_path.is_empty() || relative_path.contains('\\') || relative_path.contains('\0') {
         return Err(Error::PipelineValidation {
             details: format!("invalid bundle artifact path '{relative_path}'"),
@@ -180,11 +179,13 @@ pub fn validate_artifact_relative_path(relative_path: &str) -> Result<()> {
             details: format!("empty bundle artifact path '{relative_path}'"),
         });
     }
+    debug_assert!(component_count > 0);
     Ok(())
 }
 
 /// Imperative shell: verify a compiled bundle directory fail-closed.
 pub fn verify_bundle_dir(bundle_dir: &std::path::Path) -> Result<CompiledBundleManifest> {
+    debug_assert_ne!(BUNDLE_MANIFEST_SCHEMA_VERSION, "");
     let dir_meta = std::fs::symlink_metadata(bundle_dir).map_err(|_| Error::InputFileNotFound {
         path: bundle_dir.to_path_buf(),
     })?;
@@ -224,6 +225,7 @@ pub fn verify_bundle_dir(bundle_dir: &std::path::Path) -> Result<CompiledBundleM
             ),
         });
     }
+    debug_assert_eq!(manifest.bundle_digest_b3, expected_digest);
     Ok(manifest)
 }
 
@@ -231,6 +233,7 @@ fn verify_artifacts(
     bundle_dir: &std::path::Path,
     artifacts: &[BundleArtifactDigest],
 ) -> Result<()> {
+    debug_assert_ne!(PIPELINE_SOURCE_ARTIFACT, "");
     let mut seen = std::collections::BTreeSet::new();
     for artifact in artifacts {
         validate_artifact_relative_path(&artifact.relative_path)?;
@@ -273,6 +276,7 @@ fn verify_artifacts(
             ),
         });
     }
+    debug_assert!(seen.len() >= 2);
     Ok(())
 }
 

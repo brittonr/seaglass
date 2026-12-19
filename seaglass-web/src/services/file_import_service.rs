@@ -9,11 +9,11 @@
 
 use crate::commands::file_commands::LoadFileCommand;
 use crate::commands::CommandHistory;
+use crate::models::DataChannel;
 use crate::services::browser_file_import::{
     browser_import_size_error, parse_granted_tabular_bytes, BrowserTabularMapping,
     DEFAULT_BROWSER_PIPELINE_IMPORT_MAX_BYTES,
 };
-use crate::models::DataChannel;
 #[cfg(target_arch = "wasm32")]
 use crate::services::browser_file_import::{
     read_browser_file_input, BrowserFileInputRequest, BrowserFilePayload,
@@ -21,8 +21,8 @@ use crate::services::browser_file_import::{
 use crate::services::file_operations::CsvProcessingConfig;
 use dioxus::prelude::*;
 use dioxus_radio::prelude::*;
-use seaglass_dataframe_model::shared_df::{IntoSharedDataFrame, SharedDataFrame};
 use seaglass_data_io::file_formats::{ensure_tabular_path_supported, FileFormat};
+use seaglass_dataframe_model::shared_df::{IntoSharedDataFrame, SharedDataFrame};
 use seaglass_types::pipeline::Pipeline;
 use seaglass_viewmodel::file_import::{materialize_file_load_intent, FileImportFacts};
 use tracing::info;
@@ -44,8 +44,8 @@ pub fn process_and_load_file(
     global_radio: &mut Radio<Pipeline, DataChannel>,
     command_history: &mut Radio<CommandHistory, DataChannel>,
 ) -> Result<(), String> {
-    debug_assert!(!request.file_name.is_empty());
-    debug_assert!(!request.config.encoding.is_empty());
+    debug_assert_ne!(request.file_name.len(), 0);
+    debug_assert_ne!(request.config.encoding.len(), 0);
 
     let intent = materialize_file_load_intent(FileImportFacts {
         file_name: request.file_name,
@@ -86,7 +86,9 @@ pub struct GrantedFileLoadRequest<'a> {
 
 /// Preserve CSV UI options; route other tabular formats to the browser byte
 /// parser. This boundary has no host path access.
-fn materialize_granted_frame(request: &GrantedFileLoadRequest<'_>) -> Result<SharedDataFrame, String> {
+fn materialize_granted_frame(
+    request: &GrantedFileLoadRequest<'_>,
+) -> Result<SharedDataFrame, String> {
     if request.bytes.len() as u64 > DEFAULT_BROWSER_PIPELINE_IMPORT_MAX_BYTES {
         return Err(browser_import_size_error(
             request.file_name,
@@ -246,7 +248,10 @@ mod granted_file_tests {
         })
         .expect("CSV import should apply the selected delimiter");
         assert_eq!(frame.height(), 1);
-        assert_eq!(frame.column("name").unwrap().str().unwrap().get(0), Some("Ada"));
+        assert_eq!(
+            frame.column("name").unwrap().str().unwrap().get(0),
+            Some("Ada")
+        );
         assert_eq!(frame.width(), 2);
     }
 
@@ -266,7 +271,10 @@ mod granted_file_tests {
         })
         .expect("granted JSON mapping should select nested rows");
         assert_eq!(frame.height(), 1);
-        assert_eq!(frame.column("name").unwrap().str().unwrap().get(0), Some("Ada"));
+        assert_eq!(
+            frame.column("name").unwrap().str().unwrap().get(0),
+            Some("Ada")
+        );
     }
 
     #[test]

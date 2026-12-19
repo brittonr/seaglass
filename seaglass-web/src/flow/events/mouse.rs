@@ -42,7 +42,10 @@ pub(super) fn handle_move_event(
             seaglass_kernel::editor::PortRole::PrimaryInput
         });
         state.snapped_position = nearest_visible_port(
-            world_pos, source_index.index(), role, &pipeline_state.pipeline,
+            world_pos,
+            source_index.index(),
+            role,
+            &pipeline_state.pipeline,
         );
     } else {
         state.snapped_position = None;
@@ -155,10 +158,7 @@ fn compute_pan_offsets(
     })
 }
 
-fn drag_target(
-    currently_dragging: Option<usize>,
-    nodes: &[Node],
-) -> Option<DragTarget> {
+fn drag_target(currently_dragging: Option<usize>, nodes: &[Node]) -> Option<DragTarget> {
     let dragged_idx = currently_dragging?;
     if let Some(node_id) = nodes.get(dragged_idx).map(|node| node.id.to_string()) {
         return Some(DragTarget::NodeId(node_id));
@@ -203,7 +203,7 @@ fn execute_node_drag(
     global_radio: &mut Radio<Pipeline, crate::models::DataChannel>,
     command_history_radio: &mut Radio<crate::commands::CommandHistory, crate::models::DataChannel>,
 ) {
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
     debug_assert!(world_pos.x.is_finite());
 
     let new_pos_f64 = (world_pos.x as f64, world_pos.y as f64);
@@ -285,7 +285,10 @@ fn handle_primary_down(
 mod snap_tests {
     use super::*;
     use crate::flow::types::UiPoint;
-    use seaglass_kernel::{editor::{PortRole, Position}, pipeline::NodeRoleKind};
+    use seaglass_kernel::{
+        editor::{PortRole, Position},
+        pipeline::NodeRoleKind,
+    };
     use seaglass_types::pipeline::Transformation;
 
     fn at(id: &str, x: f32) -> Node {
@@ -298,22 +301,39 @@ mod snap_tests {
     fn snaps_to_nearest_join_input_and_preserves_primary_input() {
         let source = at("source", 0.0);
         let mut farther = at("farther", 100.0);
-        farther.transformations.push(Transformation::new("Join", "", ""));
+        farther
+            .transformations
+            .push(Transformation::new("Join", "", ""));
         let mut nearer = at("nearer", 112.0);
-        nearer.transformations.push(Transformation::new("Join", "", ""));
+        nearer
+            .transformations
+            .push(Transformation::new("Join", "", ""));
         let nodes = [source, farther, nearer];
         let primary = nodes[2].input_port_position();
         let join = UiPoint::new(primary.x, primary.y + 12.0);
 
-        assert_eq!(nearest_visible_port(join, 0, PortRole::MatchedOutput, &nodes), Some(join));
         assert_eq!(
-            nearest_visible_port(UiPoint::new(primary.x, primary.y - 2.0), 0, PortRole::UnmatchedOutput, &nodes),
+            nearest_visible_port(join, 0, PortRole::MatchedOutput, &nodes),
+            Some(join)
+        );
+        assert_eq!(
+            nearest_visible_port(
+                UiPoint::new(primary.x, primary.y - 2.0),
+                0,
+                PortRole::UnmatchedOutput,
+                &nodes
+            ),
             Some(UiPoint::new(primary.x, primary.y))
         );
         // The source's own input port must never become a target.
         let own_input = nodes[0].input_port_position();
         assert_eq!(
-            nearest_visible_port(UiPoint::new(own_input.x, own_input.y), 0, PortRole::MatchedOutput, &nodes),
+            nearest_visible_port(
+                UiPoint::new(own_input.x, own_input.y),
+                0,
+                PortRole::MatchedOutput,
+                &nodes
+            ),
             None
         );
     }
@@ -322,14 +342,24 @@ mod snap_tests {
     fn snaps_to_unmatched_output_and_preserves_matched_output() {
         let target = at("target", 0.0);
         let mut split = at("split", 100.0);
-        split.transformations.push(Transformation::new("ConditionalSplit", "", ""));
+        split
+            .transformations
+            .push(Transformation::new("ConditionalSplit", "", ""));
         let nodes = [target, split];
         let matched = nodes[1].output_port_position();
         let unmatched = UiPoint::new(matched.x, matched.y + 12.0);
 
-        assert_eq!(nearest_visible_port(unmatched, 0, PortRole::JoinInput, &nodes), Some(unmatched));
         assert_eq!(
-            nearest_visible_port(UiPoint::new(matched.x, matched.y - 2.0), 0, PortRole::PrimaryInput, &nodes),
+            nearest_visible_port(unmatched, 0, PortRole::JoinInput, &nodes),
+            Some(unmatched)
+        );
+        assert_eq!(
+            nearest_visible_port(
+                UiPoint::new(matched.x, matched.y - 2.0),
+                0,
+                PortRole::PrimaryInput,
+                &nodes
+            ),
             Some(UiPoint::new(matched.x, matched.y))
         );
     }
@@ -344,7 +374,12 @@ mod snap_tests {
         let primary = disabled_join.input_port_position();
         let near_join = UiPoint::new(primary.x, primary.y + 31.0);
         assert_eq!(
-            nearest_visible_port(near_join, 0, PortRole::MatchedOutput, &[source, disabled_join]),
+            nearest_visible_port(
+                near_join,
+                0,
+                PortRole::MatchedOutput,
+                &[source, disabled_join]
+            ),
             None
         );
 
@@ -356,7 +391,12 @@ mod snap_tests {
         let matched = disabled_split.output_port_position();
         let near_unmatched = UiPoint::new(matched.x, matched.y + 31.0);
         assert_eq!(
-            nearest_visible_port(near_unmatched, 0, PortRole::PrimaryInput, &[target, disabled_split]),
+            nearest_visible_port(
+                near_unmatched,
+                0,
+                PortRole::PrimaryInput,
+                &[target, disabled_split]
+            ),
             None
         );
 
@@ -364,16 +404,28 @@ mod snap_tests {
         sink.role = Some(NodeRoleKind::Sink);
         let sink_output = sink.output_port_position();
         assert_eq!(
-            nearest_visible_port(UiPoint::new(sink_output.x, sink_output.y), 0, PortRole::PrimaryInput, &[at("target", 0.0), sink]),
+            nearest_visible_port(
+                UiPoint::new(sink_output.x, sink_output.y),
+                0,
+                PortRole::PrimaryInput,
+                &[at("target", 0.0), sink]
+            ),
             None
         );
 
         let mut hidden_join = at("hidden-join", 100.0);
         hidden_join.role = Some(NodeRoleKind::Source);
-        hidden_join.transformations.push(Transformation::new("Join", "", ""));
+        hidden_join
+            .transformations
+            .push(Transformation::new("Join", "", ""));
         let input = hidden_join.input_port_position();
         assert_eq!(
-            nearest_visible_port(UiPoint::new(input.x, input.y + 12.0), 0, PortRole::MatchedOutput, &[at("source", 0.0), hidden_join]),
+            nearest_visible_port(
+                UiPoint::new(input.x, input.y + 12.0),
+                0,
+                PortRole::MatchedOutput,
+                &[at("source", 0.0), hidden_join]
+            ),
             None
         );
     }

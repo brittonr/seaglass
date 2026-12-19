@@ -374,7 +374,7 @@ fn app() -> Element {
     let panel_state = setup_panel_visibility();
     let toast_state = setup_toast_notifications();
     debug_assert!(!(panel_state.show_history_panel)());
-    debug_assert!((toast_state.toasts)().is_empty());
+    debug_assert_eq!((toast_state.toasts)().len(), 0);
 
     #[cfg(all(target_arch = "wasm32", debug_assertions))]
     {

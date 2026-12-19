@@ -11,6 +11,7 @@ pub mod list;
 pub mod new;
 pub mod processports;
 pub mod schema;
+pub mod share;
 pub mod tui;
 pub mod validate;
 

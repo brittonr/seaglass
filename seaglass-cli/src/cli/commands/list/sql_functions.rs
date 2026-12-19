@@ -6,6 +6,9 @@ type Result<T> = crate::cli::errors::Result<T>;
 /// keeping those whose name or description contains `filter` (case-insensitive).
 pub(crate) fn sql_function_rows(filter: Option<&str>) -> Vec<(String, usize, String)> {
     let needle = filter.map(str::to_lowercase);
+    debug_assert!(needle
+        .as_deref()
+        .is_none_or(|s| !s.chars().any(char::is_uppercase)));
     let mut rows: Vec<(String, usize, String)> = seaglass_sql::function_registry::all_functions()
         .into_values()
         .filter(|signature| {
@@ -23,6 +26,7 @@ pub(crate) fn sql_function_rows(filter: Option<&str>) -> Vec<(String, usize, Str
         })
         .collect();
     rows.sort();
+    debug_assert!(rows.windows(2).all(|pair| pair[0].0 <= pair[1].0));
     rows
 }
 
@@ -42,6 +46,7 @@ pub(crate) fn sql_function_json(rows: &[(String, usize, String)]) -> Result<Stri
 
 /// Imperative shell: print the catalog as an aligned table or JSON.
 pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
+    debug_assert!(matches.ids().count() <= 8);
     let filter = matches.get_one::<String>("filter").map(String::as_str);
     let rows = sql_function_rows(filter);
     if matches.get_flag("json") {
@@ -56,6 +61,7 @@ pub fn handle(matches: &clap::ArgMatches) -> Result<()> {
     for (name, arg_count, description) in &rows {
         println!("{name:<width$}  {arg_count:>2} arg(s)  {description}");
     }
+    debug_assert!(rows.is_empty() || width > 0);
     match filter {
         Some(text) if rows.is_empty() => println!(
             "No SQL function matches '{}'",
@@ -81,7 +87,10 @@ mod tests {
             "{dates:?}"
         );
         assert!(dates.len() < all.len());
-        assert!(super::sql_function_rows(Some("no such function text")).is_empty());
+        assert_eq!(
+            super::sql_function_rows(Some("no such function text")).len(),
+            0
+        );
     }
 
     #[test]
@@ -90,7 +99,7 @@ mod tests {
         let value = super::sql_function_json(&rows).expect("serialize catalog");
         let parsed: serde_json::Value = serde_json::from_str(&value).expect("valid JSON");
         let entries = parsed.as_array().expect("array");
-        assert!(!entries.is_empty());
+        assert_ne!(entries.len(), 0);
         assert!(entries
             .iter()
             .any(|entry| entry["name"] == "DATE_TRUNC" && entry["arg_count"].is_number()));

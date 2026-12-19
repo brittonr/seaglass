@@ -9,9 +9,6 @@
 #[cfg(test)]
 use crate::cache::CacheConfig;
 use crate::memory::PipelineMemoryTracker;
-use artifact_digest::{
-    ArtifactDigestCapture, ArtifactDigestPhase, ArtifactDigestPolicy, ArtifactDigestRequest,
-};
 use chrono::{DateTime, Utc};
 use options::{
     missing_replay_timestamp_error, options_with_execution_timestamp,
@@ -24,6 +21,7 @@ use seaglass_pipeline_runtime_state::NodeRuntimeCacheState;
 use seaglass_types::pipeline::{Node, Pipeline};
 #[cfg(test)]
 use seaglass_types::pipeline::{NodeExecutionState, Transformation};
+#[cfg(test)]
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -75,6 +73,7 @@ pub mod provider_receipts {
         ProviderSourceReceipt, ProviderTransformReceipt,
     };
 }
+mod pure;
 mod ragged;
 #[cfg(test)]
 pub(crate) mod replay_properties;
@@ -373,7 +372,7 @@ pub fn validate_parquet_input_file(path: &std::path::Path) -> Result<(), String>
 
 pub fn ensure_output_directory(file_path: &RelativeOutputPath) -> Result<(), ExecutorError> {
     let path = file_path.as_path();
-    debug_assert!(!path.as_os_str().is_empty(), "file path must not be empty");
+    debug_assert_ne!(path.as_os_str().len(), 0, "file path must not be empty");
 
     if let Some(parent) = path
         .parent()
@@ -624,393 +623,12 @@ fn validate_execution_pipeline(
 }
 
 /// Imperative shell: capture filesystem-derived planner facts before execution.
-pub fn capture_execution_facts(
-    pipeline: &Pipeline,
-    input_data_provided: bool,
-    options: &ExecutionOptions,
-) -> Result<planner::ExecutionFacts, ExecutorError> {
-    let mut facts = capture_streaming_file_facts(pipeline, input_data_provided, options);
-    facts.file_artifacts = capture_file_artifact_facts(pipeline, input_data_provided, options);
-    Ok(facts)
-}
-
-fn capture_streaming_file_facts(
-    pipeline: &Pipeline,
-    input_data_provided: bool,
-    options: &ExecutionOptions,
-) -> planner::ExecutionFacts {
-    if input_data_provided || options.enable_streaming || options.streaming_config.is_none() {
-        return planner::ExecutionFacts::default();
-    }
-
-    let Some(input_file) = pipeline.io.input_files().first() else {
-        return planner::ExecutionFacts::default();
-    };
-    if let Err(error) = seaglass_data_io::file_formats::ensure_tabular_path_supported(input_file) {
-        return unavailable_input_file_facts_with_reason(error.to_string());
-    }
-
-    match std::fs::metadata(input_file) {
-        Ok(metadata) => captured_input_file_facts(metadata.len(), options),
-        Err(error) => unavailable_input_file_facts(input_file, &error),
-    }
-}
-
-fn captured_input_file_facts(
-    file_size_bytes: u64,
-    options: &ExecutionOptions,
-) -> planner::ExecutionFacts {
-    planner::ExecutionFacts {
-        first_input_file_size_bytes: Some(file_size_bytes),
-        first_input_file_size_source: planner::FactSource::CapturedAtShell,
-        first_input_file_size_unavailable_reason: None,
-        streaming_chunk_estimate: streaming_chunk_estimate(file_size_bytes, options),
-        streaming_progress: planner::StreamingProgressFacts::from_byte_metadata(
-            file_size_bytes,
-            options
-                .streaming_config
-                .as_ref()
-                .map(|config| config.chunk_size),
-        ),
-        file_artifacts: Vec::new(),
-    }
-}
-
-fn unavailable_input_file_facts(
-    input_file: &str,
-    error: &std::io::Error,
-) -> planner::ExecutionFacts {
-    let reason = format!("failed to read metadata for '{input_file}': {error}");
-    unavailable_input_file_facts_with_reason(reason)
-}
-
-fn unavailable_input_file_facts_with_reason(reason: String) -> planner::ExecutionFacts {
-    planner::ExecutionFacts {
-        first_input_file_size_bytes: None,
-        first_input_file_size_source: planner::FactSource::CapturedAtShell,
-        first_input_file_size_unavailable_reason: Some(reason.clone()),
-        streaming_chunk_estimate: planner::StreamingChunkEstimate::Unknown {
-            reason: reason.clone(),
-        },
-        streaming_progress: planner::StreamingProgressFacts::unknown(reason),
-        file_artifacts: Vec::new(),
-    }
-}
-
-fn capture_file_artifact_facts(
-    pipeline: &Pipeline,
-    input_data_provided: bool,
-    options: &ExecutionOptions,
-) -> Vec<planner::FileArtifactFact> {
-    let mut artifacts = Vec::new();
-    if !input_data_provided {
-        if let Some(input_file) = pipeline.io.input_files().first() {
-            if let Some(source) =
-                preserves_tabular_rejection_fact(planner::FileArtifactDirection::Source, input_file)
-            {
-                artifacts.push(source);
-            } else {
-                let policy = source_artifact_digest_policy(pipeline, options);
-                if let Some(source) =
-                    source_file_artifact_fact(input_file, &pipeline.io.input_format, &policy)
-                {
-                    artifacts.push(source);
-                }
-            }
-        }
-    }
-    if let Some(output_file) = pipeline.io.output_file() {
-        if let Some(sink) =
-            preserves_tabular_rejection_fact(planner::FileArtifactDirection::Sink, output_file)
-        {
-            artifacts.push(sink);
-        } else if let Some(sink) = sink_file_artifact_fact(output_file, &pipeline.io.output_format)
-        {
-            artifacts.push(sink);
-        }
-    }
-    artifacts
-}
-
-/// Bind the verified provider payload hash to the normal deterministic audit
-/// receipt. No host path, endpoint reference, or credential enters this fact.
-fn provider_artifact_fact(
-    receipt: &seaglass_registry_model::ExecutionReceipt,
-    direction: planner::FileArtifactDirection,
-) -> planner::FileArtifactFact {
-    let mut identity = blake3::Hasher::new();
-    identity.update(b"seaglass.provider.endpoint.v1\0");
-    identity.update(receipt.provider.as_bytes());
-    identity.update(&[0]);
-    identity.update(receipt.operation.as_bytes());
-    identity.update(&[0]);
-    identity.update(receipt.params_hash.as_bytes());
-    let digest = match direction {
-        planner::FileArtifactDirection::Source => receipt.output_data_hash.as_ref(),
-        planner::FileArtifactDirection::Sink => receipt.output_data_hash.as_ref(),
-    };
-    planner::FileArtifactFact {
-        direction,
-        format: "parquet".to_string(),
-        platform: "host-provider".to_string(),
-        artifact_identity: format!("provider:blake3:{}", identity.finalize().to_hex()),
-        support_decision: "supported: host-authorized provider payload".to_string(),
-        digest_algorithm: digest.map(|_| "blake3-256".to_string()),
-        digest_hex: digest.cloned(),
-        unavailable_reason: None,
-    }
-}
-
-fn preserves_tabular_rejection_fact(
-    direction: planner::FileArtifactDirection,
-    path: &str,
-) -> Option<planner::FileArtifactFact> {
-    let error = seaglass_data_io::file_formats::ensure_tabular_path_supported(path).err()?;
-    let format = Path::new(path)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or("preserves")
-        .to_ascii_lowercase();
-    Some(planner::FileArtifactFact {
-        direction,
-        format,
-        platform: current_file_artifact_platform().to_string(),
-        artifact_identity: receipt_safe_file_artifact_identity(path),
-        support_decision: format!("unsupported: {error}"),
-        digest_algorithm: None,
-        digest_hex: None,
-        unavailable_reason: Some(
-            "Preserves tabular request was rejected before file or connector I/O".to_string(),
-        ),
-    })
-}
-
-const fn current_file_artifact_platform() -> &'static str {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        "native"
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        "wasm"
-    }
-}
-
-fn source_file_artifact_fact(
-    path: &str,
-    format: &seaglass_kernel::pipeline::ParsedFileFormat,
-    policy: &ArtifactDigestPolicy,
-) -> Option<planner::FileArtifactFact> {
-    tabular_file_artifact_fact(
-        planner::FileArtifactDirection::Source,
-        path,
-        format,
-        digest_file_artifact(path, ArtifactDigestPhase::SourcePreRun, policy),
-    )
-}
-
-fn sink_file_artifact_fact(
-    path: &str,
-    format: &seaglass_kernel::pipeline::ParsedFileFormat,
-) -> Option<planner::FileArtifactFact> {
-    sink_file_artifact_fact_with_digest(
-        path,
-        format,
-        ArtifactDigestCapture::Unavailable(PRE_WRITE_SINK_ARTIFACT_REASON.to_string()),
-    )
-}
-
-fn published_sink_file_artifact_fact(
-    path: &str,
-    format: &seaglass_kernel::pipeline::ParsedFileFormat,
-) -> Option<planner::FileArtifactFact> {
-    let policy = sink_artifact_digest_policy(path);
-    sink_file_artifact_fact_with_digest(
-        path,
-        format,
-        digest_file_artifact(path, ArtifactDigestPhase::SinkPostPublication, &policy),
-    )
-}
-
-fn failed_sink_file_artifact_fact(
-    path: &str,
-    format: &seaglass_kernel::pipeline::ParsedFileFormat,
-) -> Option<planner::FileArtifactFact> {
-    sink_file_artifact_fact_with_digest(
-        path,
-        format,
-        ArtifactDigestCapture::Unavailable(FAILED_SINK_ARTIFACT_REASON.to_string()),
-    )
-}
-
-fn sink_file_artifact_fact_with_digest(
-    path: &str,
-    format: &seaglass_kernel::pipeline::ParsedFileFormat,
-    digest: ArtifactDigestCapture,
-) -> Option<planner::FileArtifactFact> {
-    tabular_file_artifact_fact(planner::FileArtifactDirection::Sink, path, format, digest)
-}
-
-fn tabular_file_artifact_fact(
-    direction: planner::FileArtifactDirection,
-    path: &str,
-    format: &seaglass_kernel::pipeline::ParsedFileFormat,
-    digest: ArtifactDigestCapture,
-) -> Option<planner::FileArtifactFact> {
-    let data_format = data_loading::DataFormat::from_config_string(format.as_str()).ok()?;
-    let tabular_direction = match direction {
-        planner::FileArtifactDirection::Source => {
-            seaglass_data_io::file_formats::TabularFileDirection::Source
-        }
-        planner::FileArtifactDirection::Sink => {
-            seaglass_data_io::file_formats::TabularFileDirection::Sink
-        }
-    };
-    let boundary = data_loading::tabular_boundary_for_format(&data_format, tabular_direction)?;
-    let (digest_algorithm, digest_hex, unavailable_reason) = digest.into_receipt_parts();
-    Some(planner::FileArtifactFact {
-        direction,
-        format: data_format.as_str().to_ascii_lowercase(),
-        platform: format!("{:?}", boundary.platform).to_ascii_lowercase(),
-        artifact_identity: receipt_safe_file_artifact_identity(path),
-        support_decision: support_decision(&boundary),
-        digest_algorithm,
-        digest_hex,
-        unavailable_reason,
-    })
-}
-
-fn receipt_safe_file_artifact_identity(path: &str) -> String {
-    // A relative path is published as authored. Some names that parse as relative paths are
-    // still refused by the receipt's redaction guard — a URL such as `https://host/data.csv`,
-    // or a Linux file literally named `C:/x.csv` — and publishing one verbatim failed the
-    // whole run with `audit receipt contains non-redacted material`: hash those instead.
-    if output_path_policy::RelativeOutputPath::new(Path::new(path)).is_ok()
-        && audit_receipt::is_receipt_safe_text(path)
-    {
-        return path.to_string();
-    }
-    format!("blake3:{}", blake3::hash(path.as_bytes()).to_hex())
-}
-
-fn support_decision(boundary: &seaglass_data_io::file_formats::TabularFileBoundary) -> String {
-    match boundary.unsupported_reason() {
-        Some(reason) => format!("unsupported: {reason}"),
-        None => "supported".to_string(),
-    }
-}
-
-fn digest_file_artifact(
-    path: &str,
-    phase: ArtifactDigestPhase,
-    policy: &ArtifactDigestPolicy,
-) -> ArtifactDigestCapture {
-    artifact_digest::capture_artifact_digest(ArtifactDigestRequest {
-        path: Path::new(path),
-        phase,
-        policy,
-    })
-}
-
-fn source_artifact_digest_policy(
-    pipeline: &Pipeline,
-    options: &ExecutionOptions,
-) -> ArtifactDigestPolicy {
-    let policy = options.input_load_policy.clone().unwrap_or_else(|| {
-        data_loading::FileLoadPolicy::for_input_files(pipeline.io.input_files())
-    });
-    ArtifactDigestPolicy::new(policy)
-}
-
-fn sink_artifact_digest_policy(path: &str) -> ArtifactDigestPolicy {
-    ArtifactDigestPolicy::new(data_loading::FileLoadPolicy::for_input_files(&[
-        path.to_string()
-    ]))
-}
-
-fn streaming_chunk_estimate(
-    _file_size_bytes: u64,
-    options: &ExecutionOptions,
-) -> planner::StreamingChunkEstimate {
-    if options.streaming_config.is_none() {
-        return planner::StreamingChunkEstimate::Unknown {
-            reason: "streaming config not supplied".to_string(),
-        };
-    }
-    planner::StreamingChunkEstimate::Unknown {
-        reason: "input row count not supplied".to_string(),
-    }
-}
-
-fn published_sink_artifact_facts(
-    pipeline: &Pipeline,
-    facts: &planner::ExecutionFacts,
-) -> planner::ExecutionFacts {
-    update_sink_artifact_facts(pipeline, facts, published_sink_file_artifact_fact)
-}
-
-fn staged_source_bounded_sink_artifact_facts(
-    pipeline: &Pipeline,
-    facts: &planner::ExecutionFacts,
-    staged_path: &Path,
-) -> planner::ExecutionFacts {
-    let mut updated = facts.clone();
-    let Some(output_file) = pipeline.io.output_file() else {
-        return updated;
-    };
-    let policy = sink_artifact_digest_policy(output_file);
-    let digest = artifact_digest::capture_artifact_digest(ArtifactDigestRequest {
-        path: staged_path,
-        phase: ArtifactDigestPhase::SinkPostPublication,
-        policy: &policy,
-    });
-    if let Some(sink_fact) =
-        sink_file_artifact_fact_with_digest(output_file, &pipeline.io.output_format, digest)
-    {
-        replace_sink_artifact_fact(&mut updated.file_artifacts, sink_fact);
-    }
-    updated
-}
-
-fn sink_publication_failed_facts(
-    pipeline: &Pipeline,
-    facts: &planner::ExecutionFacts,
-) -> planner::ExecutionFacts {
-    update_sink_artifact_facts(pipeline, facts, failed_sink_file_artifact_fact)
-}
-
-fn update_sink_artifact_facts(
-    pipeline: &Pipeline,
-    facts: &planner::ExecutionFacts,
-    build_sink_fact: fn(
-        &str,
-        &seaglass_kernel::pipeline::ParsedFileFormat,
-    ) -> Option<planner::FileArtifactFact>,
-) -> planner::ExecutionFacts {
-    let mut updated = facts.clone();
-    let Some(output_file) = pipeline.io.output_file() else {
-        return updated;
-    };
-    let Some(sink_fact) = build_sink_fact(output_file, &pipeline.io.output_format) else {
-        return updated;
-    };
-    replace_sink_artifact_fact(&mut updated.file_artifacts, sink_fact);
-    updated
-}
-
-fn replace_sink_artifact_fact(
-    artifacts: &mut Vec<planner::FileArtifactFact>,
-    sink_fact: planner::FileArtifactFact,
-) {
-    let Some(existing) = artifacts
-        .iter_mut()
-        .find(|artifact| artifact.direction == planner::FileArtifactDirection::Sink)
-    else {
-        artifacts.push(sink_fact);
-        return;
-    };
-    *existing = sink_fact;
-}
+pub(crate) use pure::filemeta::capture_execution_facts;
+use pure::filemeta::{
+    published_sink_artifact_facts, sink_publication_failed_facts,
+    staged_source_bounded_sink_artifact_facts,
+};
+use pure::provenance::{provider_artifact_fact, receipt_safe_file_artifact_identity};
 
 fn validate_polars_engine_policy() -> Result<(), ExecutorError> {
     seaglass_dataframe_model::polars_engine::ensure_supported_process_engine()
@@ -1705,7 +1323,7 @@ fn publish_rejected_rows(
     parts: &[(String, DataFrame)],
     allow_overwrite: bool,
 ) -> Result<(), ExecutorError> {
-    debug_assert!(!path.is_empty(), "rejected-rows path must not be empty");
+    debug_assert_ne!(path.len(), 0, "rejected-rows path must not be empty");
     if parts.is_empty() {
         return Ok(());
     }
@@ -3195,7 +2813,7 @@ mod tests {
         )
         .expect("disabled export should not run");
         assert!(!output_path.exists());
-        assert!(result.receipt.export_effects.is_empty());
+        assert_eq!(result.receipt.export_effects.len(), 0);
         assert_eq!(result.receipt.plan.csv_formula_policy, None);
     }
 

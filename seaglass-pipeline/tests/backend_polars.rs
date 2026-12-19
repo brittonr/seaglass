@@ -33,27 +33,30 @@ fn must_ok<T, E: std::fmt::Display>(result: Result<T, E>, context: &str) -> T {
 }
 
 fn uppercase_spec() -> PipelineSpec {
-    debug_assert!(!CREATED_AT.is_empty());
-    debug_assert!(!NODE_ID.is_empty());
+    debug_assert_ne!(CREATED_AT.len(), 0);
+    debug_assert_ne!(NODE_ID.len(), 0);
 
     let mut spec = PipelineSpec::new(CREATED_AT.to_string());
-    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: NODE_NAME.to_string(),
-    role: None,
-    input_source: InputSource::Original,
-    join_source: None,
-    position: None,
-    validations: Vec::new(),
-    transformations: vec![TransformationSpec {
-        type_name: UPPERCASE_TRANSFORM.to_string(),
-        column: NAME_COLUMN.to_string(),
-        description: TRANSFORM_DESCRIPTION.to_string(),
-        enabled: true,
-        params: None,
-        where_clause: None,
-        validate: None,
-        output_mode: OutputMode::Replace,
-        order: TRANSFORM_ORDER,
-    }], });
+    spec.pipeline.push(NodeSpec {
+        id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"),
+        name: NODE_NAME.to_string(),
+        role: None,
+        input_source: InputSource::Original,
+        join_source: None,
+        position: None,
+        validations: Vec::new(),
+        transformations: vec![TransformationSpec {
+            type_name: UPPERCASE_TRANSFORM.to_string(),
+            column: NAME_COLUMN.to_string(),
+            description: TRANSFORM_DESCRIPTION.to_string(),
+            enabled: true,
+            params: None,
+            where_clause: None,
+            validate: None,
+            output_mode: OutputMode::Replace,
+            order: TRANSFORM_ORDER,
+        }],
+    });
     spec
 }
 
@@ -125,13 +128,16 @@ fn backend_selection_accepts_logical_plan_before_execution() {
 #[test]
 fn polars_backend_surfaces_invalid_runtime_spec_before_execution() {
     let mut spec = uppercase_spec();
-    spec.pipeline.push(NodeSpec { id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"), name: "duplicate".to_string(),
-    role: None,
-    input_source: InputSource::Original,
-    join_source: None,
-    position: None,
-    validations: Vec::new(),
-    transformations: Vec::new(), });
+    spec.pipeline.push(NodeSpec {
+        id: (NODE_ID.to_string()).try_into().expect("valid fixture ID"),
+        name: "duplicate".to_string(),
+        role: None,
+        input_source: InputSource::Original,
+        join_source: None,
+        position: None,
+        validations: Vec::new(),
+        transformations: Vec::new(),
+    });
 
     let result = execute_in_memory(InMemoryRuntimeRequest {
         pipeline: spec,

@@ -254,7 +254,10 @@ mod registry_form_tests {
     #[test]
     fn dynamic_form_roundtrip_keeps_sql_punctuation_and_literal_space() {
         let params = HashMap::from([
-            ("query".to_string(), "SELECT id, name FROM input WHERE name = 'A,B'".to_string()),
+            (
+                "query".to_string(),
+                "SELECT id, name FROM input WHERE name = 'A,B'".to_string(),
+            ),
             ("fill_char".to_string(), " ".to_string()),
         ]);
         let serialized = serialize_registry_params(&params);

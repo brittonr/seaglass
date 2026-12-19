@@ -46,7 +46,7 @@ pub enum PipelineChange {
     /// Pipeline metadata changed.
     MetadataChanged(seaglass_types::pipeline::config::Metadata),
     /// IO configuration changed.
-    IoConfigChanged(seaglass_types::pipeline::config::IoConfig),
+    IoConfigChanged(Box<seaglass_types::pipeline::config::IoConfig>),
     /// Execution configuration changed.
     ExecutionConfigChanged(seaglass_types::pipeline::config::ExecutionConfig),
     /// Validation configuration changed.
@@ -225,7 +225,7 @@ fn diff_configs(
     }
 
     if before.io != after.io {
-        changes.push(PipelineChange::IoConfigChanged(after.io.clone()));
+        changes.push(PipelineChange::IoConfigChanged(Box::new(after.io.clone())));
     }
 
     if before.execution != after.execution {

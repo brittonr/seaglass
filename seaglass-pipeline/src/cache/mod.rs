@@ -107,7 +107,7 @@ mod tests {
             }
         }
 
-        assert!(findings.is_empty(), "{}", findings.join("\n"));
+        assert_eq!(findings.len(), 0, "{}", findings.join("\n"));
     }
 
     #[test]

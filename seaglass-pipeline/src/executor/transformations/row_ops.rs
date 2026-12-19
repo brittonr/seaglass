@@ -99,9 +99,10 @@ fn parse_optional_bool_param(
     default: bool,
     transform_name: &str,
 ) -> Result<bool, ExecutorError> {
-    debug_assert!(!key.is_empty(), "bool parameter key must not be empty");
-    debug_assert!(
-        !transform_name.is_empty(),
+    debug_assert_ne!(key.len(), 0, "bool parameter key must not be empty");
+    debug_assert_ne!(
+        transform_name.len(),
+        0,
         "transform name must not be empty when parsing booleans"
     );
 
@@ -175,8 +176,9 @@ pub fn apply_deduplicate_transformation(
     df: DataFrame,
     transformation: &Transformation,
 ) -> Result<DataFrame, ExecutorError> {
-    debug_assert!(
-        !transformation.type_name.as_str().trim().is_empty(),
+    debug_assert_ne!(
+        transformation.type_name.as_str().trim().len(),
+        0,
         "deduplicate transformation type must not be empty"
     );
     debug_assert_eq!(
@@ -474,8 +476,9 @@ pub fn apply_export_transformation(
 ///
 /// More than one non-blank source is refused as ambiguous.
 fn get_condition_expr(transformation: &Transformation) -> Result<Expr, ExecutorError> {
-    debug_assert!(
-        !transformation.type_name.as_str().trim().is_empty(),
+    debug_assert_ne!(
+        transformation.type_name.as_str().trim().len(),
+        0,
         "filter transformation type must not be empty"
     );
     debug_assert!(

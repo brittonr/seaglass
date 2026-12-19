@@ -517,7 +517,10 @@ mod tests {
 
     #[test]
     fn observes_pipeline_nodes_selection_and_validation_counts() {
-        let mut node = Node::new(("node_a").try_into().expect("valid fixture ID"), "Normalize A");
+        let mut node = Node::new(
+            ("node_a").try_into().expect("valid fixture ID"),
+            "Normalize A",
+        );
         node.add_transformation(Transformation::new("trim", "a", "trim a"));
         node.dirty = true;
 
@@ -605,7 +608,14 @@ mod tests {
     #[test]
     fn observation_respects_node_limit_but_preserves_total_count() {
         let nodes: Vec<_> = (0..3)
-            .map(|index| Node::new(format!("node_{index}").try_into().expect("valid fixture ID"), format!("Node {index}")))
+            .map(|index| {
+                Node::new(
+                    format!("node_{index}")
+                        .try_into()
+                        .expect("valid fixture ID"),
+                    format!("Node {index}"),
+                )
+            })
             .collect();
         let pipeline = Pipeline::with_nodes(nodes);
         let options = AgentObservationOptions {

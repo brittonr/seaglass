@@ -27,7 +27,7 @@ pub(crate) fn read_source_endpoints_parallel(
     host: &EndpointCapability,
 ) -> Result<Vec<(String, polars::prelude::DataFrame, ProviderReceipt)>, Box<ParallelSourceFailure>>
 {
-    debug_assert!(!endpoints.is_empty());
+    debug_assert_ne!(endpoints.len(), 0);
     let ordered: Vec<(&String, &EndpointSpec)> = endpoints.iter().collect();
     debug_assert_eq!(ordered.len(), endpoints.len());
 

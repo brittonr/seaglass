@@ -84,7 +84,7 @@ fn apply_sample_node_validation(
     node: &mut seaglass_types::pipeline::Node,
     result: &mut SampleDataInitResult,
 ) {
-    debug_assert!(!node.name.trim().is_empty());
+    debug_assert_ne!(node.name.trim().len(), 0);
     let Some(input_data) = node.input_df.as_ref() else {
         return;
     };

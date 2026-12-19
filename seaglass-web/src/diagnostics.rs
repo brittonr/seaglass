@@ -65,8 +65,8 @@ pub struct TransformationAction<'a> {
 
 /// Emit one transformation action when the web debug feature is enabled.
 pub fn transformation_action(request: TransformationAction<'_>) {
-    debug_assert!(!request.node_id.is_empty());
-    debug_assert!(!request.action.is_empty());
+    debug_assert_ne!(request.node_id.len(), 0);
+    debug_assert_ne!(request.action.len(), 0);
     let message = request.details.map_or_else(
         || {
             format!(

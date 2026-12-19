@@ -14,17 +14,17 @@
 #![allow(unknown_lints)]
 
 use polars::prelude::*;
-use seaglass_pipeline::executor::data_format::{DataFrameWriteTarget, write_dataframe_to_file};
-use seaglass_pipeline::executor::data_loading::{DataFormat, DataLoadConfig, load_data_from_file};
+use seaglass_pipeline::executor::data_format::{write_dataframe_to_file, DataFrameWriteTarget};
+use seaglass_pipeline::executor::data_loading::{load_data_from_file, DataFormat, DataLoadConfig};
 use seaglass_pipeline::executor::{
     self, ExecutionOptions, ExecutionOutputContract, ExecutionResult, ExecutorError,
     RelativeOutputPath,
 };
 use seaglass_pipeline::streaming::StreamingConfig;
 use seaglass_sample_data_provider::synthetic_data::{
-    SyntheticColumnSpec, SyntheticDatasetSpec, SyntheticGenerationMode, SyntheticGenerationRequest,
-    SyntheticIntegerRange, SyntheticPrimitiveType, generate_synthetic_dataset,
-    infer_synthetic_dataset_spec_from_pipeline_adapter, synthetic_dataset_to_csv,
+    generate_synthetic_dataset, infer_synthetic_dataset_spec_from_pipeline_adapter,
+    synthetic_dataset_to_csv, SyntheticColumnSpec, SyntheticDatasetSpec, SyntheticGenerationMode,
+    SyntheticGenerationRequest, SyntheticIntegerRange, SyntheticPrimitiveType,
 };
 use seaglass_types::parsed::ParsedFileFormat;
 use seaglass_types::parsed::TransformationType;
@@ -426,7 +426,10 @@ fn passthrough_pipeline(
         parquet_options: None,
         ..Default::default()
     };
-    let mut node = Node::new((PASSTHROUGH_NODE_ID).try_into().expect("valid fixture ID"), PASSTHROUGH_NODE_ID);
+    let mut node = Node::new(
+        (PASSTHROUGH_NODE_ID).try_into().expect("valid fixture ID"),
+        PASSTHROUGH_NODE_ID,
+    );
     node.input_source = InputSource::File;
     node.transformations.push(uppercase_transformation());
     pipeline.pipeline = vec![node];
@@ -458,8 +461,9 @@ fn pipeline_inferred_synthetic_pipeline(input_path: &Path, output_path: &Path) -
 
 fn infer_pipeline_synthetic_spec(pipeline: &Pipeline) -> Option<SyntheticDatasetSpec> {
     let (spec, warnings) = infer_synthetic_dataset_spec_from_pipeline_adapter(pipeline);
-    assert!(
-        warnings.is_empty(),
+    assert_eq!(
+        warnings.len(),
+        0,
         "supported pipeline fixture should infer without warnings: {warnings:?}"
     );
     assert_inferred_synthetic_spec(&spec);

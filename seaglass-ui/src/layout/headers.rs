@@ -105,8 +105,8 @@ fn render_tab<S: DockingService + Clone + 'static>(args: TabRenderArgs<'_, S>) -
         total_panels,
         is_resizing,
     } = args;
-    debug_assert!(!panel_id.is_empty());
-    debug_assert!(!zone_id.is_empty());
+    debug_assert_ne!(panel_id.len(), 0);
+    debug_assert_ne!(zone_id.len(), 0);
 
     let is_active = is_tab_active(total_panels, active_panel, panel_id);
     let config = panel_configs.get(panel_id);

@@ -824,7 +824,7 @@ mod tests {
             report.nodes[0].validation.status,
             ValidationStatusCode::NotApplicable
         );
-        assert!(report.diagnostics.is_empty());
+        assert_eq!(report.diagnostics.len(), 0);
     }
 
     #[test]

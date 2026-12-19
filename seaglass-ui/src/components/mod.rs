@@ -7,6 +7,7 @@ pub mod alerts;
 pub mod badges;
 pub mod buttons;
 pub mod cards;
+pub mod charts;
 pub mod dividers;
 pub mod fields;
 pub mod forms;

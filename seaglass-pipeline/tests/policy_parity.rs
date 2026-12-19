@@ -453,21 +453,38 @@ fn streaming_source_dataframe() -> Option<DataFrame> {
 }
 
 fn join_pipeline() -> Option<Pipeline> {
-    debug_assert!(!NODE_LEFT_ID.is_empty());
-    debug_assert!(!NODE_JOIN_ID.is_empty());
+    debug_assert_ne!(NODE_LEFT_ID.len(), 0);
+    debug_assert_ne!(NODE_JOIN_ID.len(), 0);
 
     let original_dataframe = join_source_dataframe()?;
     let mut pipeline = Pipeline::new();
     pipeline.original_df = original_dataframe.into_shared();
     pipeline.file_loaded = true;
 
-    let node_left = node_with_source(NodeSpec { id: NODE_LEFT_ID, name: LEFT_NAME,
-    source: InputSource::Original, });
-    let node_right = node_with_source(NodeSpec { id: NODE_RIGHT_ID, name: RIGHT_NAME,
-    source: InputSource::Original, });
-    let mut node_join = node_with_source(NodeSpec { id: NODE_JOIN_ID, name: JOIN_NAME,
-    source: InputSource::Node((NODE_LEFT_ID.to_string()).try_into().expect("valid fixture ID")), });
-    node_join.join_source = Some(InputSource::Node((NODE_RIGHT_ID.to_string()).try_into().expect("valid fixture ID")));
+    let node_left = node_with_source(NodeSpec {
+        id: NODE_LEFT_ID,
+        name: LEFT_NAME,
+        source: InputSource::Original,
+    });
+    let node_right = node_with_source(NodeSpec {
+        id: NODE_RIGHT_ID,
+        name: RIGHT_NAME,
+        source: InputSource::Original,
+    });
+    let mut node_join = node_with_source(NodeSpec {
+        id: NODE_JOIN_ID,
+        name: JOIN_NAME,
+        source: InputSource::Node(
+            (NODE_LEFT_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
+    });
+    node_join.join_source = Some(InputSource::Node(
+        (NODE_RIGHT_ID.to_string())
+            .try_into()
+            .expect("valid fixture ID"),
+    ));
     node_join.transformations = vec![join_transform()];
 
     pipeline.pipeline = vec![node_left, node_right, node_join];
@@ -475,27 +492,44 @@ fn join_pipeline() -> Option<Pipeline> {
 }
 
 fn split_pipeline() -> Option<Pipeline> {
-    debug_assert!(!SPLIT_CONDITION.is_empty());
-    debug_assert!(!VALIDATION_EXPRESSION.is_empty());
+    debug_assert_ne!(SPLIT_CONDITION.len(), 0);
+    debug_assert_ne!(VALIDATION_EXPRESSION.len(), 0);
 
     let original_dataframe = split_source_dataframe()?;
     let mut pipeline = Pipeline::new();
     pipeline.original_df = original_dataframe.into_shared();
     pipeline.file_loaded = true;
 
-    let mut node_split = node_with_source(NodeSpec { id: NODE_SPLIT_ID, name: SPLIT_NAME,
-    source: InputSource::Original, });
+    let mut node_split = node_with_source(NodeSpec {
+        id: NODE_SPLIT_ID,
+        name: SPLIT_NAME,
+        source: InputSource::Original,
+    });
     node_split.transformations = vec![conditional_split_transform(SPLIT_CONDITION)];
 
-    let mut node_matched = node_with_source(NodeSpec { id: NODE_MATCHED_ID, name: MATCHED_NAME,
-    source: InputSource::Node((NODE_SPLIT_ID.to_string()).try_into().expect("valid fixture ID")), });
+    let mut node_matched = node_with_source(NodeSpec {
+        id: NODE_MATCHED_ID,
+        name: MATCHED_NAME,
+        source: InputSource::Node(
+            (NODE_SPLIT_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
+    });
     node_matched.transformations = vec![uppercase_transform(NAME_COLUMN)];
     node_matched
         .validations
         .push(validation_rule(VALIDATION_EXPRESSION));
 
-    let mut node_unmatched = node_with_source(NodeSpec { id: NODE_UNMATCHED_ID, name: UNMATCHED_NAME,
-    source: InputSource::NodeUnmatched((NODE_SPLIT_ID.to_string()).try_into().expect("valid fixture ID")), });
+    let mut node_unmatched = node_with_source(NodeSpec {
+        id: NODE_UNMATCHED_ID,
+        name: UNMATCHED_NAME,
+        source: InputSource::NodeUnmatched(
+            (NODE_SPLIT_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
+    });
     node_unmatched.transformations = vec![uppercase_transform(NAME_COLUMN)];
 
     pipeline.pipeline = vec![node_split, node_matched, node_unmatched];
@@ -508,10 +542,20 @@ fn cross_node_sql_pipeline() -> Option<Pipeline> {
     pipeline.original_df = original_dataframe.into_shared();
     pipeline.file_loaded = true;
 
-    let node_upper = node_with_source(NodeSpec { id: NODE_UPPER_ID, name: UPPER_NAME,
-    source: InputSource::Original, });
-    let mut node_sql = node_with_source(NodeSpec { id: NODE_SQL_ID, name: SQL_NAME,
-    source: InputSource::Node((NODE_UPPER_ID.to_string()).try_into().expect("valid fixture ID")), });
+    let node_upper = node_with_source(NodeSpec {
+        id: NODE_UPPER_ID,
+        name: UPPER_NAME,
+        source: InputSource::Original,
+    });
+    let mut node_sql = node_with_source(NodeSpec {
+        id: NODE_SQL_ID,
+        name: SQL_NAME,
+        source: InputSource::Node(
+            (NODE_UPPER_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
+    });
     node_sql.transformations = vec![base_transformation(TransformationSpec {
         type_name: TransformationType::SqlQuery,
         column: "",
@@ -532,7 +576,7 @@ fn cross_node_sql_pipeline() -> Option<Pipeline> {
 
 fn supported_streaming_pipeline(output_dir: &TempDir) -> Option<Pipeline> {
     debug_assert!(output_dir.path().is_dir());
-    debug_assert!(!OUTPUT_FILE_NAME.is_empty());
+    debug_assert_ne!(OUTPUT_FILE_NAME.len(), 0);
 
     let original_dataframe = streaming_source_dataframe()?;
     let mut pipeline = Pipeline::new();
@@ -540,16 +584,33 @@ fn supported_streaming_pipeline(output_dir: &TempDir) -> Option<Pipeline> {
     pipeline.file_loaded = true;
     pipeline.io = io_config_with_output(relative_output_path(output_dir, OUTPUT_FILE_NAME));
 
-    let mut node_upper = node_with_source(NodeSpec { id: NODE_UPPER_ID, name: UPPER_NAME,
-    source: InputSource::Original, });
+    let mut node_upper = node_with_source(NodeSpec {
+        id: NODE_UPPER_ID,
+        name: UPPER_NAME,
+        source: InputSource::Original,
+    });
     node_upper.transformations = vec![uppercase_transform(NAME_COLUMN)];
 
-    let mut node_filter = node_with_source(NodeSpec { id: NODE_FILTER_ID, name: FILTER_NAME,
-    source: InputSource::Node((NODE_UPPER_ID.to_string()).try_into().expect("valid fixture ID")), });
+    let mut node_filter = node_with_source(NodeSpec {
+        id: NODE_FILTER_ID,
+        name: FILTER_NAME,
+        source: InputSource::Node(
+            (NODE_UPPER_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
+    });
     node_filter.transformations = vec![filter_transform(SPLIT_CONDITION)];
 
-    let mut node_validate = node_with_source(NodeSpec { id: NODE_VALIDATE_ID, name: VALIDATE_NAME,
-    source: InputSource::Node((NODE_FILTER_ID.to_string()).try_into().expect("valid fixture ID")), });
+    let mut node_validate = node_with_source(NodeSpec {
+        id: NODE_VALIDATE_ID,
+        name: VALIDATE_NAME,
+        source: InputSource::Node(
+            (NODE_FILTER_ID.to_string())
+                .try_into()
+                .expect("valid fixture ID"),
+        ),
+    });
     node_validate
         .validations
         .push(validation_rule(VALIDATION_EXPRESSION));

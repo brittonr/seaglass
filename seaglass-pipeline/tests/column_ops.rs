@@ -4,8 +4,8 @@
     register_tool(tigerstyle)
 )]
 use polars::prelude::*;
-use seaglass_pipeline::executor::ExecutorError;
 use seaglass_pipeline::executor::transformations::column_ops::build_column_transformation;
+use seaglass_pipeline::executor::ExecutorError;
 use seaglass_types::pipeline::transformation::Transformation;
 use std::collections::HashMap;
 use std::sync::Once;
@@ -67,8 +67,8 @@ struct ColumnReadRequest {
 }
 
 fn make_transform(request: TransformRequest) -> Transformation {
-    debug_assert!(!request.type_name.is_empty());
-    debug_assert!(!request.column.is_empty());
+    debug_assert_ne!(request.type_name.len(), 0);
+    debug_assert_ne!(request.column.len(), 0);
 
     let mut transformation =
         Transformation::new(request.type_name, request.column, EMPTY_DESCRIPTION);
@@ -79,8 +79,8 @@ fn make_transform(request: TransformRequest) -> Transformation {
 }
 
 fn string_values(dataframe: &DataFrame, request: ColumnReadRequest) -> Option<Vec<&str>> {
-    debug_assert!(!request.column_name.is_empty());
-    debug_assert!(!request.context.is_empty());
+    debug_assert_ne!(request.column_name.len(), 0);
+    debug_assert_ne!(request.context.len(), 0);
 
     let column = ok_or_return(dataframe.column(request.column_name), request.context)?;
     let strings = ok_or_return(column.str(), request.context)?;
@@ -89,7 +89,7 @@ fn string_values(dataframe: &DataFrame, request: ColumnReadRequest) -> Option<Ve
 
 #[test]
 fn uppercase_transform_on_string_column() {
-    debug_assert!(!COLUMN_NAME.is_empty());
+    debug_assert_ne!(COLUMN_NAME.len(), 0);
 
     ensure_registry();
     let Some(dataframe) = ok_or_return(
@@ -124,7 +124,7 @@ fn uppercase_transform_on_string_column() {
 
 #[test]
 fn lowercase_transform_on_string_column() {
-    debug_assert!(!COLUMN_NAME.is_empty());
+    debug_assert_ne!(COLUMN_NAME.len(), 0);
 
     ensure_registry();
     let Some(dataframe) = ok_or_return(
@@ -159,7 +159,7 @@ fn lowercase_transform_on_string_column() {
 
 #[test]
 fn trim_transform_removes_whitespace() {
-    debug_assert!(!COLUMN_STRING.is_empty());
+    debug_assert_ne!(COLUMN_STRING.len(), 0);
 
     ensure_registry();
     let Some(dataframe) = ok_or_return(
@@ -194,7 +194,7 @@ fn trim_transform_removes_whitespace() {
 
 #[test]
 fn uppercase_auto_casts_int_to_string() {
-    debug_assert!(!COLUMN_VALUE.is_empty());
+    debug_assert_ne!(COLUMN_VALUE.len(), 0);
 
     ensure_registry();
     let Some(dataframe) = ok_or_return(

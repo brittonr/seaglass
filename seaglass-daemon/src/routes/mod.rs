@@ -1,5 +1,6 @@
 //! HTTP route handlers for the daemon API.
 
+pub mod collab;
 pub mod health;
 pub mod pipeline;
 pub mod ports;

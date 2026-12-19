@@ -146,7 +146,7 @@ fn polars_dtype_to_abi(root: &polars::prelude::DataType) -> seaglass_registry_mo
             }
         }
     }
-    debug_assert!(!projector.values.is_empty());
+    debug_assert_ne!(projector.values.len(), 0);
     projector
         .values
         .pop()

@@ -230,6 +230,7 @@ pub fn reject_stdio_paths(matches: &clap::ArgMatches, arguments: &[FileArgument]
     )
 )]
 pub fn admit_requested_files(files: &[RequestedFile<'_>]) -> Result<()> {
+    debug_assert!(files.len() <= 256);
     if let Some((first, second)) = first_pair(files, |left, right| {
         conflicts(left.role, right.role) && left.path == right.path
     }) {
@@ -246,6 +247,7 @@ pub fn admit_requested_files(files: &[RequestedFile<'_>]) -> Result<()> {
             entries.push(ResolvedFile { file: *file, entry });
         }
     }
+    debug_assert!(entries.len() <= files.len());
     match first_pair(&entries, |left, right| {
         conflicts(left.file.role, right.file.role) && left.entry == right.entry
     }) {
@@ -389,7 +391,7 @@ fn resolve_parent(parent: &Path, working_directory: &Path) -> std::io::Result<Pa
             }
         }
     }
-    debug_assert!(!resolved.as_os_str().is_empty());
+    debug_assert_ne!(resolved.as_os_str(), "");
     Ok(resolved)
 }
 

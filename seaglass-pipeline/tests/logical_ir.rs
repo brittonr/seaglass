@@ -11,7 +11,10 @@ use seaglass_types::pipeline::{Node, Pipeline, Transformation, Validation};
 
 fn pipeline_with_operations() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new(("node_1").try_into().expect("valid fixture ID"), "Logical node");
+    let mut node = Node::new(
+        ("node_1").try_into().expect("valid fixture ID"),
+        "Logical node",
+    );
     node.transformations.push(
         Transformation::new(TransformationType::Filter.as_str(), "", "")
             .with_where_clause("amount > 10".to_string()),
@@ -36,21 +39,22 @@ fn pipeline_with_operations() -> Pipeline {
         "amount IS NOT NULL",
         "Amount is required",
     ));
-    debug_assert!(
-        !node.transformations.is_empty(),
+    debug_assert_ne!(
+        node.transformations.len(),
+        0,
         "logical node needs transforms"
     );
-    debug_assert!(
-        !node.validations.is_empty(),
-        "logical node needs validations"
-    );
+    debug_assert_ne!(node.validations.len(), 0, "logical node needs validations");
     pipeline.pipeline.push(node);
     pipeline
 }
 
 fn pipeline_with_join() -> Pipeline {
     let mut pipeline = Pipeline::new();
-    let mut node = Node::new(("node_join").try_into().expect("valid fixture ID"), "Join node");
+    let mut node = Node::new(
+        ("node_join").try_into().expect("valid fixture ID"),
+        "Join node",
+    );
     node.transformations.push(Transformation::new(
         TransformationType::Join.as_str(),
         "",
@@ -93,7 +97,7 @@ fn unsupported_backend_capability_fails_before_execution() {
         ],
     );
 
-    debug_assert!(!plan.nodes.is_empty(), "join plan should contain nodes");
+    debug_assert_ne!(plan.nodes.len(), 0, "join plan should contain nodes");
     let error = match backend.require_plan(&plan) {
         Err(error) => error,
         Ok(()) => {

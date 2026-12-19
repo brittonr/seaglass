@@ -44,7 +44,12 @@ pub fn hydrate_graph_into(
         CompatibilityPolicy::Strict => crate::project::graph_schema::POLICY_STRICT,
         CompatibilityPolicy::Seaglass => crate::project::graph_schema::POLICY_SEAGLASS,
     };
-    put_string(doc, graph_obj, crate::project::graph_schema::COMPATIBILITY_POLICY, Some(policy))?;
+    put_string(
+        doc,
+        graph_obj,
+        crate::project::graph_schema::COMPATIBILITY_POLICY,
+        Some(policy),
+    )?;
 
     // Nodes: stored as a map keyed by node_id for O(1) lookup
     let nodes_obj = put_map(doc, graph_obj, crate::project::graph_schema::NODES)?;
@@ -68,7 +73,8 @@ fn ensure_durable_graph(
 ) -> Result<(), crate::common::error::DocumentError> {
     if graph.has_runtime_compatibility() {
         return Err(crate::common::error::DocumentError::ValidationError(
-            "runtime compatibility callback cannot be stored; use a durable compatibility policy".to_string(),
+            "runtime compatibility callback cannot be stored; use a durable compatibility policy"
+                .to_string(),
         ));
     }
     Ok(())

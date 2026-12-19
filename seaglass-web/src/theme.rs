@@ -130,7 +130,7 @@ pub fn init_theme() -> (ThemeState, Vec<String>) {
         themes,
         current_theme_index: 0,
     };
-    debug_assert!(!state.themes.is_empty());
+    debug_assert_ne!(state.themes.len(), 0);
     debug_assert!(state.current_theme_index < state.themes.len());
     (state, warnings)
 }

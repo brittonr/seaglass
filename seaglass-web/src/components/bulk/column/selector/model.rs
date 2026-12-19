@@ -89,7 +89,7 @@ mod tests {
     fn inverted_rejects_columns_already_selected() {
         let current = super::all_selected(&sample_columns());
 
-        assert!(super::inverted(&current, &sample_columns()).is_empty());
+        assert_eq!(super::inverted(&current, &sample_columns()).len(), 0);
     }
 
     #[test]

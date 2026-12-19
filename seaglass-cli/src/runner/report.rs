@@ -77,7 +77,7 @@ pub(crate) fn failure(
     provider_receipts: FailureProviderReceipts<'_>,
 ) -> serde_json::Value {
     debug_assert!(SCHEMA_VERSION > 0);
-    debug_assert!(!error.category().is_empty());
+    debug_assert_ne!(error.category(), "");
     debug_assert!(receipt.is_object());
     let (validation_errors, validation_warnings, validation_details_truncated) = validation_counts
         .map_or((None, None, None), |counts| {

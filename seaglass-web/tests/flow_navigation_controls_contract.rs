@@ -36,14 +36,15 @@ fn flow_navigation_contract_rejects_missing_accessible_controls() {
     let missing_selectors = missing_terms(BROKEN_CONTROL_SAMPLE, REQUIRED_SELECTORS);
     let missing_labels = missing_terms(BROKEN_CONTROL_SAMPLE, REQUIRED_LABELS);
 
-    assert!(!missing_selectors.is_empty());
-    assert!(!missing_labels.is_empty());
+    assert_ne!(missing_selectors.len(), 0);
+    assert_ne!(missing_labels.len(), 0);
 }
 
 fn assert_required_terms_present(source: &str, terms: &[&str]) {
     let missing = missing_terms(source, terms);
-    assert!(
-        missing.is_empty(),
+    assert_eq!(
+        missing.len(),
+        0,
         "flow navigation controls are missing contract terms: {missing:?}"
     );
 }

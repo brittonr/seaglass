@@ -55,6 +55,7 @@ pub(crate) const CLI_ONLY_FLAGS: &[&str] = &[
 ];
 
 fn add_cli_only_args(app: clap::Command) -> clap::Command {
+    debug_assert_ne!(app.get_name(), "");
     let mut app = app;
     for name in [
         "skip-unchanged",
@@ -94,6 +95,7 @@ fn add_cli_only_args(app: clap::Command) -> clap::Command {
                 .num_args(0..=1),
         );
     }
+    debug_assert_ne!(app.get_arguments().count(), 0);
     app
 }
 

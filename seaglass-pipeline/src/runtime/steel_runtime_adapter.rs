@@ -1037,7 +1037,7 @@ mod tests {
         let results = evaluate_enabled_steel_transformations(&pipeline, "policy-a")
             .expect("disabled Steel transformation should be skipped");
 
-        assert!(results.is_empty());
+        assert_eq!(results.len(), 0);
     }
 
     #[cfg(feature = "steel-engine")]
@@ -1197,16 +1197,10 @@ mod tests {
             "inputs{amount:integer}"
         );
         assert_eq!(identity.declared_schemas.output_schema, "scalar:integer");
-        assert!(!identity.script_fingerprint.is_empty());
-        assert!(!identity
-            .declared_schemas
-            .input_schema_fingerprint
-            .is_empty());
-        assert!(!identity
-            .declared_schemas
-            .output_schema_fingerprint
-            .is_empty());
-        assert!(!identity.cache_identity_fingerprint.is_empty());
+        assert_ne!(identity.script_fingerprint.len(), 0);
+        assert_ne!(identity.declared_schemas.input_schema_fingerprint.len(), 0);
+        assert_ne!(identity.declared_schemas.output_schema_fingerprint.len(), 0);
+        assert_ne!(identity.cache_identity_fingerprint.len(), 0);
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub(super) fn is_valid(values: &Values) -> bool {
 }
 
 pub(super) fn next_position_for_node(pipeline: &PipelineData, node_id: &str) -> Option<u32> {
-    debug_assert!(!node_id.is_empty());
+    debug_assert_ne!(node_id.len(), 0);
     let rule_count = pipeline
         .pipeline
         .iter()
@@ -67,8 +67,8 @@ pub(super) fn draft(
     values: &Values,
     next_index: u32,
 ) -> seaglass_validation_viewmodel::validation_form_logic::ValidationDraft<'_> {
-    debug_assert!(!values.name.trim().is_empty());
-    debug_assert!(!values.expression.trim().is_empty());
+    debug_assert_ne!(values.name.trim().len(), 0);
+    debug_assert_ne!(values.expression.trim().len(), 0);
     seaglass_validation_viewmodel::validation_form_logic::ValidationDraft {
         name: &values.name,
         description: &values.description,

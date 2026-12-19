@@ -15,7 +15,27 @@ out-of-process provider ABI, and the Rust embedding facade build directly from p
 HTTPS sources with `--locked`. See [supported surfaces](docs/dogfood-supported-surface.md)
 for surface maturity and [CI gates](docs/ci-gates.md) for verification scope.
 
-## Prerequisites
+## Prerequisites & `v0.1.0` Single-Binary Release Install
+
+### Prebuilt `v0.1.0` Binaries (GitHub Releases)
+
+Tagged releases (`.github/workflows/release.yml`) publish stripped standalone binaries (`seaglass-cli`, `seaglass-run`, and `seaglass-daemon`) for Linux (`x86_64-unknown-linux-gnu`) and macOS (`aarch64-apple-darwin`) with `SHA256SUMS` and `BLAKE3SUMS` checksum manifests and zero bundled examples or training data:
+
+```bash
+# Example: download and verify the v0.1.0 Linux x86_64 archive from GitHub Releases
+VERSION=v0.1.0
+ARCHIVE="seaglass-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+BASE="https://github.com/brittonr/seaglass/releases/download/${VERSION}"
+curl -fsSLO "${BASE}/${ARCHIVE}"
+curl -fsSLO "${BASE}/SHA256SUMS"
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf "${ARCHIVE}"
+./seaglass-cli --version
+```
+
+On Apple Silicon macOS, substitute `seaglass-${VERSION}-aarch64-apple-darwin.tar.gz` and verify with `shasum -a 256 -c SHA256SUMS`.
+
+### Building from Source
 
 Install Rust (stable, pinned in `rust-toolchain.toml`) and Git, or use Nix with
 `nix-command` and `flakes` enabled (`nix develop --no-update-lock-file`):
@@ -28,7 +48,7 @@ cargo test --locked \
   -p seaglass-runtime
 ```
 
-All Cargo git dependencies resolve over anonymous public HTTPS (zero SSH keys required).
+All Cargo git dependencies resolve over anonymous public HTTPS (zero SSH keys required). Public GitHub Actions CI (`.github/workflows/ci.yml`) continuously verifies four jobs: `process-port-and-runtime`, `datalog-and-daemon`, `pipeline-and-cli`, and `ui-and-web-wasm` (including `wasm32-unknown-unknown` target checks).
 
 ## Out-of-Process Provider Ports (`seaglass.process-port.v1`)
 
@@ -61,6 +81,7 @@ SEAGLASS_CONFORMANCE_PORT_BIN=/path/to/provider \
 - **Semantic Table Diff (`diff`)**: delegates to `seaglass-runtime` to detect schema drift, row additions/removals/modifications, and per-column cell mutation counts, emitting BLAKE3-sealed `seaglass.table-diff.v1` receipts with raw cell values redacted by default (`--show-values` opt-in, `--fail-on-diff` exits with code 2 on drift).
 - **Unified Connector Catalog (`connections`)**: reports the capability-checked matrix across all 7 built-in connectors (`local-file`, `duckdb`, `sqlite`, `postgres`, `mysql`, `s3`, `http-webhook`) alongside any host-authorized `--provider-port` or `--discover` external process ports.
 - **Reproducible Pipeline Bundle Compiler (`compile`)**: compiles a Nickel pipeline into a deterministic, content-addressed directory (`pipeline.ncl`, `plan.canonical.json`, `manifest.json` sealed with `bundle_digest_b3`); `--verify` re-hashes every artifact and fails closed on any tamper, missing file, symlink, or path traversal.
+- **3-Scope Signed P2P Share Tickets (`share`)**: mints, inspects, and revokes canonical BLAKE3-keyed-MAC `seaglass.p2p-share-ticket.v1` (`sgt1.<base64>`) tokens across `read-only-dashboard`, `interactive-filter`, and `collaborator-edit` scopes with expiry, local revocation registries, zero key-byte leakage, and fail-closed denial of unauthorized edits and `host-connector` reads.
 
 ```bash
 # Instant terminal table explorer (interactive or deterministic --snapshot)
@@ -75,9 +96,17 @@ seaglass-cli connections --json
 # Compile and verify a reproducible BLAKE3-sealed pipeline bundle
 seaglass-cli compile pipeline.ncl --out ./dist-bundle
 seaglass-cli compile --verify ./dist-bundle --json
+
+# Mint, inspect, and revoke 3-scope signed P2P share tickets
+seaglass-cli share mint --scope interactive-filter --doc-id wb-1 --ttl-secs 3600 --key-file share.key --json
+seaglass-cli share inspect "<TICKET>" --key-file share.key --action filter --json
+seaglass-cli share revoke "<TICKET_ID>" --revocation-file revoked.json --json
 ```
 
-## Out-of-Core Streaming, Datalog Lineage & AI Workbench
+## Reactive Charts, P2P Multiplayer, Out-of-Core Streaming, Lineage & AI Workbench
+
+- **Reactive 6-Type Charts & Cross-Filtering (`seaglass-kernel`, `seaglass-daemon`, `seaglass-viewmodel`)**: deterministic aggregators for `Histogram`, `Bar`, `Line` (LTTB downsampling), `Scatter`, `BoxPlot` quantiles, and 2D `Heatmap` (`POST /charts/aggregate`) with Vega-Lite v5 export, bidirectional chart-brush <-> table cross-filtering, and brush-to-Nickel `Filter` promotion.
+- **Automerge CRDT P2P Multiplayer & Ephemeral Presence (`seaglass-document`, `seaglass-daemon`, `seaglass-viewmodel`)**: byte-identical Automerge delta convergence (`seaglass.crdt-sync-batch.v1`, `POST /p2p/sync`) strictly isolated from ephemeral in-memory peer/agent presence cursors (`POST /p2p/presence`, `GET /p2p/presence`) and enforced by 3-scope signed share tickets (`POST /share/tickets`, `GET /share/tickets`, `POST /share/tickets/revoke`, `POST /share/verify`).
 
 - **Out-of-Core Chunked Streaming (`seaglass-pipeline`)**: bounded-memory chunk planning (`StreamingMemoryBudget`, `OutOfCorePlan`, `OutOfCoreTelemetry`), Parquet-to-Parquet chunked streaming and spill-bounded `LazyFrame` execution with chunk-boundary-invariant rolling BLAKE3 integrity parity and explicit eager-operator fallback reporting.
 - **Cell-Level Lineage & Datalog Contracts (`seaglass-runtime`, `seaglass-datalog-analysis`)**: unified native + out-of-process `LineageGraph` (`trace_column_origins`, `impacted_columns`) and positive-Datalog referential contract verification (`ForeignKey`, `Unique`, `NotNull`, `FunctionalDependency`, `AcyclicHierarchy`) with BLAKE3-sealed receipts.

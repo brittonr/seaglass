@@ -18,6 +18,7 @@
 
 extern crate alloc;
 
+pub mod chart;
 pub mod redaction;
 pub mod suggest;
 

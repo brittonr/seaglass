@@ -50,8 +50,9 @@ pub fn build_column_transformation(
     df: DataFrame,
     transformation: &Transformation,
 ) -> Result<DataFrame, ExecutorError> {
-    debug_assert!(
-        !transformation.type_name.as_str().trim().is_empty(),
+    debug_assert_ne!(
+        transformation.type_name.as_str().trim().len(),
+        0,
         "column transformation type must not be empty"
     );
     debug_assert_eq!(
@@ -114,8 +115,9 @@ pub fn apply_column_transformation(
 ) -> Result<DataFrame, ExecutorError> {
     use crate::debug::TransformationDebugger;
 
-    debug_assert!(
-        !transformation.type_name.as_str().trim().is_empty(),
+    debug_assert_ne!(
+        transformation.type_name.as_str().trim().len(),
+        0,
         "column transformation type must not be empty"
     );
     debug_assert_eq!(

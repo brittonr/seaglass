@@ -12,6 +12,7 @@
 
 pub mod agent_rpc;
 pub mod agent_rpc_client;
+pub mod collab;
 pub mod errors;
 pub mod mcp_bridge;
 pub mod pipeline_source;

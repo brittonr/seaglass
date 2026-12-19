@@ -34,6 +34,8 @@ pub struct AppState {
     pub pipeline: RwLock<Option<LoadedPipeline>>,
     /// Host-authorized persistent process-port session, if attached.
     pub process_ports: RwLock<Option<AttachedProcessSession>>,
+    /// Collaboration hub for share tickets, P2P sync, and ephemeral presence.
+    pub collab: RwLock<crate::collab::MultiplayerHub>,
     /// Explicit host authorization policy for dynamic process-port attach/detach.
     pub process_port_authority: ProcessPortHostAuthority,
     /// Daemon start time for uptime reporting.
@@ -56,9 +58,11 @@ impl AppState {
         started_at: Instant,
         process_port_authority: ProcessPortHostAuthority,
     ) -> Self {
+        let collab_hub = crate::collab::MultiplayerHub::for_node(&node_id);
         Self {
             pipeline: RwLock::new(None),
             process_ports: RwLock::new(None),
+            collab: RwLock::new(collab_hub),
             process_port_authority,
             started_at,
             requests_processed: AtomicU64::new(0),

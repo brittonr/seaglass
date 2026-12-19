@@ -576,10 +576,13 @@ fn mid_dag_chunked_transform_and_parallel_source_fanout_with_provenance() {
     let (out_df, receipt) =
         apply_transform_chunked(&ep, &fallback_cap, &input_df, "n1", 2).unwrap();
     assert_eq!(out_df.height(), 3);
-    assert!(fallback_mock
-        .observed_transform_batches
-        .lock()
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        fallback_mock
+            .observed_transform_batches
+            .lock()
+            .unwrap()
+            .len(),
+        0
+    );
     assert_eq!(receipt.provenance_edges.len(), 1);
 }

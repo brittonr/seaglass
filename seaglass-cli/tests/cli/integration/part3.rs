@@ -84,7 +84,11 @@ fn generated_contracts_check_the_params_of_a_whole_transformation_record() {
         let out = cli()
             .args(args)
             .output_or_abort("print generated contracts");
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         write_text(
             &dir.path().join(file),
             String::from_utf8_lossy(&out.stdout).as_ref(),
@@ -102,7 +106,11 @@ fn generated_contracts_check_the_params_of_a_whole_transformation_record() {
              pipeline = [{{ id = \"n1\", name = \"N\", input_source = \"original\",\n\
              transformations = [({transformation})] }}] }}"
         );
-        write_text(&dir.path().join("p.ncl"), &source, "write contract pipeline");
+        write_text(
+            &dir.path().join("p.ncl"),
+            &source,
+            "write contract pipeline",
+        );
         let out = cli()
             .current_dir(dir.path())
             .args(["-p", "p.ncl", "--overwrite"])
@@ -139,7 +147,10 @@ fn generated_contracts_check_the_params_of_a_whole_transformation_record() {
     }
     let (code, log) = run(&rename("new_name = \"customer\""));
     assert_eq!(code, Some(0), "{log}");
-    assert_eq!(read_text(&dir.path().join("out.csv"), "read renamed output"), "price,customer\n1.26,Ann\n");
+    assert_eq!(
+        read_text(&dir.path().join("out.csv"), "read renamed output"),
+        "price,customer\n1.26,Ann\n"
+    );
     let (code, log) = run(&rename(""));
     assert_eq!(code, Some(3), "{log}");
 }
@@ -203,7 +214,13 @@ fn authored_helper_rules_survive_conversion_and_still_run() {
     let run = cli()
         .current_dir(dir.path())
         .env_remove("RUST_LOG")
-        .args(["-p", "p.json", "--overwrite", "--validation-csv", "findings.csv"])
+        .args([
+            "-p",
+            "p.json",
+            "--overwrite",
+            "--validation-csv",
+            "findings.csv",
+        ])
         .output_or_abort("run the converted helper-rule pipeline");
     let log = format!(
         "{}{}",
@@ -464,7 +481,15 @@ fn a_split_branch_survives_every_conversion_form() {
         for target in [&converted, &back] {
             let out = cli()
                 .current_dir(dir.path())
-                .args(["convert", if target == &converted { "split.json" } else { &converted }, target])
+                .args([
+                    "convert",
+                    if target == &converted {
+                        "split.json"
+                    } else {
+                        &converted
+                    },
+                    target,
+                ])
                 .output_or_abort("convert a split pipeline");
             assert!(
                 out.status.success(),
@@ -627,7 +652,12 @@ fn converted_pipelines_execute_like_the_json_source() {
         .to_string(),
         "write a JSON pipeline with an output mode, an export, and a scoped rule",
     );
-    for target in ["converted.sg", "converted.ncl", "converted.pr", "converted.prb"] {
+    for target in [
+        "converted.sg",
+        "converted.ncl",
+        "converted.pr",
+        "converted.prb",
+    ] {
         // Paths passed to the CLI stay relative: `dir.path()` is already relative to the
         // repository, so an absolute path would resolve against the temp working directory.
         let out = cli()
@@ -667,10 +697,22 @@ fn converted_pipelines_execute_like_the_json_source() {
         ));
     }
 
-    assert_eq!(published[0], published[1], "the .sg form must match the JSON source");
-    assert_eq!(published[0], published[2], "the .ncl form must match the JSON source");
-    assert_eq!(published[0], published[3], "the .pr form must match the JSON source");
-    assert_eq!(published[0], published[4], "the .prb form must match the JSON source");
+    assert_eq!(
+        published[0], published[1],
+        "the .sg form must match the JSON source"
+    );
+    assert_eq!(
+        published[0], published[2],
+        "the .ncl form must match the JSON source"
+    );
+    assert_eq!(
+        published[0], published[3],
+        "the .pr form must match the JSON source"
+    );
+    assert_eq!(
+        published[0], published[4],
+        "the .prb form must match the JSON source"
+    );
     assert_eq!(
         published[0].0,
         "name,amount,upper_name\nada,10,ADA\ngrace,20,GRACE\n"
@@ -728,14 +770,26 @@ fn converted_pipelines_keep_quotes_backslashes_and_newlines() {
     }
 
     let mut published = Vec::new();
-    for source in ["escaped.json", "escaped.sg", "escaped.ncl", "escaped.pr", "escaped.prb"] {
+    for source in [
+        "escaped.json",
+        "escaped.sg",
+        "escaped.ncl",
+        "escaped.pr",
+        "escaped.prb",
+    ] {
         for file in ["out.csv", "findings.csv"] {
             std::fs::remove_file(dir.path().join(file)).ok();
         }
         let out = cli()
             .current_dir(dir.path())
             .env_remove("RUST_LOG")
-            .args(["-p", source, "--validation-csv", "findings.csv", "--overwrite"])
+            .args([
+                "-p",
+                source,
+                "--validation-csv",
+                "findings.csv",
+                "--overwrite",
+            ])
             .output_or_abort("run a converted pipeline with escaped strings");
         assert!(
             out.status.success(),
@@ -748,10 +802,22 @@ fn converted_pipelines_keep_quotes_backslashes_and_newlines() {
         ));
     }
 
-    assert_eq!(published[0], published[1], "the .sg form must match the JSON source");
-    assert_eq!(published[0], published[2], "the .ncl form must match the JSON source");
-    assert_eq!(published[0], published[3], "the .pr form must match the JSON source");
-    assert_eq!(published[0], published[4], "the .prb form must match the JSON source");
+    assert_eq!(
+        published[0], published[1],
+        "the .sg form must match the JSON source"
+    );
+    assert_eq!(
+        published[0], published[2],
+        "the .ncl form must match the JSON source"
+    );
+    assert_eq!(
+        published[0], published[3],
+        "the .pr form must match the JSON source"
+    );
+    assert_eq!(
+        published[0], published[4],
+        "the .prb form must match the JSON source"
+    );
     assert_eq!(published[0].0, "name,amount\nother,10\nfound,20\n");
     assert!(
         published[0].1.contains("line1 \"\"quoted\"\" \\ back"),
@@ -919,7 +985,11 @@ fn control_characters_in_contract_warnings_cannot_forge_log_lines() {
         .current_dir(dir.path())
         .args(["-p", "p.json", "--log-file", "run.log"])
         .output_or_abort("run a pipeline with a newline in a parameter key");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let console = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -1050,8 +1120,7 @@ fn convert_warns_about_json_keys_the_loader_ignores() {
         "the conversion itself should succeed: {stderr}"
     );
     assert!(
-        stderr.contains("has keys the JSON loader ignores")
-            && stderr.contains("pipline"),
+        stderr.contains("has keys the JSON loader ignores") && stderr.contains("pipline"),
         "{stderr}"
     );
     assert!(dir.path().join("converted.json").exists());
@@ -1067,7 +1136,11 @@ fn convert_preserves_redacted_import_remediation_for_file_and_stdin_inputs() {
   pipeline = [{ id = "n0", name = "N", input_source = "original", transformations = [] }],
 }"#;
     let dir = temp_dir();
-    write_text(&dir.path().join("p.ncl"), source, "write an unresolved-import pipeline");
+    write_text(
+        &dir.path().join("p.ncl"),
+        source,
+        "write an unresolved-import pipeline",
+    );
 
     let file = cli()
         .env_remove("SEAGLASS_LIB_PATH")
@@ -1082,7 +1155,10 @@ fn convert_preserves_redacted_import_remediation_for_file_and_stdin_inputs() {
     assert_eq!(file.status.code(), Some(3), "{file_log}");
     assert!(file_log.contains("--lib-path <DIR>"), "{file_log}");
     assert!(file_log.contains("SEAGLASS_LIB_PATH"), "{file_log}");
-    assert!(!file_log.contains("private@missing-import-must-not-appear.ncl"), "{file_log}");
+    assert!(
+        !file_log.contains("private@missing-import-must-not-appear.ncl"),
+        "{file_log}"
+    );
 
     let mut child = must_ok(
         cli()
@@ -1106,7 +1182,10 @@ fn convert_preserves_redacted_import_remediation_for_file_and_stdin_inputs() {
     assert_eq!(output.status.code(), Some(3), "{stdin_log}");
     assert!(stdin_log.contains("--lib-path <DIR>"), "{stdin_log}");
     assert!(stdin_log.contains("SEAGLASS_LIB_PATH"), "{stdin_log}");
-    assert!(!stdin_log.contains("private@missing-import-must-not-appear.ncl"), "{stdin_log}");
+    assert!(
+        !stdin_log.contains("private@missing-import-must-not-appear.ncl"),
+        "{stdin_log}"
+    );
 }
 
 #[cfg(unix)]
@@ -1309,7 +1388,11 @@ fn validate_refuses_an_input_file_it_cannot_read() {
 fn validate_refuses_an_output_parent_that_is_a_file() {
     let dir = temp_dir();
     create_csv(dir.path(), "in.csv", "id\n1\n");
-    write_text(&dir.path().join("parent"), "not a directory\n", "write a file as the parent");
+    write_text(
+        &dir.path().join("parent"),
+        "not a directory\n",
+        "write a file as the parent",
+    );
     write_text(
         &dir.path().join("p.json"),
         &serde_json::json!({
@@ -1466,7 +1549,11 @@ fn validate_refuses_a_parquet_input_without_a_header() {
 fn validate_refuses_spoofed_excel_inputs() {
     let dir = temp_dir();
     for (name, contents, expected) in [
-        ("in.xlsx", b"not a workbook".as_slice(), "is not a ZIP workbook"),
+        (
+            "in.xlsx",
+            b"not a workbook".as_slice(),
+            "is not a ZIP workbook",
+        ),
         (
             "in.xls",
             b"not a workbook".as_slice(),
@@ -1509,12 +1596,12 @@ fn validate_refuses_spoofed_excel_inputs() {
 fn validate_refuses_csv_text_declared_as_json_or_xml() {
     let dir = temp_dir();
     for (name, format, expected) in [
-        ("in.json", "json", "JSON input 'in.json' must start with a JSON array or object"),
         (
-            "in.xml",
-            "xml",
-            "XML input 'in.xml' must start with '<'",
+            "in.json",
+            "json",
+            "JSON input 'in.json' must start with a JSON array or object",
         ),
+        ("in.xml", "xml", "XML input 'in.xml' must start with '<'"),
     ] {
         must_ok(
             std::fs::write(dir.path().join(name), b"id\n1\n"),
@@ -1736,10 +1823,7 @@ fn csv_quoted_header_quotes_survive_a_copy() {
 fn csv_duplicate_quoted_headers_are_decoded_and_deduplicated() {
     let dir = temp_dir();
     must_ok(
-        std::fs::write(
-            dir.path().join("in.csv"),
-            b"\"a\"\"b\",\"a\"\"b\"\n1,2\n",
-        ),
+        std::fs::write(dir.path().join("in.csv"), b"\"a\"\"b\",\"a\"\"b\"\n1,2\n"),
         "write a CSV with duplicate quoted headers",
     );
     write_text(
@@ -1846,10 +1930,7 @@ fn csv_whitespace_variant_headers_are_reported() {
 fn csv_header_already_named_like_a_polars_rename_is_not_a_duplicate() {
     let dir = temp_dir();
     must_ok(
-        std::fs::write(
-            dir.path().join("in.csv"),
-            b"id,id_duplicated_0\n1,2\n",
-        ),
+        std::fs::write(dir.path().join("in.csv"), b"id,id_duplicated_0\n1,2\n"),
         "write a CSV whose second header looks renamed",
     );
     write_text(
@@ -1943,9 +2024,13 @@ fn paths_with_newlines_cannot_forge_success_lines() {
         .current_dir(dir.path())
         .env_remove("RUST_LOG")
         .args([
-            "-p", "p.json", "--overwrite",
-            "-o", output_name,
-            "--validation-report", report_name,
+            "-p",
+            "p.json",
+            "--overwrite",
+            "-o",
+            output_name,
+            "--validation-report",
+            report_name,
         ])
         .output_or_abort("run with newlines in destination paths");
     assert!(
@@ -2115,7 +2200,10 @@ fn convert_labels_the_stdio_side_in_its_summary() {
     let output = must_ok(child.wait_with_output(), "collect the stdin conversion");
     let summary = String::from_utf8_lossy(&output.stdout).into_owned();
     assert_eq!(output.status.code(), Some(0), "{summary}");
-    assert!(summary.contains("Converted stdin (JSON) → from-stdin.ncl"), "{summary}");
+    assert!(
+        summary.contains("Converted stdin (JSON) → from-stdin.ncl"),
+        "{summary}"
+    );
     assert!(!summary.contains("stdin/stdout"), "{summary}");
 
     let to_stdout = cli()
@@ -2124,7 +2212,10 @@ fn convert_labels_the_stdio_side_in_its_summary() {
         .output_or_abort("convert a pipeline to stdout");
     assert!(to_stdout.status.success());
     let stderr = String::from_utf8_lossy(&to_stdout.stderr).into_owned();
-    assert!(stderr.contains("Converted p.json → stdout (JSON)"), "{stderr}");
+    assert!(
+        stderr.contains("Converted p.json → stdout (JSON)"),
+        "{stderr}"
+    );
     assert!(!stderr.contains("stdin/stdout"), "{stderr}");
 }
 
@@ -2207,7 +2298,7 @@ fn convert_to_stdout_publishes_nothing_it_would_refuse() {
 
     let (code, stdout, stderr) = run("ncl");
     assert_eq!(code, Some(3), "{stderr}");
-    assert!(stdout.is_empty(), "nothing may be published: {stdout}");
+    assert_eq!(stdout, "", "nothing may be published: {stdout}");
     assert!(
         stderr.contains("converted Nickel pipeline violates its parameter contracts"),
         "{stderr}"
@@ -2350,11 +2441,17 @@ fn convert_nickel_imports_resolve_against_source_not_working_directory() {
         "conversion failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let content = read_text(&dir.path().join("result.json"), "read imported pipeline JSON");
+    let content = read_text(
+        &dir.path().join("result.json"),
+        "read imported pipeline JSON",
+    );
     let pipeline: serde_json::Value =
         serde_json::from_str(&content).expect("converted pipeline is JSON");
     assert_eq!(pipeline["pipeline"][0]["name"], "Sibling node");
-    assert_eq!(pipeline["io"]["input_files"], serde_json::json!(["data.csv"]));
+    assert_eq!(
+        pipeline["io"]["input_files"],
+        serde_json::json!(["data.csv"])
+    );
     assert_eq!(pipeline["io"]["output_file"], "result.csv");
 }
 
@@ -2573,7 +2670,10 @@ fn convert_nickel_uses_admitted_fifo_source_after_path_replacement() {
 
     let dir = temp_dir();
     let pipelines = dir.path().join("pipelines");
-    must_ok(std::fs::create_dir(&pipelines), "create FIFO source directory");
+    must_ok(
+        std::fs::create_dir(&pipelines),
+        "create FIFO source directory",
+    );
     write_text(
         &pipelines.join("shared.ncl"),
         r#"{ name = "Original sibling node" }"#,
@@ -2603,9 +2703,7 @@ fn convert_nickel_uses_admitted_fifo_source_after_path_replacement() {
         "spawn FIFO conversion",
     );
     let (cancel_producer, cancellation) = mpsc::channel::<()>();
-    let producer = std::thread::spawn(move || {
-        replace_fifo_source_before_eof(source, cancellation)
-    });
+    let producer = std::thread::spawn(move || replace_fifo_source_before_eof(source, cancellation));
 
     let deadline = Instant::now() + Duration::from_secs(60);
     let finished = loop {
@@ -2706,17 +2804,17 @@ fn convert_nickel_file_and_stdin_use_cli_library_paths_before_environment() {
             String::from_utf8_lossy(&output.stderr)
         );
         let content = read_text(&dir.path().join(destination), "read CLI library conversion");
-        let pipeline: serde_json::Value =
-            must_ok(serde_json::from_str(&content), "parse CLI library conversion");
+        let pipeline: serde_json::Value = must_ok(
+            serde_json::from_str(&content),
+            "parse CLI library conversion",
+        );
         assert_eq!(pipeline["pipeline"][0]["name"], "First CLI node", "{input}");
         assert_eq!(
-            pipeline["pipeline"][1]["name"],
-            "Second directory node",
+            pipeline["pipeline"][1]["name"], "Second directory node",
             "{input}"
         );
         assert_eq!(
-            pipeline["pipeline"][2]["name"],
-            "Environment fallback node",
+            pipeline["pipeline"][2]["name"], "Environment fallback node",
             "{input}"
         );
     }
@@ -2787,13 +2885,11 @@ fn convert_nickel_file_and_stdin_use_ordered_environment_library_paths() {
             "parse environment library conversion",
         );
         assert_eq!(
-            pipeline["pipeline"][0]["name"],
-            "First environment node",
+            pipeline["pipeline"][0]["name"], "First environment node",
             "{input}"
         );
         assert_eq!(
-            pipeline["pipeline"][1]["name"],
-            "Environment fallback node",
+            pipeline["pipeline"][1]["name"], "Environment fallback node",
             "{input}"
         );
     }
@@ -2808,7 +2904,11 @@ fn convert_rejects_invalid_library_directory_before_publication() {
         "write valid Nickel conversion input",
     );
     let destination = dir.path().join("result.json");
-    write_text(&destination, "existing output", "write existing destination");
+    write_text(
+        &destination,
+        "existing output",
+        "write existing destination",
+    );
 
     let output = cli()
         .current_dir(dir.path())
@@ -2874,8 +2974,18 @@ fn convert_nickel_metadata_labels_survive_json_and_document_roundtrips() {
         let pipeline: serde_json::Value =
             serde_json::from_str(&content).expect("converted pipeline is JSON");
         assert_eq!(pipeline["version"], "0.1.0", "{}", path.display());
-        assert_eq!(pipeline["metadata"]["name"], "Authored title", "{}", path.display());
-        assert_eq!(pipeline["metadata"]["version"], "9.8.7", "{}", path.display());
+        assert_eq!(
+            pipeline["metadata"]["name"],
+            "Authored title",
+            "{}",
+            path.display()
+        );
+        assert_eq!(
+            pipeline["metadata"]["version"],
+            "9.8.7",
+            "{}",
+            path.display()
+        );
     }
     let nickel_roundtrip = cli()
         .args([
@@ -2885,12 +2995,16 @@ fn convert_nickel_metadata_labels_survive_json_and_document_roundtrips() {
             "--overwrite",
         ])
         .output_or_abort("convert exported Nickel back to JSON");
-    assert!(nickel_roundtrip.status.success(), "Nickel export should reimport: {}", String::from_utf8_lossy(&nickel_roundtrip.stderr));
+    assert!(
+        nickel_roundtrip.status.success(),
+        "Nickel export should reimport: {}",
+        String::from_utf8_lossy(&nickel_roundtrip.stderr)
+    );
     let content = read_text(&restored, "read Nickel roundtrip JSON");
-    let pipeline: serde_json::Value = serde_json::from_str(&content).expect("Nickel roundtrip JSON");
+    let pipeline: serde_json::Value =
+        serde_json::from_str(&content).expect("Nickel roundtrip JSON");
     assert_eq!(pipeline["metadata"]["name"], "Authored title");
     assert_eq!(pipeline["metadata"]["version"], "9.8.7");
-
 }
 
 #[test]
@@ -2922,7 +3036,10 @@ fn convert_refuses_an_existing_output_without_overwrite() {
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(3), "{stderr}");
     assert!(stderr.contains("already exists"), "{stderr}");
-    assert_eq!(read_text(&target, "read the refused destination"), "PRECIOUS");
+    assert_eq!(
+        read_text(&target, "read the refused destination"),
+        "PRECIOUS"
+    );
 
     let replaced = cli()
         .args([
@@ -3024,7 +3141,10 @@ fn headless_runner_rejects_ignored_authored_node_fields() {
         .current_dir(project_root())
         .args(["-p", path.utf8_or_abort("runner pipeline path")])
         .output_or_abort("run authored pipeline");
-    assert!(!output.status.success(), "runner silently accepted legacy_field");
+    assert!(
+        !output.status.success(),
+        "runner silently accepted legacy_field"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("legacy_field"), "{stderr}");
 }
@@ -3310,8 +3430,9 @@ fn nickel_evaluation_leaves_no_stdlib_directory_behind() {
     let leftovers: Vec<_> = must_ok(std::fs::read_dir(&scratch), "list private temp directory")
         .map(|entry| must_ok(entry, "read private temp entry").file_name())
         .collect();
-    assert!(
-        leftovers.is_empty(),
+    assert_eq!(
+        leftovers.len(),
+        0,
         "evaluating Nickel must not leave its stdlib extraction behind: {leftovers:?}"
     );
 }
@@ -3555,15 +3676,17 @@ fn profile_redacts_numeric_credential_columns() {
         .collect::<Vec<_>>()
         .join("\n");
     for leaked in ["4111111111111111", "5500000000000004", "123", "456"] {
-        assert!(!content.contains(leaked), "the profile leaked {leaked}: {console}");
+        assert!(
+            !content.contains(leaked),
+            "the profile leaked {leaked}: {console}"
+        );
     }
     for column in ["card_number", "cvv"] {
-        let profile_line = console.lines().find(|line| {
-            line.contains(column) && line.matches("[REDACTED]").count() >= 3
-        });
-        let profile_line = profile_line.unwrap_or_else(|| {
-            panic!("{column} should redact Min, Max, and Top Value: {console}")
-        });
+        let profile_line = console
+            .lines()
+            .find(|line| line.contains(column) && line.matches("[REDACTED]").count() >= 3);
+        let profile_line = profile_line
+            .unwrap_or_else(|| panic!("{column} should redact Min, Max, and Top Value: {console}"));
         // The Mean cell is withheld too (`-`), because a one-row mean is the value itself.
         assert_eq!(
             profile_line.split_whitespace().nth(8),
@@ -3730,12 +3853,18 @@ fn the_preview_cuts_long_cells_at_a_character_boundary() {
         String::from_utf8_lossy(&out.stderr)
     );
     let console = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(!console.contains('\u{FFFD}'), "the cut split a character: {console:?}");
+    assert!(
+        !console.contains('\u{FFFD}'),
+        "the cut split a character: {console:?}"
+    );
     let line = console
         .lines()
         .find(|line| line.contains("name="))
         .unwrap_or_else(|| panic!("the preview should show the cell: {console:?}"));
-    assert!(line.ends_with('…'), "the cut should end with an ellipsis: {line:?}");
+    assert!(
+        line.ends_with('…'),
+        "the cut should end with an ellipsis: {line:?}"
+    );
     let value = line
         .split_once("name=")
         .map(|(_, rest)| rest.trim_end_matches('…'))

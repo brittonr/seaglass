@@ -1,6 +1,9 @@
 //! Reproducible content-addressed pipeline bundle compiler and verifier (`seaglass-cli compile`).
 
 pub mod bundle;
+mod format;
+
+pub use format::text_report as format_text_report;
 
 type Error = crate::cli::errors::Error;
 type Result<T> = crate::cli::errors::Result<T>;
@@ -39,6 +42,7 @@ pub struct CompileCommandReport {
 
 /// Extract validated options from `clap::ArgMatches`.
 pub fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
+    debug_assert!(matches.ids().count() <= 16);
     let pipeline = matches.get_one::<String>("pipeline").cloned();
     let out_dir = matches.get_one::<String>("out").cloned();
     let verify_dir = matches.get_one::<String>("verify").cloned();
@@ -50,6 +54,7 @@ pub fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
                 message: "--verify cannot be combined with a pipeline input or --out".to_string(),
             });
         }
+        debug_assert!(pipeline.is_none());
         return Ok(Options {
             mode: CompileMode::Verify {
                 bundle_dir: std::path::PathBuf::from(dir),
@@ -69,6 +74,7 @@ pub fn extract_options(matches: &clap::ArgMatches) -> Result<Options> {
         });
     };
     let lib_paths = crate::cli::shell::args::lib_paths_from_matches(matches)?;
+    debug_assert_ne!(pipeline_path, "");
     Ok(Options {
         mode: CompileMode::Compile {
             pipeline_path: std::path::PathBuf::from(pipeline_path),
@@ -144,6 +150,8 @@ pub fn compile_pipeline_bundle(
     lib_paths: &[std::path::PathBuf],
     overwrite: bool,
 ) -> Result<bundle::CompiledBundleManifest> {
+    debug_assert_ne!(pipeline_path.as_os_str(), "");
+    debug_assert_ne!(out_dir.as_os_str(), "");
     if !pipeline_path.is_file() {
         return Err(Error::InputFileNotFound {
             path: pipeline_path.to_path_buf(),
@@ -213,6 +221,7 @@ pub fn compile_pipeline_bundle(
 }
 
 fn prepare_output_dir(out_dir: &std::path::Path, overwrite: bool) -> Result<()> {
+    debug_assert_ne!(out_dir.as_os_str(), "");
     if let Ok(meta) = std::fs::symlink_metadata(out_dir) {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             return Err(Error::PipelineValidation {
@@ -237,6 +246,7 @@ fn prepare_output_dir(out_dir: &std::path::Path, overwrite: bool) -> Result<()> 
             source: Box::new(err),
         })?;
     }
+    debug_assert!(out_dir.is_dir());
     Ok(())
 }
 
@@ -253,45 +263,6 @@ fn write_bundle_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
         path: path.to_path_buf(),
         source: Box::new(err),
     })
-}
-
-/// Format a human-readable summary of a compile or verify run.
-pub fn format_text_report(report: &CompileCommandReport) -> String {
-    let mut out = String::new();
-    let label = if report.action == "verify" {
-        "Verified"
-    } else {
-        "Compiled"
-    };
-    out.push_str(&format!(
-        "[OK] {label} Seaglass pipeline bundle: {}\n",
-        report.bundle_dir
-    ));
-    out.push_str(&format!(
-        "  bundle_digest_b3 : {}\n",
-        report.bundle_digest_b3
-    ));
-    out.push_str(&format!(
-        "  formats          : {} -> {}\n",
-        report.manifest.requirements.input_format, report.manifest.requirements.output_format
-    ));
-    out.push_str(&format!(
-        "  connectors       : {}\n",
-        report.manifest.requirements.required_connectors.join(", ")
-    ));
-    out.push_str(&format!(
-        "  nodes/rules      : {} node(s), {} validation rule(s)\n",
-        report.manifest.requirements.node_count, report.manifest.requirements.validation_rule_count
-    ));
-    for artifact in &report.manifest.artifacts {
-        out.push_str(&format!(
-            "  artifact         : {} ({} bytes, b3:{})\n",
-            artifact.relative_path,
-            artifact.size_bytes,
-            &artifact.blake3[..16.min(artifact.blake3.len())]
-        ));
-    }
-    out
 }
 
 #[cfg(test)]

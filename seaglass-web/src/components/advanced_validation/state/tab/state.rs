@@ -54,14 +54,14 @@ mod tests {
     #[test]
     fn labels_reject_empty_values() {
         for tab in super::Kind::all() {
-            assert!(!tab.label().is_empty());
+            assert_ne!(tab.label().len(), 0);
         }
     }
 
     #[test]
     fn icons_reject_empty_values() {
         for tab in super::Kind::all() {
-            assert!(!tab.icon().is_empty());
+            assert_ne!(tab.icon().len(), 0);
         }
     }
 }

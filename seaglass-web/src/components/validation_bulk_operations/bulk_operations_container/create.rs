@@ -28,7 +28,7 @@ pub(super) fn Dialog(props: Props) -> Element {
 
         let tags =
             seaglass_validation_viewmodel::validation_form_logic::parse_tags(&tags_input.read());
-        debug_assert!(!name_val.is_empty());
+        debug_assert_ne!(name_val.len(), 0);
         debug_assert_eq!(name_val.trim(), name_val);
 
         props

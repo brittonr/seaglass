@@ -77,7 +77,11 @@ fn translate_function(
                 actual: func.args.len(),
             });
         }
-        return Ok(lit(if name == "CURRENT_DATABASE" { "memory" } else { "main" }));
+        return Ok(lit(if name == "CURRENT_DATABASE" {
+            "memory"
+        } else {
+            "main"
+        }));
     }
     if let Some(metric) = list_metric_kind(&name) {
         return translate_list_metric(func, &name, metric, now_utc);
@@ -85,7 +89,11 @@ fn translate_function(
     if name == "ARRAY_CROSS_PRODUCT" {
         return translate_cross_product(func, now_utc);
     }
-    if func.args.iter().any(|arg| matches!(arg, sqlparser::ast::FunctionArg::Named { .. })) {
+    if func
+        .args
+        .iter()
+        .any(|arg| matches!(arg, sqlparser::ast::FunctionArg::Named { .. }))
+    {
         return Err(unsupported_feature(UnsupportedFeature {
             function_name: &name,
             detail: "named arguments are not implemented; use positional arguments",
@@ -100,9 +108,10 @@ fn translate_function(
     if func.distinct
         && matches!(name.as_str(), "COUNT" | "COUNT_BIG")
         && func.args.iter().any(|arg| {
-            matches!(arg, sqlparser::ast::FunctionArg::Unnamed(
-                sqlparser::ast::FunctionArgExpr::Wildcard
-            ))
+            matches!(
+                arg,
+                sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Wildcard)
+            )
         })
     {
         if func.args.len() != 1 {
@@ -118,7 +127,10 @@ fn translate_function(
         }));
     }
     if func.over.is_some()
-        && matches!(name.as_str(), "ROW_NUMBER" | "RANK" | "DENSE_RANK" | "PERCENT_RANK" | "CUME_DIST")
+        && matches!(
+            name.as_str(),
+            "ROW_NUMBER" | "RANK" | "DENSE_RANK" | "PERCENT_RANK" | "CUME_DIST"
+        )
         && !func.args.is_empty()
     {
         return Err(ExpressionError::InvalidArgumentCount {
@@ -131,7 +143,9 @@ fn translate_function(
         sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Wildcard) => {
             !matches!(name.as_str(), "COUNT" | "COUNT_BIG")
         }
-        sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::QualifiedWildcard(_)) => true,
+        sqlparser::ast::FunctionArg::Unnamed(
+            sqlparser::ast::FunctionArgExpr::QualifiedWildcard(_),
+        ) => true,
         _ => false,
     }) {
         return Err(unsupported_feature(UnsupportedFeature {
@@ -140,7 +154,10 @@ fn translate_function(
         }));
     }
     if func.null_treatment == Some(sqlparser::ast::NullTreatment::IgnoreNulls)
-        && !matches!(name.as_str(), "FIRST_VALUE" | "LAST_VALUE" | "LAG" | "LEAD" | "NTH_VALUE")
+        && !matches!(
+            name.as_str(),
+            "FIRST_VALUE" | "LAST_VALUE" | "LAG" | "LEAD" | "NTH_VALUE"
+        )
     {
         return Err(unsupported_feature(UnsupportedFeature {
             function_name: &name,
@@ -150,7 +167,13 @@ fn translate_function(
     if !func.order_by.is_empty()
         && !matches!(
             name.as_str(),
-            "STRING_AGG" | "GROUP_CONCAT" | "LISTAGG" | "LIST" | "FIRST" | "LAST" | "SEAGLASS_LIST_FILTER"
+            "STRING_AGG"
+                | "GROUP_CONCAT"
+                | "LISTAGG"
+                | "LIST"
+                | "FIRST"
+                | "LAST"
+                | "SEAGLASS_LIST_FILTER"
         )
     {
         return Err(unsupported_feature(UnsupportedFeature {
@@ -180,15 +203,23 @@ fn translate_function(
             "RANK" | "DENSE_RANK" | "PERCENT_RANK" | "CUME_DIST" => {
                 return translate_function_rank(func, &name, now_utc);
             }
-            "BOOL_AND" | "BOOL_OR" | "EVERY" => return translate_boolean_window(func, &name, now_utc),
-            "PRODUCT" | "ENTROPY" | "SKEWNESS" | "KURTOSIS" | "KURTOSIS_POP" | "MAD" | "FSUM" | "FAVG" | "QUANTILE" | "PERCENTILE_DISC" | "BIT_AND" | "BIT_OR" | "BIT_XOR" | "REGR_SLOPE" | "REGR_INTERCEPT" | "REGR_COUNT" | "REGR_R2" | "REGR_AVGX" | "REGR_AVGY" | "REGR_SXX" | "REGR_SYY" | "REGR_SXY" | "MAX_BY" | "MIN_BY" | "ARG_MAX" | "ARG_MIN" | "ARG_MAX_NULL" | "ARG_MIN_NULL" | "ARG_MAX_NULLS_LAST" | "ARG_MIN_NULLS_LAST" => {
+            "BOOL_AND" | "BOOL_OR" | "EVERY" => {
+                return translate_boolean_window(func, &name, now_utc)
+            }
+            "PRODUCT" | "ENTROPY" | "SKEWNESS" | "KURTOSIS" | "KURTOSIS_POP" | "MAD" | "FSUM"
+            | "FAVG" | "QUANTILE" | "PERCENTILE_DISC" | "BIT_AND" | "BIT_OR" | "BIT_XOR"
+            | "REGR_SLOPE" | "REGR_INTERCEPT" | "REGR_COUNT" | "REGR_R2" | "REGR_AVGX"
+            | "REGR_AVGY" | "REGR_SXX" | "REGR_SYY" | "REGR_SXY" | "MAX_BY" | "MIN_BY"
+            | "ARG_MAX" | "ARG_MIN" | "ARG_MAX_NULL" | "ARG_MIN_NULL" | "ARG_MAX_NULLS_LAST"
+            | "ARG_MIN_NULLS_LAST" => {
                 return translate_partition_aggregate(func, &name, now_utc);
             }
             "LIST" | "ARRAY_AGG" => return translate_list_window(func, &name, now_utc),
-            "SUM" | "AVG" | "MIN" | "MAX" | "COUNT" | "COUNT_DISTINCT" | "MEDIAN"
-            | "STDDEV" | "STDDEV_SAMP" | "STDDEV_POP" | "SEM" | "VARIANCE" | "VAR_SAMP" | "VAR_POP" | "COUNT_NULL"
-            | "NULL_RATE" | "PERCENTILE" | "PERCENTILE_CONT" | "QUARTILE" | "MODE" | "CORR" | "COVAR"
-            | "STRING_AGG" | "ANY_VALUE" | "FIRST" | "LAST" | "COUNT_STAR" | "COUNT_IF" => {
+            "SUM" | "AVG" | "MIN" | "MAX" | "COUNT" | "COUNT_DISTINCT" | "MEDIAN" | "STDDEV"
+            | "STDDEV_SAMP" | "STDDEV_POP" | "SEM" | "VARIANCE" | "VAR_SAMP" | "VAR_POP"
+            | "COUNT_NULL" | "NULL_RATE" | "PERCENTILE" | "PERCENTILE_CONT" | "QUARTILE"
+            | "MODE" | "CORR" | "COVAR" | "STRING_AGG" | "ANY_VALUE" | "FIRST" | "LAST"
+            | "COUNT_STAR" | "COUNT_IF" => {
                 if let Some(running) = translate_running_aggregate(func, &name, now_utc)? {
                     return Ok(running);
                 }
@@ -201,7 +232,10 @@ fn translate_function(
             detail: "window functions (OVER) are not implemented in the Polars-backed expression translator yet",
         }));
     }
-    if matches!(name.as_str(), "LIST_VALUE" | "LIST_PACK" | "ARRAY_VALUE" | "UNPIVOT_LIST") {
+    if matches!(
+        name.as_str(),
+        "LIST_VALUE" | "LIST_PACK" | "ARRAY_VALUE" | "UNPIVOT_LIST"
+    ) {
         // DuckDB's list/array constructor: one list per row from positional values.
         if name == "ARRAY_VALUE" && func.args.is_empty() {
             return Err(ExpressionError::InvalidArgumentCount {
@@ -221,7 +255,9 @@ fn translate_function(
         }
         let mut elements = Vec::with_capacity(func.args.len());
         for arg in &func.args {
-            let sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(expr)) = arg else {
+            let sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(expr)) =
+                arg
+            else {
                 return Err(ExpressionError::UnsupportedOperation(
                     "LIST_VALUE takes positional values".to_string(),
                 ));
@@ -282,37 +318,57 @@ fn translate_function(
         // and a week is the calendar-day difference / 7, truncated toward zero. Month,
         // quarter, and year already count boundaries.
         if let Some(unit) = datediff_sub_month_unit(func) {
-            if matches!(unit, "hour" | "minute" | "second" | "millisecond" | "microsecond" | "nanosecond") {
+            if matches!(
+                unit,
+                "hour" | "minute" | "second" | "millisecond" | "microsecond" | "nanosecond"
+            ) {
                 return translate_function_datediff(func, now_utc);
             }
             let truncate_to = if unit == "week" { "day" } else { unit };
             let truncated = |position: usize| -> Option<sqlparser::ast::FunctionArg> {
-                let sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(value)) = func.args.get(position)? else {
+                let sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
+                    value,
+                )) = func.args.get(position)?
+                else {
                     return None;
                 };
-                Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
-                    sqlparser::ast::Expr::Function(sqlparser::ast::Function {
-                        name: sqlparser::ast::ObjectName(vec![sqlparser::ast::Ident::new("DATE_TRUNC")]),
-                        args: vec![
-                            sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
-                                sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(truncate_to.to_string())),
-                            )),
-                            sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(value.clone())),
-                        ],
-                        over: None,
-                        distinct: false,
-                        special: false,
-                        order_by: Vec::new(),
-                        filter: None,
-                        null_treatment: None,
-                    }),
-                )))
+                Some(sqlparser::ast::FunctionArg::Unnamed(
+                    sqlparser::ast::FunctionArgExpr::Expr(sqlparser::ast::Expr::Function(
+                        sqlparser::ast::Function {
+                            name: sqlparser::ast::ObjectName(vec![sqlparser::ast::Ident::new(
+                                "DATE_TRUNC",
+                            )]),
+                            args: vec![
+                                sqlparser::ast::FunctionArg::Unnamed(
+                                    sqlparser::ast::FunctionArgExpr::Expr(
+                                        sqlparser::ast::Expr::Value(
+                                            sqlparser::ast::Value::SingleQuotedString(
+                                                truncate_to.to_string(),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                                sqlparser::ast::FunctionArg::Unnamed(
+                                    sqlparser::ast::FunctionArgExpr::Expr(value.clone()),
+                                ),
+                            ],
+                            over: None,
+                            distinct: false,
+                            special: false,
+                            order_by: Vec::new(),
+                            filter: None,
+                            null_treatment: None,
+                        },
+                    )),
+                ))
             };
             if let (Some(start), Some(end)) = (truncated(1), truncated(2)) {
                 let mut boundaries = func.clone();
                 boundaries.args = vec![
                     sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
-                        sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(truncate_to.to_string())),
+                        sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(
+                            truncate_to.to_string(),
+                        )),
                     )),
                     start,
                     end,
@@ -334,12 +390,18 @@ fn translate_function(
     if name == "DATEADD" || name == "TIMESTAMPADD" {
         return translate_function_dateadd(func, now_utc);
     }
-    if let ("DATE_ADD" | "DATE_SUB", [
-        sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(value)),
-        sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(interval @ sqlparser::ast::Expr::Interval(_))),
-    ]) = (name.as_str(), func.args.as_slice())
+    if let (
+        "DATE_ADD" | "DATE_SUB",
+        [sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(value)), sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
+            interval @ sqlparser::ast::Expr::Interval(_),
+        ))],
+    ) = (name.as_str(), func.args.as_slice())
     {
-        let op = if name == "DATE_ADD" { sqlparser::ast::BinaryOperator::Plus } else { sqlparser::ast::BinaryOperator::Minus };
+        let op = if name == "DATE_ADD" {
+            sqlparser::ast::BinaryOperator::Plus
+        } else {
+            sqlparser::ast::BinaryOperator::Minus
+        };
         return translate_binary_op(value, &op, interval, now_utc);
     }
     if name == "TIME_BUCKET" {
@@ -412,23 +474,19 @@ fn translate_function(
             translate_function_validation(name, &args)
         }
         // Try regex helpers
-        name if translate_function_is_regex(name) => {
-            translate_function_regex(func, name, &args)
-        }
+        name if translate_function_is_regex(name) => translate_function_regex(func, name, &args),
         // Try fuzzy/string-distance helpers
         name if translate_function_is_fuzzy(name) => translate_function_fuzzy(name, &args),
         // Try string functions
-        name if translate_function_is_string(name) => {
-            translate_function_string(name, &args, func)
-        }
+        name if translate_function_is_string(name) => translate_function_string(name, &args, func),
         // Try date functions
-        name if translate_function_is_date(name) => translate_function_date(name, &args, now_utc, Some(func)),
+        name if translate_function_is_date(name) => {
+            translate_function_date(name, &args, now_utc, Some(func))
+        }
         // Try math functions
-        name if translate_function_is_math(name) => translate_function_math(
-            name,
-            &args,
-            first_function_argument_is_literal(func),
-        ),
+        name if translate_function_is_math(name) => {
+            translate_function_math(name, &args, first_function_argument_is_literal(func))
+        }
         // Try null-test helpers
         name if translate_function_is_null_check(name) => {
             translate_function_null_check(name, &args)
@@ -450,10 +508,7 @@ fn translate_function(
 }
 
 /// SQL indexed list access with dynamic positive 1-based positions.
-fn translate_function_list_get(
-    name: &str,
-    args: &[Expr],
-) -> Result<Expr> {
+fn translate_function_list_get(name: &str, args: &[Expr]) -> Result<Expr> {
     require_args(name, args, 2)?;
     let index = positive_one_based_index(args[1].clone());
     Ok(nullable_list_input(args[0].clone()).list().get(index, true))
@@ -462,10 +517,7 @@ fn translate_function_list_get(
 /// SQL indexes are 1-based; Polars list indexes are 0-based. Non-positive or
 /// null indexes become null instead of selecting from the end.
 /// Validate authored literal bounds before translating runtime expressions.
-fn validate_literal_function_arguments(
-    name: &str,
-    func: &sqlparser::ast::Function,
-) -> Result<()> {
+fn validate_literal_function_arguments(name: &str, func: &sqlparser::ast::Function) -> Result<()> {
     match name {
         "ARRAY_RANGE" => {
             if let Some(step) = function_argument_i64(func, 2) {
@@ -501,7 +553,9 @@ fn validate_literal_function_arguments(
 
 fn null_order_argument(func: &sqlparser::ast::Function, index: usize, name: &str) -> Result<bool> {
     let order = match function_argument_expr(func, index) {
-        Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text))) => text.to_ascii_uppercase(),
+        Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text))) => {
+            text.to_ascii_uppercase()
+        }
         _ => {
             return Err(ExpressionError::UnsupportedOperation(format!(
                 "{name} argument {} must be 'NULLS FIRST' or 'NULLS LAST'",
@@ -530,9 +584,7 @@ fn translate_function_dateadd(
         });
     }
     let unit = match function_argument_expr(func, 0) {
-        Some(sqlparser::ast::Expr::Value(
-            sqlparser::ast::Value::SingleQuotedString(text),
-        ))
+        Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text)))
         | Some(sqlparser::ast::Expr::Identifier(sqlparser::ast::Ident { value: text, .. })) => {
             text.to_ascii_lowercase()
         }
@@ -542,14 +594,15 @@ fn translate_function_dateadd(
             ));
         }
     };
-    let value_expr = function_argument_expr(func, 2)
-        .ok_or_else(|| {
-            ExpressionError::UnsupportedOperation("DATEADD value must be an expression".to_string())
-        })?;
+    let value_expr = function_argument_expr(func, 2).ok_or_else(|| {
+        ExpressionError::UnsupportedOperation("DATEADD value must be an expression".to_string())
+    })?;
     if is_static_time_expression(value_expr) {
         let count = function_argument_expr(func, 1)
             .ok_or_else(|| {
-                ExpressionError::UnsupportedOperation("DATEADD count must be an expression".to_string())
+                ExpressionError::UnsupportedOperation(
+                    "DATEADD count must be an expression".to_string(),
+                )
             })
             .and_then(|expr| translate_inner(expr, now_utc))?
             .cast(DataType::Int64);
@@ -596,11 +649,8 @@ fn translate_function_dateadd(
             "quarter" | "quarters" => (count * lit(3_i64), "mo"),
             _ => (count, "y"),
         };
-        let offset = polars_lazy::dsl::concat_str(
-            [count.cast(DataType::String), lit(suffix)],
-            "",
-            false,
-        );
+        let offset =
+            polars_lazy::dsl::concat_str([count.cast(DataType::String), lit(suffix)], "", false);
         return Ok(value.dt().offset_by(offset));
     }
     let count = function_argument_expr(func, 1)
@@ -635,7 +685,11 @@ fn boundary_nanos(end: Expr, start: Expr, function: &str, unit_nanos: i64) -> Ex
         epoch_nanos_expr(value, function).map(
             move |column| {
                 let name = column.name().clone();
-                let values = column.i64()?.iter().map(|value| value.map(|value| value.div_euclid(unit_nanos))).collect::<Int64Chunked>();
+                let values = column
+                    .i64()?
+                    .iter()
+                    .map(|value| value.map(|value| value.div_euclid(unit_nanos)))
+                    .collect::<Int64Chunked>();
                 Ok(values.with_name(name).into_column())
             },
             |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
@@ -656,9 +710,7 @@ fn translate_function_datediff(
         });
     }
     let unit = match function_argument_expr(func, 0) {
-        Some(sqlparser::ast::Expr::Value(
-            sqlparser::ast::Value::SingleQuotedString(text),
-        ))
+        Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text)))
         | Some(sqlparser::ast::Expr::Identifier(sqlparser::ast::Ident { value: text, .. })) => {
             text.to_ascii_lowercase()
         }
@@ -670,7 +722,9 @@ fn translate_function_datediff(
     };
     let start = function_argument_expr(func, 1)
         .ok_or_else(|| {
-            ExpressionError::UnsupportedOperation("DATEDIFF start must be an expression".to_string())
+            ExpressionError::UnsupportedOperation(
+                "DATEDIFF start must be an expression".to_string(),
+            )
         })
         .and_then(|expr| translate_inner(expr, now_utc))?;
     let end = function_argument_expr(func, 2)
@@ -686,11 +740,21 @@ fn translate_function_datediff(
             let end_week = end.clone().dt().truncate(lit("1w"));
             (end_week - start_week).dt().total_days(false) / lit(7_i64)
         }
-        "hour" | "hours" | "hr" | "h" => boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 3_600_000_000_000),
-        "minute" | "minutes" | "min" => boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 60_000_000_000),
-        "second" | "seconds" | "sec" | "s" => boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 1_000_000_000),
-        "millisecond" | "milliseconds" | "ms" | "msec" => boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 1_000_000),
-        "microsecond" | "microseconds" | "us" | "usec" => boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 1_000),
+        "hour" | "hours" | "hr" | "h" => {
+            boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 3_600_000_000_000)
+        }
+        "minute" | "minutes" | "min" => {
+            boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 60_000_000_000)
+        }
+        "second" | "seconds" | "sec" | "s" => {
+            boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 1_000_000_000)
+        }
+        "millisecond" | "milliseconds" | "ms" | "msec" => {
+            boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 1_000_000)
+        }
+        "microsecond" | "microseconds" | "us" | "usec" => {
+            boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 1_000)
+        }
         "nanosecond" | "nanoseconds" => boundary_nanos(end.clone(), start.clone(), "DATEDIFF", 1),
         "month" | "months" | "mon" | "m" => {
             (end.clone().dt().year().cast(DataType::Int64) * lit(12_i64)
@@ -705,8 +769,7 @@ fn translate_function_datediff(
                     + start.dt().quarter().cast(DataType::Int64))
         }
         "year" | "years" | "yr" | "y" => {
-            end.dt().year().cast(DataType::Int64)
-                - start.dt().year().cast(DataType::Int64)
+            end.dt().year().cast(DataType::Int64) - start.dt().year().cast(DataType::Int64)
         }
         _ => {
             return Err(ExpressionError::UnsupportedOperation(format!(
@@ -763,12 +826,19 @@ fn sql_int_ranges_allowing_zero_step(start: Expr, end: Expr, step: Expr, inclusi
             let ends = row.field_by_name("end")?;
             let steps = row.field_by_name("step")?;
             let widths = [starts.len(), ends.len(), steps.len()];
-            let rows = widths.iter().copied().filter(|width| *width > 1).max().unwrap_or(1);
+            let rows = widths
+                .iter()
+                .copied()
+                .filter(|width| *width > 1)
+                .max()
+                .unwrap_or(1);
             let mut lists: Vec<Option<Series>> = Vec::with_capacity(rows);
             for index in 0..rows {
-                let (Some(mut current), Some(stop), Some(step)) =
-                    (int_at(&starts, index), int_at(&ends, index), int_at(&steps, index))
-                else {
+                let (Some(mut current), Some(stop), Some(step)) = (
+                    int_at(&starts, index),
+                    int_at(&ends, index),
+                    int_at(&steps, index),
+                ) else {
                     lists.push(None);
                     continue;
                 };
@@ -779,7 +849,11 @@ fn sql_int_ranges_allowing_zero_step(start: Expr, end: Expr, step: Expr, inclusi
                 let mut values = Vec::new();
                 loop {
                     let within = if step > 0 {
-                        if inclusive { current <= stop } else { current < stop }
+                        if inclusive {
+                            current <= stop
+                        } else {
+                            current < stop
+                        }
                     } else if inclusive {
                         current >= stop
                     } else {
@@ -798,7 +872,12 @@ fn sql_int_ranges_allowing_zero_step(start: Expr, end: Expr, step: Expr, inclusi
             }
             Ok(ListChunked::from_iter(lists).with_name(name).into_column())
         },
-        |_, field| Ok(Field::new(field.name().clone(), DataType::List(Box::new(DataType::Int64)))),
+        |_, field| {
+            Ok(Field::new(
+                field.name().clone(),
+                DataType::List(Box::new(DataType::Int64)),
+            ))
+        },
     )
 }
 
@@ -813,7 +892,11 @@ fn is_untyped_empty_array(func: &sqlparser::ast::Function, index: usize) -> bool
     function_argument_expr(func, index).is_some_and(empty)
 }
 
-fn append_element_dtype(inner: &DataType, value: &DataType, function: &str) -> PolarsResult<DataType> {
+fn append_element_dtype(
+    inner: &DataType,
+    value: &DataType,
+    function: &str,
+) -> PolarsResult<DataType> {
     if let DataType::List(value_inner) = value {
         return match inner {
             DataType::List(existing_inner) => Ok(DataType::List(Box::new(
@@ -846,7 +929,8 @@ fn sql_list_append(name: &str, list: Expr, value: Expr, prepend: bool) -> Expr {
             if values.len() > 1 {
                 if rows > 1 && rows != values.len() {
                     return Err(PolarsError::ShapeMismatch(
-                        format!("{function} arguments must have matching lengths or be scalar").into(),
+                        format!("{function} arguments must have matching lengths or be scalar")
+                            .into(),
                     ));
                 }
                 rows = values.len();
@@ -876,8 +960,9 @@ fn sql_list_append(name: &str, list: Expr, value: Expr, prepend: bool) -> Expr {
                 let element_value = if value_scalar {
                     values.as_materialized_series().clone()
                 } else {
-                    let offset = i64::try_from(index)
-                        .map_err(|_| PolarsError::ComputeError("list append row is too large".into()))?;
+                    let offset = i64::try_from(index).map_err(|_| {
+                        PolarsError::ComputeError("list append row is too large".into())
+                    })?;
                     values.as_materialized_series().slice(offset, 1)
                 }
                 .cast(&element)?;
@@ -901,7 +986,10 @@ fn sql_list_append(name: &str, list: Expr, value: Expr, prepend: bool) -> Expr {
                 ));
             };
             let element = append_element_dtype(inner, &value, &schema_function)?;
-            Ok(Field::new(fields[0].name().clone(), DataType::List(Box::new(element))))
+            Ok(Field::new(
+                fields[0].name().clone(),
+                DataType::List(Box::new(element)),
+            ))
         },
     )
 }
@@ -934,9 +1022,11 @@ fn translate_function_pad(
     let fill = if args.len() == 3 {
         if matches!(
             func.args.get(2),
-            Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
-                sqlparser::ast::Expr::Value(sqlparser::ast::Value::Null)
-            )))
+            Some(sqlparser::ast::FunctionArg::Unnamed(
+                sqlparser::ast::FunctionArgExpr::Expr(sqlparser::ast::Expr::Value(
+                    sqlparser::ast::Value::Null
+                ))
+            ))
         ) {
             return Ok(lit(NULL).cast(DataType::String));
         }
@@ -948,7 +1038,10 @@ fn translate_function_pad(
     let length = args[1].clone().cast(DataType::Int64).map(
         |column| {
             let name = column.name().clone();
-            let widths = column.i64()?.iter().map(|width| width.map(|width| width.max(0)));
+            let widths = column
+                .i64()?
+                .iter()
+                .map(|width| width.map(|width| width.max(0)));
             Ok(Int64Chunked::from_iter_options(name, widths).into_column())
         },
         |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
@@ -968,9 +1061,7 @@ fn translate_function_date_part(
         });
     }
     let part = match function_argument_expr(func, 0) {
-        Some(sqlparser::ast::Expr::Value(
-            sqlparser::ast::Value::SingleQuotedString(text),
-        ))
+        Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text)))
         | Some(sqlparser::ast::Expr::Identifier(sqlparser::ast::Ident { value: text, .. })) => {
             text.to_ascii_lowercase()
         }
@@ -1058,7 +1149,12 @@ fn translate_function_split_part(
         let length = parts.clone().list().len().cast(DataType::Int64);
         let position = when(index.clone().gt(0))
             .then(index.clone() - lit(1_i64))
-            .when(index.clone().lt(0).and(index.clone().gt_eq(-length.clone())))
+            .when(
+                index
+                    .clone()
+                    .lt(0)
+                    .and(index.clone().gt_eq(-length.clone())),
+            )
             .then(length + index)
             .otherwise(lit(NULL));
         Ok(parts.list().get(position, true))
@@ -1124,40 +1220,56 @@ fn apply_row_ordered_window(
             detail: "row-wise windows do not take an explicit frame",
         }));
     }
-    let partition_by = spec.partition_by.iter()
+    let partition_by = spec
+        .partition_by
+        .iter()
         .map(|expr| translate_partition_key(expr, now_utc))
         .collect::<Result<Vec<_>>>()?;
     let order_by = if spec.order_by.len() > 1 {
         // One sort direction applies to every key here, so order by the struct of
         // per-key dense ranks, each already in its own direction.
         let (key, _) = composite_rank_key(&spec.order_by, now_utc)?;
-        Some((vec![key], polars::prelude::SortOptions { maintain_order: true, ..Default::default() }))
+        Some((
+            vec![key],
+            polars::prelude::SortOptions {
+                maintain_order: true,
+                ..Default::default()
+            },
+        ))
     } else {
-        spec.order_by.first().map(|order| -> Result<_> {
-        let operand = translate_inner(&order.expr, now_utc)?;
-        let operand = if expression_is_constant(&order.expr) {
-            polars_lazy::dsl::repeat(
-                operand.map(Ok, |_, field| materialized_output_field(field)), len(),
-            )
-        } else {
-            operand
-        };
-        Ok((vec![operand], polars::prelude::SortOptions {
-            descending: !order.asc.unwrap_or(true),
-            nulls_last: order.nulls_first != Some(true),
-            maintain_order: true,
-            ..Default::default()
-        }))
-        }).transpose()?
+        spec.order_by
+            .first()
+            .map(|order| -> Result<_> {
+                let operand = translate_inner(&order.expr, now_utc)?;
+                let operand = if expression_is_constant(&order.expr) {
+                    polars_lazy::dsl::repeat(
+                        operand.map(Ok, |_, field| materialized_output_field(field)),
+                        len(),
+                    )
+                } else {
+                    operand
+                };
+                Ok((
+                    vec![operand],
+                    polars::prelude::SortOptions {
+                        descending: !order.asc.unwrap_or(true),
+                        nulls_last: order.nulls_first != Some(true),
+                        maintain_order: true,
+                        ..Default::default()
+                    },
+                ))
+            })
+            .transpose()?
     };
     if partition_by.is_empty() && order_by.is_none() {
         return Ok(expr);
     }
     expr.over_with_options(
-        (!partition_by.is_empty()).then_some(partition_by), order_by, Default::default(),
-    ).map_err(|error| {
-        ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
-    })
+        (!partition_by.is_empty()).then_some(partition_by),
+        order_by,
+        Default::default(),
+    )
+    .map_err(|error| ExpressionError::EvaluationError(format!("{name} window failed: {error}")))
 }
 
 /// The first N % buckets tiles contain one extra row; empty trailing tiles
@@ -1168,13 +1280,18 @@ fn translate_function_ntile(
 ) -> Result<Expr> {
     if func.args.len() != 1 {
         return Err(ExpressionError::InvalidArgumentCount {
-            function: "NTILE".to_string(), expected: 1, actual: func.args.len(),
+            function: "NTILE".to_string(),
+            expected: 1,
+            actual: func.args.len(),
         });
     }
-    let buckets = function_argument_i64(func, 0).filter(|value| *value > 0)
-        .ok_or_else(|| ExpressionError::UnsupportedOperation(
-            "NTILE bucket count must be a positive literal integer".to_string(),
-        ))?;
+    let buckets = function_argument_i64(func, 0)
+        .filter(|value| *value > 0)
+        .ok_or_else(|| {
+            ExpressionError::UnsupportedOperation(
+                "NTILE bucket count must be a positive literal integer".to_string(),
+            )
+        })?;
     let rows = len().cast(DataType::Int64);
     let position = polars_lazy::dsl::int_range(lit(0_i64), rows.clone(), 1, DataType::Int64);
     let small_size = rows.clone() / lit(buckets);
@@ -1199,7 +1316,9 @@ fn translate_function_cumulative(
     require_args(name, &args, 1)?;
     let operand = if first_argument_is_constant_expression(func) {
         polars_lazy::dsl::repeat(
-            args[0].clone().map(Ok, |_, field| materialized_output_field(field)),
+            args[0]
+                .clone()
+                .map(Ok, |_, field| materialized_output_field(field)),
             len(),
         )
     } else {
@@ -1250,13 +1369,23 @@ fn translate_function_lag_lead(
             // A per-row offset: read the window-ordered value at position -/+ offset.
             // A NULL offset reads NULL; a target outside the partition, the default.
             let rows = len().cast(DataType::Int64);
-            let position = polars_lazy::dsl::int_range(lit(0_i64), rows.clone(), 1, DataType::Int64);
+            let position =
+                polars_lazy::dsl::int_range(lit(0_i64), rows.clone(), 1, DataType::Int64);
             let offset = args[1].clone().strict_cast(DataType::Int64);
-            let target = if name == "LEAD" { position + offset.clone() } else { position - offset.clone() };
+            let target = if name == "LEAD" {
+                position + offset.clone()
+            } else {
+                position - offset.clone()
+            };
             let fallback = args.get(2).cloned().unwrap_or_else(|| lit(NULL));
             let expr = when(offset.is_null())
                 .then(lit(NULL))
-                .when(target.clone().gt_eq(lit(0_i64)).and(target.clone().lt(rows)))
+                .when(
+                    target
+                        .clone()
+                        .gt_eq(lit(0_i64))
+                        .and(target.clone().lt(rows)),
+                )
                 .then(args[0].clone().implode(true).list().get(target, true))
                 .otherwise(fallback);
             return apply_row_ordered_window(expr, func, name, now_utc);
@@ -1272,7 +1401,10 @@ fn translate_function_lag_lead(
     }
     let shift = if name == "LEAD" { -offset } else { offset };
     let constant = first_argument_is_constant_expression(func);
-    let row_default = func.args.get(2).is_some_and(|arg| !function_arg_is_constant(arg));
+    let row_default = func
+        .args
+        .get(2)
+        .is_some_and(|arg| !function_arg_is_constant(arg));
     let expr = if constant || row_default {
         let rows = len().cast(DataType::Int64);
         let position = polars_lazy::dsl::int_range(lit(0_i64), rows.clone(), 1, DataType::Int64);
@@ -1282,16 +1414,16 @@ fn translate_function_lag_lead(
             position.gt_eq(lit(offset))
         };
         let value = if constant {
-            args[0].clone().map(Ok, |_, field| materialized_output_field(field))
+            args[0]
+                .clone()
+                .map(Ok, |_, field| materialized_output_field(field))
         } else {
             args[0].clone().shift(lit(shift))
         };
         let fallback = args.get(2).cloned().unwrap_or_else(|| lit(NULL));
         when(in_range).then(value).otherwise(fallback)
     } else if args.len() == 3 {
-        args[0]
-            .clone()
-            .shift_and_fill(lit(shift), args[2].clone())
+        args[0].clone().shift_and_fill(lit(shift), args[2].clone())
     } else {
         args[0].clone().shift(lit(shift))
     };
@@ -1309,13 +1441,19 @@ fn translate_function_edge_value(
     // FIRST_VALUE reads the same row from any frame that starts at the partition
     // start; LAST_VALUE with an ORDER BY needs the frame to reach the partition
     // end, because the default frame stops at the current row's peers.
-    let whole_partition = spec.window_frame.as_ref().is_some_and(frame_is_whole_partition);
+    let whole_partition = spec
+        .window_frame
+        .as_ref()
+        .is_some_and(frame_is_whole_partition);
     let frame_supported = match &spec.window_frame {
         None => name == "FIRST_VALUE" || spec.order_by.is_empty(),
         Some(frame) => {
             whole_partition
                 || (name == "FIRST_VALUE"
-                    && matches!(frame.start_bound, sqlparser::ast::WindowFrameBound::Preceding(None)))
+                    && matches!(
+                        frame.start_bound,
+                        sqlparser::ast::WindowFrameBound::Preceding(None)
+                    ))
         }
     };
     if !frame_supported {
@@ -1348,15 +1486,26 @@ fn translate_function_edge_value(
         }
     }
     let edge = |values: Expr| {
-        let values = if ignore_nulls { values.drop_nulls() } else { values };
-        if name == "FIRST_VALUE" { values.first() } else { values.last() }
+        let values = if ignore_nulls {
+            values.drop_nulls()
+        } else {
+            values
+        };
+        if name == "FIRST_VALUE" {
+            values.first()
+        } else {
+            values.last()
+        }
     };
     let value = if spec.order_by.is_empty() {
         edge(args[0].clone())
     } else {
         let order = &spec.order_by[0];
-        if first_argument_is_constant_expression(func) && spec.order_by.len() == 1 && !ignore_nulls {
-            if let Some(value) = constant_ordered_first_value(func, &args[0], &partition_by, now_utc)? {
+        if first_argument_is_constant_expression(func) && spec.order_by.len() == 1 && !ignore_nulls
+        {
+            if let Some(value) =
+                constant_ordered_first_value(func, &args[0], &partition_by, now_utc)?
+            {
                 return Ok(value);
             }
             let order_expr = translate_inner(&order.expr, now_utc)?;
@@ -1375,8 +1524,11 @@ fn translate_function_edge_value(
                 .iter()
                 .map(|order| translate_inner(&order.expr, now_utc))
                 .collect::<Result<Vec<_>>>()?;
-            let descending: Vec<bool> =
-                spec.order_by.iter().map(|order| !order.asc.unwrap_or(true)).collect();
+            let descending: Vec<bool> = spec
+                .order_by
+                .iter()
+                .map(|order| !order.asc.unwrap_or(true))
+                .collect();
             let nulls_last: Vec<bool> = spec
                 .order_by
                 .iter()
@@ -1395,9 +1547,9 @@ fn translate_function_edge_value(
     } else {
         partition_by
     };
-    value.over(partition_by).map_err(|error| {
-        ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
-    })
+    value
+        .over(partition_by)
+        .map_err(|error| ExpressionError::EvaluationError(format!("{name} window failed: {error}")))
 }
 
 /// Identical row-independent values need neither sorting nor window groups.
@@ -1407,14 +1559,18 @@ fn constant_ordered_first_value(
     partition_by: &[Expr],
     now_utc: Option<&DateTimeUtc>,
 ) -> Result<Option<Expr>> {
-    let Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(operand))) = func.args.first() else {
+    let Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(operand))) =
+        func.args.first()
+    else {
         return Ok(None);
     };
     if crate::engine::statement_translator::expr_contains_aggregate(operand) {
         return Ok(None);
     }
     let spec = window_spec(func, "FIRST_VALUE")?;
-    let Some(order) = spec.order_by.first() else { return Ok(None); };
+    let Some(order) = spec.order_by.first() else {
+        return Ok(None);
+    };
     if crate::engine::statement_translator::expr_contains_aggregate(&order.expr) {
         return Ok(None);
     }
@@ -1448,8 +1604,18 @@ fn lag_lead_ignoring_nulls(
         return Ok(value);
     }
     let ordered = !spec.order_by.is_empty();
-    let (keys, sort) = if ordered { running_sort(spec, now_utc)? } else { (Vec::new(), SortMultipleOptions::default()) };
-    let sorted = |expr: Expr| if ordered { expr.sort_by(keys.clone(), sort.clone()) } else { expr };
+    let (keys, sort) = if ordered {
+        running_sort(spec, now_utc)?
+    } else {
+        (Vec::new(), SortMultipleOptions::default())
+    };
+    let sorted = |expr: Expr| {
+        if ordered {
+            expr.sort_by(keys.clone(), sort.clone())
+        } else {
+            expr
+        }
+    };
     let present = sorted(value.clone()).is_not_null().cast(DataType::Int64);
     let through_row = present.clone().cum_sum(false);
     // 0-based position of the target among the non-NULL values.
@@ -1459,7 +1625,13 @@ fn lag_lead_ignoring_nulls(
         through_row - present - lit(offset)
     };
     let picked = when(target.clone().gt_eq(lit(0_i64)))
-        .then(sorted(value).drop_nulls().implode(true).list().get(target, true))
+        .then(
+            sorted(value)
+                .drop_nulls()
+                .implode(true)
+                .list()
+                .get(target, true),
+        )
         .otherwise(lit(NULL));
     let picked = if ordered {
         let positions = polars_lazy::dsl::int_range(lit(0_i64), len(), 1, DataType::Int64)
@@ -1469,8 +1641,16 @@ fn lag_lead_ignoring_nulls(
     } else {
         picked
     };
-    let partition_by = spec.partition_by.iter().map(|expr| translate_partition_key(expr, now_utc)).collect::<Result<Vec<_>>>()?;
-    let partition_by = if partition_by.is_empty() { vec![lit(1_i64)] } else { partition_by };
+    let partition_by = spec
+        .partition_by
+        .iter()
+        .map(|expr| translate_partition_key(expr, now_utc))
+        .collect::<Result<Vec<_>>>()?;
+    let partition_by = if partition_by.is_empty() {
+        vec![lit(1_i64)]
+    } else {
+        partition_by
+    };
     let picked = picked.over(partition_by).map_err(|error| {
         ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
     })?;
@@ -1484,15 +1664,30 @@ fn lag_lead_ignoring_nulls(
 /// whole-partition frame (or no ORDER BY) gives every row the same value; the
 /// default or `ROWS ... CURRENT ROW` frame gives it once the frame has seen n
 /// non-NULL values (with the default frame, tied rows share their last peer's).
-fn nth_value_ignoring_nulls(func: &sqlparser::ast::Function, now_utc: Option<&DateTimeUtc>) -> Result<Expr> {
+fn nth_value_ignoring_nulls(
+    func: &sqlparser::ast::Function,
+    now_utc: Option<&DateTimeUtc>,
+) -> Result<Expr> {
     let name = "NTH_VALUE";
     let spec = window_spec(func, name)?;
     let args = translate_function_extract_args(func, now_utc)?;
     require_args(name, &args, 2)?;
     let index = nth_value_index(func)?;
-    let whole = spec.order_by.is_empty() || spec.window_frame.as_ref().is_some_and(frame_is_whole_partition);
-    let partition_by = spec.partition_by.iter().map(|expr| translate_partition_key(expr, now_utc)).collect::<Result<Vec<_>>>()?;
-    let partition_by = if partition_by.is_empty() { vec![lit(1_i64)] } else { partition_by };
+    let whole = spec.order_by.is_empty()
+        || spec
+            .window_frame
+            .as_ref()
+            .is_some_and(frame_is_whole_partition);
+    let partition_by = spec
+        .partition_by
+        .iter()
+        .map(|expr| translate_partition_key(expr, now_utc))
+        .collect::<Result<Vec<_>>>()?;
+    let partition_by = if partition_by.is_empty() {
+        vec![lit(1_i64)]
+    } else {
+        partition_by
+    };
     if whole {
         let ordered = if spec.order_by.is_empty() {
             args[0].clone()
@@ -1506,10 +1701,15 @@ fn nth_value_ignoring_nulls(func: &sqlparser::ast::Function, now_utc: Option<&Da
             .list()
             .get(lit(index - 1), true)
             .over(partition_by)
-            .map_err(|error| ExpressionError::EvaluationError(format!("{name} window failed: {error}")));
+            .map_err(|error| {
+                ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
+            });
     }
     translate_running_aggregate(func, name, now_utc)?.ok_or_else(|| {
-        unsupported_feature(UnsupportedFeature { function_name: name, detail: "IGNORE NULLS needs a window ORDER BY or no frame" })
+        unsupported_feature(UnsupportedFeature {
+            function_name: name,
+            detail: "IGNORE NULLS needs a window ORDER BY or no frame",
+        })
     })
 }
 
@@ -1547,25 +1747,49 @@ fn translate_function_nth_value(
     let index = nth_value_index(func)?;
     let constant = first_argument_is_constant_expression(func);
     if constant {
-        if let Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(value))) = func.args.first() {
+        if let Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
+            value,
+        ))) = func.args.first()
+        {
             if !crate::engine::statement_translator::expr_contains_aggregate(value) {
-                let partition_by = if partition_by.is_empty() { vec![lit(1_i64)] } else { partition_by };
-                let rows = len().cast(DataType::Int64).over(partition_by).map_err(|error| {
-                    ExpressionError::EvaluationError(format!("NTH_VALUE window failed: {error}"))
-                })?;
+                let partition_by = if partition_by.is_empty() {
+                    vec![lit(1_i64)]
+                } else {
+                    partition_by
+                };
+                let rows = len()
+                    .cast(DataType::Int64)
+                    .over(partition_by)
+                    .map_err(|error| {
+                        ExpressionError::EvaluationError(format!(
+                            "NTH_VALUE window failed: {error}"
+                        ))
+                    })?;
                 // Keep fallible constant evaluation outside groups, including when there are none.
                 return Ok(when(rows.gt_eq(lit(index)))
-                    .then(args[0].clone().map(Ok, |_, field| materialized_output_field(field)))
+                    .then(
+                        args[0]
+                            .clone()
+                            .map(Ok, |_, field| materialized_output_field(field)),
+                    )
                     .otherwise(lit(NULL)));
             }
         }
     }
     let nth = if constant {
         when(len().cast(DataType::Int64).gt_eq(lit(index)))
-            .then(args[0].clone().map(Ok, |_, field| materialized_output_field(field)))
+            .then(
+                args[0]
+                    .clone()
+                    .map(Ok, |_, field| materialized_output_field(field)),
+            )
             .otherwise(lit(NULL))
     } else {
-        args[0].clone().implode(true).list().get(lit(index - 1), true)
+        args[0]
+            .clone()
+            .implode(true)
+            .list()
+            .get(lit(index - 1), true)
     };
     let partition_by = if partition_by.is_empty() {
         vec![lit(1_i64)]
@@ -1596,7 +1820,8 @@ fn sort_by_order_by(
             // to prevent projection pushdown from discarding the length anchor.
             Ok(if expression_is_constant(&order.expr) {
                 polars_lazy::dsl::as_struct(vec![
-                    expr.clone().alias("value"), operand.alias("order_key"),
+                    expr.clone().alias("value"),
+                    operand.alias("order_key"),
                 ])
                 .map(Ok, |_, field| materialized_output_field(field))
                 .struct_()
@@ -1622,9 +1847,7 @@ fn sort_by_order_by(
         .collect();
     options.nulls_last = order_by
         .iter()
-        .map(|order| {
-            order.nulls_first != Some(true)
-        })
+        .map(|order| order.nulls_first != Some(true))
         .collect();
     Ok(expr.sort_by(by, options))
 }
@@ -1674,8 +1897,8 @@ fn translate_array_agg(
             len()
         };
         let count = if let Some(limit) = limit {
-            let limit = polars::prelude::IdxSize::try_from(limit)
-                .unwrap_or(polars::prelude::IdxSize::MAX);
+            let limit =
+                polars::prelude::IdxSize::try_from(limit).unwrap_or(polars::prelude::IdxSize::MAX);
             count.clip_max(lit(limit))
         } else {
             count
@@ -1772,12 +1995,21 @@ fn null_string_aggregate(
         vec![value.count().alias("value")]
     };
     for (index, order) in func.order_by.iter().enumerate() {
-        fields.push(translate_inner(&order.expr, now_utc)?
-            .map(Ok, |_, field| materialized_output_field(field))
-            .count().alias(format!("order_{index}")));
+        fields.push(
+            translate_inner(&order.expr, now_utc)?
+                .map(Ok, |_, field| materialized_output_field(field))
+                .count()
+                .alias(format!("order_{index}")),
+        );
     }
     Ok(polars_lazy::dsl::as_struct(fields).map(
-        |column| Ok(Column::full_null("literal".into(), column.len(), &DataType::String)),
+        |column| {
+            Ok(Column::full_null(
+                "literal".into(),
+                column.len(),
+                &DataType::String,
+            ))
+        },
         |_, _| Ok(Field::new("literal".into(), DataType::String)),
     ))
 }
@@ -1798,7 +2030,13 @@ fn null_string_window(
         fields.push(partition.clone().alias(format!("partition_{index}")));
     }
     Ok(polars_lazy::dsl::as_struct(fields).map(
-        |column| Ok(Column::full_null("literal".into(), column.len(), &DataType::String)),
+        |column| {
+            Ok(Column::full_null(
+                "literal".into(),
+                column.len(),
+                &DataType::String,
+            ))
+        },
         |_, _| Ok(Field::new("literal".into(), DataType::String)),
     ))
 }
@@ -1834,7 +2072,7 @@ fn constant_string_aggregate(
             let values = record.field_by_name("value")?;
             if values.dtype() == &DataType::Null {
                 return Ok(
-                    StringChunked::full_null(column.name().clone(), column.len()).into_column()
+                    StringChunked::full_null(column.name().clone(), column.len()).into_column(),
                 );
             }
             let counts = record.field_by_name("rows")?;
@@ -1860,10 +2098,14 @@ fn constant_string_aggregate(
                         .len()
                         .checked_mul(count)
                         .and_then(|bytes| {
-                            separator.len().checked_mul(count - 1)
+                            separator
+                                .len()
+                                .checked_mul(count - 1)
                                 .and_then(|separators| bytes.checked_add(separators))
                         })
-                        .filter(|bytes| isize::try_from(*bytes).is_ok() && u32::try_from(*bytes).is_ok())
+                        .filter(|bytes| {
+                            isize::try_from(*bytes).is_ok() && u32::try_from(*bytes).is_ok()
+                        })
                         .ok_or_else(capacity_error)?;
                     let mut result = String::new();
                     result.try_reserve_exact(capacity).map_err(|_| {
@@ -1900,20 +2142,42 @@ fn translate_running_aggregate(
     if spec.order_by.is_empty() {
         return Ok(None);
     }
-    if name == "NTH_VALUE" && spec.window_frame.as_ref().is_some_and(frame_is_whole_partition) {
+    if name == "NTH_VALUE"
+        && spec
+            .window_frame
+            .as_ref()
+            .is_some_and(frame_is_whole_partition)
+    {
         // Every row's frame is the whole partition: the n-th row in sort order.
         let args = translate_function_extract_args(func, now_utc)?;
         require_args(name, &args, 2)?;
         let index = nth_value_index(func)?;
         let (keys, sort) = running_sort(spec, now_utc)?;
-        let nth = args[0].clone().sort_by(keys, sort).implode(true).list().get(lit(index - 1), true);
-        let partition_by = spec.partition_by.iter().map(|expr| translate_partition_key(expr, now_utc)).collect::<Result<Vec<_>>>()?;
-        let partition_by = if partition_by.is_empty() { vec![lit(1_i64)] } else { partition_by };
+        let nth = args[0]
+            .clone()
+            .sort_by(keys, sort)
+            .implode(true)
+            .list()
+            .get(lit(index - 1), true);
+        let partition_by = spec
+            .partition_by
+            .iter()
+            .map(|expr| translate_partition_key(expr, now_utc))
+            .collect::<Result<Vec<_>>>()?;
+        let partition_by = if partition_by.is_empty() {
+            vec![lit(1_i64)]
+        } else {
+            partition_by
+        };
         return nth.over(partition_by).map(Some).map_err(|error| {
             ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
         });
     }
-    if spec.window_frame.as_ref().is_some_and(frame_is_whole_partition) {
+    if spec
+        .window_frame
+        .as_ref()
+        .is_some_and(frame_is_whole_partition)
+    {
         // The frame is the whole partition, so the ordering cannot change the value.
         let mut whole = func.clone();
         if let Some(sqlparser::ast::WindowType::WindowSpec(spec)) = &mut whole.over {
@@ -1923,13 +2187,30 @@ fn translate_running_aggregate(
         return translate_function_window_aggregate(&whole, name, now_utc).map(Some);
     }
     let refuse = |detail: &'static str| {
-        Err(unsupported_feature(UnsupportedFeature { function_name: name, detail }))
+        Err(unsupported_feature(UnsupportedFeature {
+            function_name: name,
+            detail,
+        }))
     };
     let spread = matches!(
         name,
         "STDDEV" | "STDDEV_SAMP" | "STDDEV_POP" | "VARIANCE" | "VAR_SAMP" | "VAR_POP"
     );
-    if !spread && !matches!(name, "SUM" | "COUNT" | "COUNT_STAR" | "COUNT_IF" | "MIN" | "MAX" | "AVG" | "LAST_VALUE" | "NTH_VALUE" | "FIRST_VALUE") {
+    if !spread
+        && !matches!(
+            name,
+            "SUM"
+                | "COUNT"
+                | "COUNT_STAR"
+                | "COUNT_IF"
+                | "MIN"
+                | "MAX"
+                | "AVG"
+                | "LAST_VALUE"
+                | "NTH_VALUE"
+                | "FIRST_VALUE"
+        )
+    {
         return refuse("window ORDER BY is supported for SUM, COUNT, COUNT_STAR, COUNT_IF, MIN, MAX, AVG, STDDEV, and VARIANCE");
     }
     if func.distinct && matches!(name, "MIN" | "MAX") {
@@ -1962,21 +2243,35 @@ fn translate_running_aggregate(
                     return refuse("GROUPS frames support SUM, COUNT, COUNT_STAR, COUNT_IF, AVG, STDDEV, and VARIANCE");
                 }
                 let signed = |count: &sqlparser::ast::Expr, sign: i64| -> Result<i64> {
-                    Ok(i64::try_from(frame_row_count(count, name)?).unwrap_or(i64::MAX).saturating_mul(sign))
+                    Ok(i64::try_from(frame_row_count(count, name)?)
+                        .unwrap_or(i64::MAX)
+                        .saturating_mul(sign))
                 };
                 let start = match &frame.start_bound {
                     sqlparser::ast::WindowFrameBound::Preceding(None) => None,
-                    sqlparser::ast::WindowFrameBound::Preceding(Some(count)) => Some(signed(count, -1)?),
+                    sqlparser::ast::WindowFrameBound::Preceding(Some(count)) => {
+                        Some(signed(count, -1)?)
+                    }
                     sqlparser::ast::WindowFrameBound::CurrentRow => Some(0),
-                    sqlparser::ast::WindowFrameBound::Following(Some(count)) => Some(signed(count, 1)?),
-                    sqlparser::ast::WindowFrameBound::Following(None) => return refuse(unsupported),
+                    sqlparser::ast::WindowFrameBound::Following(Some(count)) => {
+                        Some(signed(count, 1)?)
+                    }
+                    sqlparser::ast::WindowFrameBound::Following(None) => {
+                        return refuse(unsupported)
+                    }
                 };
                 let end = match &frame.end_bound {
                     None | Some(sqlparser::ast::WindowFrameBound::CurrentRow) => Some(0),
                     Some(sqlparser::ast::WindowFrameBound::Following(None)) => None,
-                    Some(sqlparser::ast::WindowFrameBound::Following(Some(count))) => Some(signed(count, 1)?),
-                    Some(sqlparser::ast::WindowFrameBound::Preceding(Some(count))) => Some(signed(count, -1)?),
-                    Some(sqlparser::ast::WindowFrameBound::Preceding(None)) => return refuse(unsupported),
+                    Some(sqlparser::ast::WindowFrameBound::Following(Some(count))) => {
+                        Some(signed(count, 1)?)
+                    }
+                    Some(sqlparser::ast::WindowFrameBound::Preceding(Some(count))) => {
+                        Some(signed(count, -1)?)
+                    }
+                    Some(sqlparser::ast::WindowFrameBound::Preceding(None)) => {
+                        return refuse(unsupported)
+                    }
                 };
                 groups_frame = Some((start, end));
                 (false, None, Some(0))
@@ -1986,11 +2281,34 @@ fn translate_running_aggregate(
                     frame.end_bound,
                     None | Some(sqlparser::ast::WindowFrameBound::CurrentRow)
                 );
-                if matches!(frame.start_bound, sqlparser::ast::WindowFrameBound::Preceding(None)) && ends_current {
+                if matches!(
+                    frame.start_bound,
+                    sqlparser::ast::WindowFrameBound::Preceding(None)
+                ) && ends_current
+                {
                     (true, None, Some(0))
                 } else {
-                    let summing = matches!(name, "SUM" | "COUNT" | "COUNT_STAR" | "COUNT_IF" | "AVG" | "MIN" | "MAX" | "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE")
-                        || matches!(name, "STDDEV" | "STDDEV_SAMP" | "STDDEV_POP" | "VARIANCE" | "VAR_SAMP" | "VAR_POP");
+                    let summing = matches!(
+                        name,
+                        "SUM"
+                            | "COUNT"
+                            | "COUNT_STAR"
+                            | "COUNT_IF"
+                            | "AVG"
+                            | "MIN"
+                            | "MAX"
+                            | "FIRST_VALUE"
+                            | "LAST_VALUE"
+                            | "NTH_VALUE"
+                    ) || matches!(
+                        name,
+                        "STDDEV"
+                            | "STDDEV_SAMP"
+                            | "STDDEV_POP"
+                            | "VARIANCE"
+                            | "VAR_SAMP"
+                            | "VAR_POP"
+                    );
                     if !summing {
                         return refuse("RANGE frames with offsets support SUM, COUNT, AVG, MIN, MAX, STDDEV, VARIANCE, FIRST_VALUE, LAST_VALUE, and NTH_VALUE");
                     }
@@ -1999,46 +2317,74 @@ fn translate_running_aggregate(
                     }
                     let start = match &frame.start_bound {
                         sqlparser::ast::WindowFrameBound::Preceding(None) => None,
-                        sqlparser::ast::WindowFrameBound::Preceding(Some(offset)) => Some(-range_offset(offset)?),
+                        sqlparser::ast::WindowFrameBound::Preceding(Some(offset)) => {
+                            Some(-range_offset(offset)?)
+                        }
                         sqlparser::ast::WindowFrameBound::CurrentRow => Some(0.0),
-                        sqlparser::ast::WindowFrameBound::Following(Some(offset)) => Some(range_offset(offset)?),
-                        sqlparser::ast::WindowFrameBound::Following(None) => return refuse(unsupported),
+                        sqlparser::ast::WindowFrameBound::Following(Some(offset)) => {
+                            Some(range_offset(offset)?)
+                        }
+                        sqlparser::ast::WindowFrameBound::Following(None) => {
+                            return refuse(unsupported)
+                        }
                     };
                     let end = match &frame.end_bound {
                         None | Some(sqlparser::ast::WindowFrameBound::CurrentRow) => Some(0.0),
                         Some(sqlparser::ast::WindowFrameBound::Following(None)) => None,
-                        Some(sqlparser::ast::WindowFrameBound::Following(Some(offset))) => Some(range_offset(offset)?),
-                        Some(sqlparser::ast::WindowFrameBound::Preceding(Some(offset))) => Some(-range_offset(offset)?),
-                        Some(sqlparser::ast::WindowFrameBound::Preceding(None)) => return refuse(unsupported),
+                        Some(sqlparser::ast::WindowFrameBound::Following(Some(offset))) => {
+                            Some(range_offset(offset)?)
+                        }
+                        Some(sqlparser::ast::WindowFrameBound::Preceding(Some(offset))) => {
+                            Some(-range_offset(offset)?)
+                        }
+                        Some(sqlparser::ast::WindowFrameBound::Preceding(None)) => {
+                            return refuse(unsupported)
+                        }
                     };
                     range_on_time = [&frame.start_bound]
                         .into_iter()
                         .chain(frame.end_bound.as_ref())
-                        .any(|bound| matches!(bound,
+                        .any(|bound| {
+                            matches!(bound,
                             sqlparser::ast::WindowFrameBound::Preceding(Some(offset))
                             | sqlparser::ast::WindowFrameBound::Following(Some(offset))
-                            if matches!(offset.as_ref(), sqlparser::ast::Expr::Interval(_))));
+                            if matches!(offset.as_ref(), sqlparser::ast::Expr::Interval(_)))
+                        });
                     range_frame = Some((start, end));
                     (false, None, Some(0))
                 }
             }
             sqlparser::ast::WindowFrameUnits::Rows => {
                 let signed = |count: &sqlparser::ast::Expr, sign: i64| -> Result<i64> {
-                    Ok(i64::try_from(frame_row_count(count, name)?).unwrap_or(i64::MAX).saturating_mul(sign))
+                    Ok(i64::try_from(frame_row_count(count, name)?)
+                        .unwrap_or(i64::MAX)
+                        .saturating_mul(sign))
                 };
                 let start = match &frame.start_bound {
                     sqlparser::ast::WindowFrameBound::Preceding(None) => None,
-                    sqlparser::ast::WindowFrameBound::Preceding(Some(count)) => Some(signed(count, -1)?),
+                    sqlparser::ast::WindowFrameBound::Preceding(Some(count)) => {
+                        Some(signed(count, -1)?)
+                    }
                     sqlparser::ast::WindowFrameBound::CurrentRow => Some(0),
-                    sqlparser::ast::WindowFrameBound::Following(Some(count)) => Some(signed(count, 1)?),
-                    sqlparser::ast::WindowFrameBound::Following(None) => return refuse(unsupported),
+                    sqlparser::ast::WindowFrameBound::Following(Some(count)) => {
+                        Some(signed(count, 1)?)
+                    }
+                    sqlparser::ast::WindowFrameBound::Following(None) => {
+                        return refuse(unsupported)
+                    }
                 };
                 let end = match &frame.end_bound {
                     None | Some(sqlparser::ast::WindowFrameBound::CurrentRow) => Some(0),
                     Some(sqlparser::ast::WindowFrameBound::Following(None)) => None,
-                    Some(sqlparser::ast::WindowFrameBound::Following(Some(count))) => Some(signed(count, 1)?),
-                    Some(sqlparser::ast::WindowFrameBound::Preceding(Some(count))) => Some(signed(count, -1)?),
-                    Some(sqlparser::ast::WindowFrameBound::Preceding(None)) => return refuse(unsupported),
+                    Some(sqlparser::ast::WindowFrameBound::Following(Some(count))) => {
+                        Some(signed(count, 1)?)
+                    }
+                    Some(sqlparser::ast::WindowFrameBound::Preceding(Some(count))) => {
+                        Some(signed(count, -1)?)
+                    }
+                    Some(sqlparser::ast::WindowFrameBound::Preceding(None)) => {
+                        return refuse(unsupported)
+                    }
                 };
                 if start.is_some_and(|start| start > 0) || end.is_some_and(|end| end < 0) {
                     // A frame entirely before or after the current row.
@@ -2061,21 +2407,26 @@ fn translate_running_aggregate(
         && following == Some(0);
     // FIRST/LAST/NTH_VALUE over any frame not anchored at the partition start
     // read one row of it: signed (start, end) offsets, None reaching the edge.
-    let framed_value = (!anchored && matches!(name, "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE")).then(|| {
-        offset_frame.unwrap_or((
-            preceding.map(|rows| i64::try_from(rows).map_or(i64::MIN, |rows| -rows)),
-            following.map(|rows| i64::try_from(rows).unwrap_or(i64::MAX)),
-        ))
-    });
+    let framed_value = (!anchored && matches!(name, "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE"))
+        .then(|| {
+            offset_frame.unwrap_or((
+                preceding.map(|rows| i64::try_from(rows).map_or(i64::MIN, |rows| -rows)),
+                following.map(|rows| i64::try_from(rows).unwrap_or(i64::MAX)),
+            ))
+        });
     // MIN/MAX frames wider than the shifted-column limit, as signed offsets.
     let mut wide_extreme: Option<(i64, i64)> = None;
     // MIN/MAX over such a frame: the extreme of the rows at each offset in it.
     let offset_extreme = match offset_frame {
         Some((start, end)) if matches!(name, "MIN" | "MAX") => {
             let (Some(start), Some(end)) = (start, end) else {
-                return refuse("MIN and MAX over a frame before or after the current row need both bounds");
+                return refuse(
+                    "MIN and MAX over a frame before or after the current row need both bounds",
+                );
             };
-            if end.saturating_sub(start).saturating_add(1) > i64::try_from(MAX_SLIDING_EXTREME_ROWS).unwrap_or(i64::MAX) {
+            if end.saturating_sub(start).saturating_add(1)
+                > i64::try_from(MAX_SLIDING_EXTREME_ROWS).unwrap_or(i64::MAX)
+            {
                 wide_extreme = Some((start, end));
                 None
             } else {
@@ -2118,7 +2469,9 @@ fn translate_running_aggregate(
         && open_extreme.is_none()
         && matches!(name, "MIN" | "MAX" | "NTH_VALUE" | "FIRST_VALUE")
     {
-        return refuse("MIN, MAX, and NTH_VALUE support only frames from UNBOUNDED PRECEDING to CURRENT ROW");
+        return refuse(
+            "MIN, MAX, and NTH_VALUE support only frames from UNBOUNDED PRECEDING to CURRENT ROW",
+        );
     }
     if following != Some(0) && name == "LAST_VALUE" && framed_value.is_none() {
         return refuse("LAST_VALUE supports frames ending at CURRENT ROW or UNBOUNDED FOLLOWING with UNBOUNDED PRECEDING");
@@ -2130,12 +2483,20 @@ fn translate_running_aggregate(
     // [key + start, key + end] (mirrored for DESC): binary-search the sorted non-NULL
     // keys; a NULL key's frame is the block of NULL keys (its peers).
     let range_positions = |start: Option<f64>, end: Option<f64>| -> (Expr, Expr) {
-        let descending = spec.order_by.first().is_some_and(|order| order.asc == Some(false));
-        let nulls_last = spec.order_by.first().is_none_or(|order| order.nulls_first != Some(true));
+        let descending = spec
+            .order_by
+            .first()
+            .is_some_and(|order| order.asc == Some(false));
+        let nulls_last = spec
+            .order_by
+            .first()
+            .is_none_or(|order| order.nulls_first != Some(true));
         let key = keys[0].clone().sort_by(keys.clone(), sort.clone());
         // INTERVAL offsets are microseconds; a DATE key reads as midnight.
         let key = if range_on_time {
-            key.cast(DataType::Datetime(TimeUnit::Microseconds, None)).cast(DataType::Int64).cast(DataType::Float64)
+            key.cast(DataType::Datetime(TimeUnit::Microseconds, None))
+                .cast(DataType::Int64)
+                .cast(DataType::Float64)
         } else {
             key.cast(DataType::Float64)
         };
@@ -2143,23 +2504,37 @@ fn translate_running_aggregate(
         let nulls = key.clone().null_count().cast(DataType::Int64);
         let present = key.clone().drop_nulls();
         // Positions inside `present` shift by the NULL block when NULLs sort first.
-        let shift = if nulls_last { lit(0_i64) } else { nulls.clone() };
-        let bound = |offset: f64| if descending { key.clone() - lit(offset) } else { key.clone() + lit(offset) };
+        let shift = if nulls_last {
+            lit(0_i64)
+        } else {
+            nulls.clone()
+        };
+        let bound = |offset: f64| {
+            if descending {
+                key.clone() - lit(offset)
+            } else {
+                key.clone() + lit(offset)
+            }
+        };
         let first = match start {
-            Some(offset) => present
-                .clone()
-                .search_sorted(bound(offset), SearchSortedSide::Left, descending)
-                .cast(DataType::Int64)
-                + shift.clone(),
+            Some(offset) => {
+                present
+                    .clone()
+                    .search_sorted(bound(offset), SearchSortedSide::Left, descending)
+                    .cast(DataType::Int64)
+                    + shift.clone()
+            }
             None => lit(0_i64),
         };
         let last = match end {
-            Some(offset) => present
-                .clone()
-                .search_sorted(bound(offset), SearchSortedSide::Right, descending)
-                .cast(DataType::Int64)
-                + shift.clone()
-                - lit(1_i64),
+            Some(offset) => {
+                present
+                    .clone()
+                    .search_sorted(bound(offset), SearchSortedSide::Right, descending)
+                    .cast(DataType::Int64)
+                    + shift.clone()
+                    - lit(1_i64)
+            }
             None => rows.clone() - lit(1_i64),
         };
         // A NULL key's frame is the block of NULL keys (its peers).
@@ -2168,7 +2543,9 @@ fn translate_running_aggregate(
         } else {
             (lit(0_i64), nulls.clone() - lit(1_i64))
         };
-        let first = when(key.clone().is_null()).then(null_first).otherwise(first);
+        let first = when(key.clone().is_null())
+            .then(null_first)
+            .otherwise(first);
         let last = when(key.is_null()).then(null_last).otherwise(last);
         (first, last)
     };
@@ -2188,7 +2565,9 @@ fn translate_running_aggregate(
             let before_first = when(first.clone().lt_eq(lit(0_i64)))
                 .then(lit(0))
                 .otherwise(totals.list().get(first.clone() - lit(1_i64), true));
-            return when(last.lt(first)).then(lit(0)).otherwise(through_last - before_first);
+            return when(last.lt(first))
+                .then(lit(0))
+                .otherwise(through_last - before_first);
         }
         if let Some((start, end)) = groups_frame {
             // Peer groups in sorted order: g is the row's group number, and
@@ -2253,7 +2632,10 @@ fn translate_running_aggregate(
             Some(0) => running.clone(),
             Some(rows) => {
                 let ahead = i64::try_from(rows).unwrap_or(i64::MAX);
-                running.clone().shift(lit(-ahead)).fill_null(running.clone().last())
+                running
+                    .clone()
+                    .shift(lit(-ahead))
+                    .fill_null(running.clone().last())
             }
             None => running.clone().last(),
         };
@@ -2271,7 +2653,9 @@ fn translate_running_aggregate(
         || (name == "COUNT"
             && matches!(
                 func.args.as_slice(),
-                [sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Wildcard)]
+                [sqlparser::ast::FunctionArg::Unnamed(
+                    sqlparser::ast::FunctionArgExpr::Wildcard
+                )]
             ));
     let mut value = if count_star {
         // One per row, at the partition's length (a bare literal has length one).
@@ -2290,17 +2674,28 @@ fn translate_running_aggregate(
     }
     let sorted = |expr: Expr| expr.sort_by(keys.clone(), sort.clone());
     // Running values in sorted order.
-    let present = slide(sorted(value.clone()).is_not_null().cast(DataType::Int64).cum_sum(false));
+    let present = slide(
+        sorted(value.clone())
+            .is_not_null()
+            .cast(DataType::Int64)
+            .cum_sum(false),
+    );
     let running = match name {
-        "COUNT" | "COUNT_STAR" if count_star => slide(sorted(value).cast(DataType::Int64).cum_sum(false)),
+        "COUNT" | "COUNT_STAR" if count_star => {
+            slide(sorted(value).cast(DataType::Int64).cum_sum(false))
+        }
         "COUNT_IF" => {
             let total = slide(sorted(value).fill_null(lit(0)).cum_sum(false));
-            when(present.clone().gt(lit(0_i64))).then(total).otherwise(lit(NULL))
+            when(present.clone().gt(lit(0_i64)))
+                .then(total)
+                .otherwise(lit(NULL))
         }
         "COUNT" => present,
         "SUM" | "AVG" => {
             let total = slide(sorted(value).fill_null(lit(0)).cum_sum(false));
-            let total = when(present.clone().gt(lit(0_i64))).then(total).otherwise(lit(NULL));
+            let total = when(present.clone().gt(lit(0_i64)))
+                .then(total)
+                .otherwise(lit(NULL));
             if name == "AVG" {
                 total.cast(DataType::Float64) / present.cast(DataType::Float64)
             } else {
@@ -2317,11 +2712,23 @@ fn translate_running_aggregate(
             let n = present.cast(DataType::Float64);
             let deviation = squares - sum.clone() * sum / n.clone();
             // Rounding can push an all-equal frame a hair below zero.
-            let deviation = when(deviation.clone().lt(lit(0.0))).then(lit(0.0)).otherwise(deviation);
+            let deviation = when(deviation.clone().lt(lit(0.0)))
+                .then(lit(0.0))
+                .otherwise(deviation);
             let population = name.ends_with("_POP");
-            let divisor = if population { n.clone() } else { n.clone() - lit(1.0) };
-            let variance = when(divisor.clone().gt(lit(0.0))).then(deviation / divisor).otherwise(lit(NULL));
-            if name.starts_with("STDDEV") { variance.sqrt() } else { variance }
+            let divisor = if population {
+                n.clone()
+            } else {
+                n.clone() - lit(1.0)
+            };
+            let variance = when(divisor.clone().gt(lit(0.0)))
+                .then(deviation / divisor)
+                .otherwise(lit(NULL));
+            if name.starts_with("STDDEV") {
+                variance.sqrt()
+            } else {
+                variance
+            }
         }
         "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE" if framed_value.is_some() => {
             let (start, end) = framed_value.unwrap_or((Some(0), Some(0)));
@@ -2333,11 +2740,13 @@ fn translate_running_aggregate(
                 first.clone()
             } else {
                 match start {
-                Some(start) => {
-                    let raw = position.clone() + lit(start);
-                    when(raw.clone().lt(lit(0_i64))).then(lit(0_i64)).otherwise(raw)
-                }
-                None => lit(0_i64),
+                    Some(start) => {
+                        let raw = position.clone() + lit(start);
+                        when(raw.clone().lt(lit(0_i64)))
+                            .then(lit(0_i64))
+                            .otherwise(raw)
+                    }
+                    None => lit(0_i64),
                 }
             };
             let end = if let Some((_, final_position)) = range_bounds {
@@ -2356,7 +2765,11 @@ fn translate_running_aggregate(
             // is entry counts[start - 1] + k - 1 of the counted values.
             let ignore = func.null_treatment == Some(sqlparser::ast::NullTreatment::IgnoreNulls);
             let counted = sorted(value.clone()).is_not_null().or(lit(!ignore));
-            let counts = counted.clone().cast(DataType::Int64).cum_sum(false).implode(true);
+            let counts = counted
+                .clone()
+                .cast(DataType::Int64)
+                .cum_sum(false)
+                .implode(true);
             let before = when(start.clone().gt(lit(0_i64)))
                 .then(counts.clone().list().get(start.clone() - lit(1_i64), true))
                 .otherwise(lit(0_i64));
@@ -2367,9 +2780,20 @@ fn translate_running_aggregate(
                 _ => before.clone() + lit(nth_value_index(func)? - 1),
             };
             // An empty frame, or one with too few counted rows, reads NULL.
-            when(start.lt_eq(end).and(target.clone().gt_eq(before)).and(target.clone().lt(through_end)))
-                .then(sorted(value).filter(counted).implode(true).list().get(target, true))
-                .otherwise(lit(NULL))
+            when(
+                start
+                    .lt_eq(end)
+                    .and(target.clone().gt_eq(before))
+                    .and(target.clone().lt(through_end)),
+            )
+            .then(
+                sorted(value)
+                    .filter(counted)
+                    .implode(true)
+                    .list()
+                    .get(target, true),
+            )
+            .otherwise(lit(NULL))
         }
         // The frame ends at the current row (or its last peer), so that row's value.
         // IGNORE NULLS: the last non-NULL value so far; otherwise the row's own.
@@ -2386,7 +2810,13 @@ fn translate_running_aggregate(
         "NTH_VALUE" if func.null_treatment == Some(sqlparser::ast::NullTreatment::IgnoreNulls) => {
             let index = nth_value_index(func)?;
             when(present.clone().gt_eq(lit(index)))
-                .then(sorted(value).drop_nulls().implode(true).list().get(lit(index - 1), true))
+                .then(
+                    sorted(value)
+                        .drop_nulls()
+                        .implode(true)
+                        .list()
+                        .get(lit(index - 1), true),
+                )
                 .otherwise(lit(NULL))
         }
         "NTH_VALUE" => {
@@ -2424,21 +2854,44 @@ fn translate_running_aggregate(
             let minimum = name == "MIN";
             // Once per partition: a sparse table of extreme positions answers each row's
             // [first, last] in O(1) after an O(n log n) build, for any comparable type.
-            polars_lazy::dsl::as_struct(vec![sorted(value).alias("v"), first.alias("first"), last.alias("last")]).apply(
+            polars_lazy::dsl::as_struct(vec![
+                sorted(value).alias("v"),
+                first.alias("first"),
+                last.alias("last"),
+            ])
+            .apply(
                 move |column| {
                     let row_struct = column.struct_()?;
                     let values = row_struct.field_by_name("v")?;
-                    let bounds = (row_struct.field_by_name("first")?, row_struct.field_by_name("last")?);
-                    let positions = range_extreme_positions(&values, bounds.0.i64()?, bounds.1.i64()?, minimum)?;
+                    let bounds = (
+                        row_struct.field_by_name("first")?,
+                        row_struct.field_by_name("last")?,
+                    );
+                    let positions = range_extreme_positions(
+                        &values,
+                        bounds.0.i64()?,
+                        bounds.1.i64()?,
+                        minimum,
+                    )?;
                     let picks: IdxCa = positions
                         .into_iter()
-                        .map(|position| position.and_then(|position| IdxSize::try_from(position).ok()))
+                        .map(|position| {
+                            position.and_then(|position| IdxSize::try_from(position).ok())
+                        })
                         .collect();
-                    Ok(values.take(&picks)?.with_name(column.name().clone()).into_column())
+                    Ok(values
+                        .take(&picks)?
+                        .with_name(column.name().clone())
+                        .into_column())
                 },
                 |_, field| {
-                    let DataType::Struct(fields) = field.dtype() else { return Ok(field.clone()) };
-                    Ok(fields.first().map_or_else(|| field.clone(), |value| Field::new(field.name().clone(), value.dtype().clone())))
+                    let DataType::Struct(fields) = field.dtype() else {
+                        return Ok(field.clone());
+                    };
+                    Ok(fields.first().map_or_else(
+                        || field.clone(),
+                        |value| Field::new(field.name().clone(), value.dtype().clone()),
+                    ))
                 },
             )
         }
@@ -2450,7 +2903,9 @@ fn translate_running_aggregate(
                 } else {
                     polars_lazy::dsl::max_horizontal(&values)
                 };
-                picked.map_err(|error| ExpressionError::EvaluationError(format!("{name} window failed: {error}")))
+                picked.map_err(|error| {
+                    ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
+                })
             };
             // levels[k][t]: the extreme of rows t .. t + 2^k - 1 (rows past the
             // partition end are NULL shifts, which the horizontal extreme skips).
@@ -2465,8 +2920,12 @@ fn translate_running_aggregate(
             let final_row = len().cast(DataType::Int64) - lit(1_i64);
             let raw_start = position.clone() + lit(start);
             let raw_end = position + lit(end);
-            let first = when(raw_start.clone().lt(lit(0_i64))).then(lit(0_i64)).otherwise(raw_start);
-            let last = when(raw_end.clone().gt(final_row.clone())).then(final_row).otherwise(raw_end);
+            let first = when(raw_start.clone().lt(lit(0_i64)))
+                .then(lit(0_i64))
+                .otherwise(raw_start);
+            let last = when(raw_end.clone().gt(final_row.clone()))
+                .then(final_row)
+                .otherwise(raw_end);
             let rows = last.clone() - first.clone() + lit(1_i64);
             // Two overlapping blocks of the largest power of two within the frame.
             let mut result = lit(NULL);
@@ -2477,7 +2936,9 @@ fn translate_running_aggregate(
                     table.clone().list().get(first.clone(), true),
                     table.list().get(last.clone() - lit(block - 1), true),
                 ])?;
-                result = when(rows.clone().gt_eq(lit(block))).then(candidate).otherwise(result);
+                result = when(rows.clone().gt_eq(lit(block)))
+                    .then(candidate)
+                    .otherwise(result);
             }
             result
         }
@@ -2497,8 +2958,10 @@ fn translate_running_aggregate(
                 })?
             }
         }
-        "MIN" => running_extreme(sorted(value), true).fill_null_with_strategy(FillNullStrategy::Forward(None)),
-        _ => running_extreme(sorted(value), false).fill_null_with_strategy(FillNullStrategy::Forward(None)),
+        "MIN" => running_extreme(sorted(value), true)
+            .fill_null_with_strategy(FillNullStrategy::Forward(None)),
+        _ => running_extreme(sorted(value), false)
+            .fill_null_with_strategy(FillNullStrategy::Forward(None)),
     };
     // Peers take the value at the last row of their run of equal keys.
     let running = if peers_share {
@@ -2517,7 +2980,12 @@ fn translate_running_aggregate(
         let last_peer = last_peer.or(is_final);
         // Fill positions, not values: a running value can itself be NULL.
         let peer_end = when(last_peer)
-            .then(polars_lazy::dsl::int_range(lit(0_i64), len(), 1, DataType::Int64))
+            .then(polars_lazy::dsl::int_range(
+                lit(0_i64),
+                len(),
+                1,
+                DataType::Int64,
+            ))
             .otherwise(lit(NULL))
             .reverse()
             .fill_null_with_strategy(FillNullStrategy::Forward(None))
@@ -2535,7 +3003,11 @@ fn translate_running_aggregate(
         .iter()
         .map(|expr| translate_partition_key(expr, now_utc))
         .collect::<Result<Vec<_>>>()?;
-    let partition_by = if partition_by.is_empty() { vec![lit(1_i64)] } else { partition_by };
+    let partition_by = if partition_by.is_empty() {
+        vec![lit(1_i64)]
+    } else {
+        partition_by
+    };
     running
         .gather(positions, false)
         .over(partition_by)
@@ -2568,7 +3040,11 @@ fn running_sort(
         })
         .collect::<Result<Vec<_>>>()?;
     // PostgreSQL order: ASC puts NULLs last and DESC first unless written.
-    let descending: Vec<bool> = spec.order_by.iter().map(|order| order.asc == Some(false)).collect();
+    let descending: Vec<bool> = spec
+        .order_by
+        .iter()
+        .map(|order| order.asc == Some(false))
+        .collect();
     let nulls_last: Vec<bool> = spec
         .order_by
         .iter()
@@ -2588,8 +3064,14 @@ const MAX_SLIDING_EXTREME_ROWS: u64 = 100;
 /// `ROWS` / `RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`.
 fn frame_is_whole_partition(frame: &sqlparser::ast::WindowFrame) -> bool {
     frame.units != sqlparser::ast::WindowFrameUnits::Groups
-        && matches!(frame.start_bound, sqlparser::ast::WindowFrameBound::Preceding(None))
-        && matches!(frame.end_bound, Some(sqlparser::ast::WindowFrameBound::Following(None)))
+        && matches!(
+            frame.start_bound,
+            sqlparser::ast::WindowFrameBound::Preceding(None)
+        )
+        && matches!(
+            frame.end_bound,
+            Some(sqlparser::ast::WindowFrameBound::Following(None))
+        )
 }
 
 /// The `n` of `ROWS n PRECEDING`: a non-negative integer literal.
@@ -2665,7 +3147,11 @@ fn translate_function_window_aggregate(
             let args = translate_function_extract_args(func, now_utc)?;
             require_args(name, &args, 1)?;
             let unique = args[0].clone().drop_nulls().unique_stable();
-            let aggregated = if name == "SUM" { unique.sum() } else { unique.mean() };
+            let aggregated = if name == "SUM" {
+                unique.sum()
+            } else {
+                unique.mean()
+            };
             // SUM over no values is NULL, as for the plain window SUM.
             let aggregated = when(args[0].clone().drop_nulls().count().gt(lit(0)))
                 .then(aggregated)
@@ -2684,9 +3170,7 @@ fn translate_function_window_aggregate(
             return multi_column_distinct_count(&args)
                 .over(partition_by)
                 .map_err(|error| {
-                    ExpressionError::EvaluationError(format!(
-                        "{name} window failed: {error}"
-                    ))
+                    ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
                 });
         }
         require_args(name, &args, 1)?;
@@ -2696,9 +3180,7 @@ fn translate_function_window_aggregate(
                 .cast(DataType::Int64)
                 .over(partition_by)
                 .map_err(|error| {
-                    ExpressionError::EvaluationError(format!(
-                        "{name} window failed: {error}"
-                    ))
+                    ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
                 })?;
             return Ok(when(present)
                 .then(one)
@@ -2775,7 +3257,10 @@ fn translate_function_window_aggregate(
                 ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
             })?;
         let result = if name == "COUNT_NULL" {
-            when(present).then(lit(0_i64)).otherwise(rows).cast(DataType::Int64)
+            when(present)
+                .then(lit(0_i64))
+                .otherwise(rows)
+                .cast(DataType::Int64)
         } else {
             when(present)
                 .then(lit(0.0))
@@ -2795,7 +3280,9 @@ fn translate_function_window_aggregate(
             let predicate = boolean_predicate_input(args[0].clone());
             let count = predicate.clone().count();
             let sum = predicate.cast(DataType::Int64).sum();
-            when(count.eq(0)).then(lit(NULL).cast(DataType::Int64)).otherwise(sum)
+            when(count.eq(0))
+                .then(lit(NULL).cast(DataType::Int64))
+                .otherwise(sum)
         }
         "COUNT" => {
             require_args(name, &args, 1)?;
@@ -2806,9 +3293,7 @@ fn translate_function_window_aggregate(
                 return multi_column_distinct_count(&args)
                     .over(partition_by)
                     .map_err(|error| {
-                        ExpressionError::EvaluationError(format!(
-                            "{name} window failed: {error}"
-                        ))
+                        ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
                     });
             }
             require_args(name, &args, 1)?;
@@ -2818,9 +3303,7 @@ fn translate_function_window_aggregate(
                     .cast(DataType::Int64)
                     .over(partition_by.clone())
                     .map_err(|error| {
-                        ExpressionError::EvaluationError(format!(
-                            "{name} window failed: {error}"
-                        ))
+                        ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
                     })?;
                 return Ok(when(present)
                     .then(one)
@@ -2849,7 +3332,11 @@ fn translate_function_window_aggregate(
         "FIRST" | "LAST" => {
             require_args(name, &args, 1)?;
             let operand = sort_by_order_by(args[0].clone(), &func.order_by, now_utc, None)?;
-            if name == "FIRST" { operand.first() } else { operand.last() }
+            if name == "FIRST" {
+                operand.first()
+            } else {
+                operand.last()
+            }
         }
         "MIN" => {
             require_args(name, &args, 1)?;
@@ -2918,9 +3405,7 @@ fn translate_function_window_aggregate(
                     .cast(DataType::Int64)
                     .over(partition_by.clone())
                     .map_err(|error| {
-                        ExpressionError::EvaluationError(format!(
-                            "{name} window failed: {error}"
-                        ))
+                        ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
                     })?;
                 return Ok(narrow_sum_result(widen_integer_sum(args[0].clone()) * rows));
             }
@@ -2933,13 +3418,15 @@ fn translate_function_window_aggregate(
             let count = count.over(partition_by).map_err(|error| {
                 ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
             })?;
-            return Ok(narrow_sum_result(when(count.eq(0)).then(lit(NULL)).otherwise(total)));
+            return Ok(narrow_sum_result(
+                when(count.eq(0)).then(lit(NULL)).otherwise(total),
+            ));
         }
         _ => return Err(ExpressionError::UnknownFunction(name.to_string())),
     };
-    result.over(partition_by).map_err(|error| {
-        ExpressionError::EvaluationError(format!("{name} window failed: {error}"))
-    })
+    result
+        .over(partition_by)
+        .map_err(|error| ExpressionError::EvaluationError(format!("{name} window failed: {error}")))
 }
 
 /// Non-null ranking keys keep NULL peers in the ranking and broadcast constants.
@@ -2950,7 +3437,8 @@ fn translate_window_rank_key(
     let operand = translate_inner(&order.expr, now_utc)?;
     let operand = if expression_is_constant(&order.expr) {
         polars_lazy::dsl::repeat(
-            operand.map(Ok, |_, field| materialized_output_field(field)), len(),
+            operand.map(Ok, |_, field| materialized_output_field(field)),
+            len(),
         )
     } else {
         operand
@@ -2979,7 +3467,10 @@ fn composite_rank_key(
     now_utc: Option<&DateTimeUtc>,
 ) -> Result<(Expr, bool)> {
     if let [order] = order_by {
-        return Ok((translate_window_rank_key(order, now_utc)?, !order.asc.unwrap_or(true)));
+        return Ok((
+            translate_window_rank_key(order, now_utc)?,
+            !order.asc.unwrap_or(true),
+        ));
     }
     let fields = order_by
         .iter()
@@ -2988,7 +3479,10 @@ fn composite_rank_key(
             let key = translate_window_rank_key(order, now_utc)?;
             Ok(key
                 .rank(
-                    RankOptions { method: RankMethod::Dense, descending: !order.asc.unwrap_or(true) },
+                    RankOptions {
+                        method: RankMethod::Dense,
+                        descending: !order.asc.unwrap_or(true),
+                    },
                     None,
                 )
                 .alias(format!("key_{index}")))
@@ -2998,7 +3492,11 @@ fn composite_rank_key(
     // which omits rank directions: `d, v DESC` and `d DESC, v` would share one
     // cached order. A constant field holding the ordering text keeps them apart
     // without changing the sort.
-    let ordering = order_by.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+    let ordering = order_by
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut fields = fields;
     fields.push(lit(ordering).alias("ordering"));
     Ok((polars_lazy::dsl::as_struct(fields), false))
@@ -3037,21 +3535,17 @@ fn translate_function_rank(
         "CUME_DIST" => RankMethod::Max,
         _ => RankMethod::Min,
     };
-    let ranked = operand
-        .rank(
-            RankOptions {
-                method,
-                descending,
-            },
-            None,
-        );
+    let ranked = operand.rank(RankOptions { method, descending }, None);
     // Clamping handles singleton and empty windows without a zero divisor.
     let (numerator, denominator) = match name {
         "PERCENT_RANK" => (
             ranked.cast(DataType::Float64) - lit(1.0_f64),
             (len().cast(DataType::Float64) - lit(1.0_f64)).clip_min(lit(1.0_f64)),
         ),
-        "CUME_DIST" => (ranked.cast(DataType::Float64), len().cast(DataType::Float64).clip_min(lit(1.0_f64))),
+        "CUME_DIST" => (
+            ranked.cast(DataType::Float64),
+            len().cast(DataType::Float64).clip_min(lit(1.0_f64)),
+        ),
         _ => {
             let ranked = ranked.cast(DataType::Int64);
             if partition_by.is_empty() {
@@ -3065,7 +3559,11 @@ fn translate_function_rank(
     // Divide outside the window: Polars divides by a per-partition scalar as a multiply by
     // its reciprocal, so 3 / 5 came out 0.6000000000000001.
     if partition_by.is_empty() {
-        return Ok(correctly_rounded_scalar_division(numerator.clone() / denominator.clone(), numerator, denominator));
+        return Ok(correctly_rounded_scalar_division(
+            numerator.clone() / denominator.clone(),
+            numerator,
+            denominator,
+        ));
     }
     let over = |expr: Expr| {
         expr.over(partition_by.clone()).map_err(|error| {
@@ -3078,8 +3576,13 @@ fn translate_function_rank(
 /// Translate the partition columns of an empty or partition-only window.
 /// A partition key: SQL equality ignores the sign of zero, but Polars hashes the bits,
 /// so `PARTITION BY v` split `-0.0` from `0.0` while `GROUP BY v` merged them.
-fn translate_partition_key(expr: &sqlparser::ast::Expr, now_utc: Option<&DateTimeUtc>) -> Result<Expr> {
-    Ok(canonicalize_float_partition_key(translate_inner(expr, now_utc)?))
+fn translate_partition_key(
+    expr: &sqlparser::ast::Expr,
+    now_utc: Option<&DateTimeUtc>,
+) -> Result<Expr> {
+    Ok(canonicalize_float_partition_key(translate_inner(
+        expr, now_utc,
+    )?))
 }
 
 fn canonicalize_float_partition_key(expr: Expr) -> Expr {
@@ -3089,7 +3592,9 @@ fn canonicalize_float_partition_key(expr: Expr) -> Expr {
                 let values = column.as_materialized_series().f32()?;
                 Ok(Float32Chunked::from_iter_options(
                     column.name().clone(),
-                    values.iter().map(|value| value.map(|value| if value == 0.0 { 0.0 } else { value })),
+                    values
+                        .iter()
+                        .map(|value| value.map(|value| if value == 0.0 { 0.0 } else { value })),
                 )
                 .into_series()
                 .into_column())
@@ -3098,7 +3603,9 @@ fn canonicalize_float_partition_key(expr: Expr) -> Expr {
                 let values = column.as_materialized_series().f64()?;
                 Ok(Float64Chunked::from_iter_options(
                     column.name().clone(),
-                    values.iter().map(|value| value.map(|value| if value == 0.0 { 0.0 } else { value })),
+                    values
+                        .iter()
+                        .map(|value| value.map(|value| if value == 0.0 { 0.0 } else { value })),
                 )
                 .into_series()
                 .into_column())
@@ -3137,7 +3644,8 @@ fn window_spec<'a>(
     else {
         return Err(unsupported_feature(UnsupportedFeature {
             function_name: name,
-            detail: "named windows are not implemented in the Polars-backed expression translator yet",
+            detail:
+                "named windows are not implemented in the Polars-backed expression translator yet",
         }));
     };
     Ok(spec)
@@ -3147,8 +3655,21 @@ fn translate_unknown_or_registry_only_function(name: &str) -> Result<Expr> {
     // Window-only functions are implemented; they just need a window.
     if matches!(
         name,
-        "ROW_NUMBER" | "RANK" | "DENSE_RANK" | "PERCENT_RANK" | "CUME_DIST" | "NTILE" | "LAG" | "LEAD"
-            | "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE" | "CUM_SUM" | "CUM_MIN" | "CUM_MAX" | "CUM_COUNT"
+        "ROW_NUMBER"
+            | "RANK"
+            | "DENSE_RANK"
+            | "PERCENT_RANK"
+            | "CUME_DIST"
+            | "NTILE"
+            | "LAG"
+            | "LEAD"
+            | "FIRST_VALUE"
+            | "LAST_VALUE"
+            | "NTH_VALUE"
+            | "CUM_SUM"
+            | "CUM_MIN"
+            | "CUM_MAX"
+            | "CUM_COUNT"
     ) {
         return Err(unsupported_feature(UnsupportedFeature {
             function_name: name,
@@ -3231,18 +3752,32 @@ fn translate_function_concat_ws(
                 "CONCAT_WS arguments must be expressions".to_string(),
             ));
         };
-        values.push(cast_to_string_preserving_time(translate_inner(expr, now_utc)?));
+        values.push(cast_to_string_preserving_time(translate_inner(
+            expr, now_utc,
+        )?));
     }
     let Some(separator) = separator else {
         if values.is_empty() {
             return Ok(lit(NULL).cast(DataType::String));
         }
         // Keep every operand in the plan, including its native string coercion, without concatenating.
-        let fields = values.into_iter().enumerate().map(|(index, value)| {
-            value.cast(DataType::String).alias(format!("concat_ws_value_{index}"))
-        }).collect();
+        let fields = values
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| {
+                value
+                    .cast(DataType::String)
+                    .alias(format!("concat_ws_value_{index}"))
+            })
+            .collect();
         return Ok(polars_lazy::dsl::as_struct(fields).map(
-            |column| Ok(Column::full_null("literal".into(), column.len(), &DataType::String)),
+            |column| {
+                Ok(Column::full_null(
+                    "literal".into(),
+                    column.len(),
+                    &DataType::String,
+                ))
+            },
             |_, _| Ok(Field::new("literal".into(), DataType::String)),
         ));
     };
@@ -3386,11 +3921,16 @@ pub(crate) fn expression_is_constant(expr: &sqlparser::ast::Expr) -> bool {
         sqlparser::ast::Expr::BinaryOp { left, right, .. }
         | sqlparser::ast::Expr::IsDistinctFrom(left, right)
         | sqlparser::ast::Expr::IsNotDistinctFrom(left, right)
-        | sqlparser::ast::Expr::Position { expr: left, r#in: right } => {
-            expression_is_constant(left) && expression_is_constant(right)
-        }
-        sqlparser::ast::Expr::Between { expr, low, high, .. } => {
-            expression_is_constant(expr) && expression_is_constant(low) && expression_is_constant(high)
+        | sqlparser::ast::Expr::Position {
+            expr: left,
+            r#in: right,
+        } => expression_is_constant(left) && expression_is_constant(right),
+        sqlparser::ast::Expr::Between {
+            expr, low, high, ..
+        } => {
+            expression_is_constant(expr)
+                && expression_is_constant(low)
+                && expression_is_constant(high)
         }
         sqlparser::ast::Expr::InList { expr, list, .. } => {
             expression_is_constant(expr) && list.iter().all(expression_is_constant)
@@ -3433,17 +3973,34 @@ fn special_scalar_expression_is_constant(expr: &sqlparser::ast::Expr) -> bool {
         sqlparser::ast::Expr::Ceil { expr, .. } | sqlparser::ast::Expr::Floor { expr, .. } => {
             expression_is_constant(expr)
         }
-        sqlparser::ast::Expr::Substring { expr, substring_from, substring_for, .. } => {
+        sqlparser::ast::Expr::Substring {
+            expr,
+            substring_from,
+            substring_for,
+            ..
+        } => {
             expression_is_constant(expr)
                 && optional_expression_is_constant(substring_from)
                 && optional_expression_is_constant(substring_for)
         }
-        sqlparser::ast::Expr::Trim { expr, trim_what, trim_characters, .. } => {
+        sqlparser::ast::Expr::Trim {
+            expr,
+            trim_what,
+            trim_characters,
+            ..
+        } => {
             expression_is_constant(expr)
                 && optional_expression_is_constant(trim_what)
-                && trim_characters.as_ref().is_none_or(|characters| characters.iter().all(expression_is_constant))
+                && trim_characters
+                    .as_ref()
+                    .is_none_or(|characters| characters.iter().all(expression_is_constant))
         }
-        sqlparser::ast::Expr::Overlay { expr, overlay_what, overlay_from, overlay_for } => {
+        sqlparser::ast::Expr::Overlay {
+            expr,
+            overlay_what,
+            overlay_from,
+            overlay_for,
+        } => {
             expression_is_constant(expr)
                 && expression_is_constant(overlay_what)
                 && expression_is_constant(overlay_from)
@@ -3455,9 +4012,9 @@ fn special_scalar_expression_is_constant(expr: &sqlparser::ast::Expr) -> bool {
 
 fn function_arg_is_constant(arg: &sqlparser::ast::FunctionArg) -> bool {
     match arg {
-        sqlparser::ast::FunctionArg::Unnamed(
-            sqlparser::ast::FunctionArgExpr::Expr(expr),
-        ) => expression_is_constant(expr),
+        sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(expr)) => {
+            expression_is_constant(expr)
+        }
         sqlparser::ast::FunctionArg::Named {
             arg: sqlparser::ast::FunctionArgExpr::Expr(expr),
             ..
@@ -3486,8 +4043,7 @@ fn expression_numeric_literal_dtype(expr: &sqlparser::ast::Expr) -> Option<DataT
                 Some(DataType::Int64)
             }
         }
-        sqlparser::ast::Expr::Nested(inner)
-        | sqlparser::ast::Expr::UnaryOp { expr: inner, .. } => {
+        sqlparser::ast::Expr::Nested(inner) | sqlparser::ast::Expr::UnaryOp { expr: inner, .. } => {
             expression_numeric_literal_dtype(inner)
         }
         _ => None,
@@ -3610,9 +4166,11 @@ fn translate_function_aggregate(
             // An optional third argument TRUE reads the values in descending order.
             let descending = match func.args.get(2) {
                 None => false,
-                Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(
-                    sqlparser::ast::Expr::Value(sqlparser::ast::Value::Boolean(flag)),
-                ))) if func.args.len() == 3 => *flag,
+                Some(sqlparser::ast::FunctionArg::Unnamed(
+                    sqlparser::ast::FunctionArgExpr::Expr(sqlparser::ast::Expr::Value(
+                        sqlparser::ast::Value::Boolean(flag),
+                    )),
+                )) if func.args.len() == 3 => *flag,
                 Some(_) => {
                     return Err(ExpressionError::InvalidArgumentCount {
                         function: name.to_string(),
@@ -3622,7 +4180,9 @@ fn translate_function_aggregate(
                 }
             };
             let order = SortOptions::default().with_order_descending(descending);
-            let values = translate_aggregate_operand(func, name, &args[..1])?.drop_nulls().sort(order);
+            let values = translate_aggregate_operand(func, name, &args[..1])?
+                .drop_nulls()
+                .sort(order);
             let count = values.clone().count().cast(DataType::Float64);
             let rank = (args[1].clone().cast(DataType::Float64) * count.clone()).ceil() - lit(1.0);
             let index = when(rank.clone().lt(lit(0.0)))
@@ -3637,15 +4197,18 @@ fn translate_function_aggregate(
         "QUANTILE" => {
             require_args(name, args, 2)?;
             let literal_position = match function_argument_expr(func, 1) {
-                Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::Number(text, _))) => text.parse::<f64>().ok(),
-                Some(sqlparser::ast::Expr::UnaryOp { op: sqlparser::ast::UnaryOperator::Minus, expr }) => {
-                    match expr.as_ref() {
-                        sqlparser::ast::Expr::Value(sqlparser::ast::Value::Number(text, _)) => {
-                            text.parse::<f64>().ok().map(|position| -position)
-                        }
-                        _ => None,
-                    }
+                Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::Number(text, _))) => {
+                    text.parse::<f64>().ok()
                 }
+                Some(sqlparser::ast::Expr::UnaryOp {
+                    op: sqlparser::ast::UnaryOperator::Minus,
+                    expr,
+                }) => match expr.as_ref() {
+                    sqlparser::ast::Expr::Value(sqlparser::ast::Value::Number(text, _)) => {
+                        text.parse::<f64>().ok().map(|position| -position)
+                    }
+                    _ => None,
+                },
                 _ => None,
             };
             if let Some(position) = literal_position {
@@ -3671,7 +4234,11 @@ fn translate_function_aggregate(
                 .then(count.clone() - lit(1.0))
                 .otherwise(rank)
                 .cast(DataType::Int64);
-            Ok(values.sort(SortOptions::default()).implode(true).list().get(index, true))
+            Ok(values
+                .sort(SortOptions::default())
+                .implode(true)
+                .list()
+                .get(index, true))
         }
         "PERCENTILE" | "PERCENTILE_CONT" => {
             require_args(name, args, 2)?;
@@ -3714,9 +4281,7 @@ fn translate_function_aggregate(
             require_args(name, args, 1)?;
             if first_argument_is_null_literal(func) {
                 let row_count = len().cast(DataType::Float64);
-                return Ok(when(row_count.eq(0.0))
-                    .then(lit(NULL))
-                    .otherwise(lit(1.0)));
+                return Ok(when(row_count.eq(0.0)).then(lit(NULL)).otherwise(lit(1.0)));
             }
             if first_argument_is_constant_expression(func) {
                 let present = args[0].clone().is_not_null();
@@ -3744,13 +4309,20 @@ fn translate_function_aggregate(
             } else {
                 None
             };
-            let args = distinct_args.as_ref().map_or(args, |pairs| pairs.as_slice());
+            let args = distinct_args
+                .as_ref()
+                .map_or(args, |pairs| pairs.as_slice());
             let valid_pairs = paired_value_count(args)?;
             let paired_left = when(args[1].clone().is_not_null())
-                .then(args[0].clone()).otherwise(lit(NULL));
+                .then(args[0].clone())
+                .otherwise(lit(NULL));
             let paired_right = when(args[0].clone().is_not_null())
-                .then(args[1].clone()).otherwise(lit(NULL));
-            let zero_variance = paired_left.std(1).fill_null(0.0).eq(0.0)
+                .then(args[1].clone())
+                .otherwise(lit(NULL));
+            let zero_variance = paired_left
+                .std(1)
+                .fill_null(0.0)
+                .eq(0.0)
                 .or(paired_right.std(1).fill_null(0.0).eq(0.0));
             Ok(when(valid_pairs.lt(2).or(zero_variance))
                 .then(lit(NULL))
@@ -3786,8 +4358,17 @@ fn translate_function_aggregate(
         // `FIRST(x ORDER BY k)` order, NULL included.
         "FIRST" | "LAST" => {
             require_args(name, args, 1)?;
-            let operand = sort_by_order_by(translate_aggregate_operand(func, name, args)?, &func.order_by, now_utc, None)?;
-            let value = if name == "FIRST" { operand.first() } else { operand.last() };
+            let operand = sort_by_order_by(
+                translate_aggregate_operand(func, name, args)?,
+                &func.order_by,
+                now_utc,
+                None,
+            )?;
+            let value = if name == "FIRST" {
+                operand.first()
+            } else {
+                operand.last()
+            };
             Ok(when(len().eq(0)).then(lit(NULL)).otherwise(value))
         }
         // Population covariance over complete pairs: the sum of deviation products over n.
@@ -3795,7 +4376,9 @@ fn translate_function_aggregate(
             require_args(name, args, 2)?;
             let products = regression_aggregate("REGR_SXY", args[0].clone(), args[1].clone());
             let pairs = regression_aggregate("REGR_COUNT", args[0].clone(), args[1].clone());
-            Ok(when(pairs.clone().eq(lit(0_i64))).then(lit(NULL).cast(DataType::Float64)).otherwise(products / pairs.cast(DataType::Float64)))
+            Ok(when(pairs.clone().eq(lit(0_i64)))
+                .then(lit(NULL).cast(DataType::Float64))
+                .otherwise(products / pairs.cast(DataType::Float64)))
         }
         "GROUP_CONCAT" | "LISTAGG" => {
             if args.is_empty() || args.len() > 2 {
@@ -3818,7 +4401,9 @@ fn translate_function_aggregate(
             }
             let operand = string_aggregate_operand(func, args[0].clone(), now_utc)?;
             let joined = operand.clone().str().join(&separator, true);
-            Ok(when(operand.count().eq(0)).then(lit(NULL)).otherwise(joined))
+            Ok(when(operand.count().eq(0))
+                .then(lit(NULL))
+                .otherwise(joined))
         }
         "LIST" => translate_array_agg(&list_call_as_array_agg(func, name)?, None, now_utc),
         "JSON_GROUP_ARRAY" => {
@@ -3871,7 +4456,11 @@ fn translate_function_aggregate(
             let (value, key) = (args[0].clone(), args[1].clone());
             let keyed = key.clone().is_not_null().and(value.clone().is_not_null());
             let key = key.filter(keyed.clone());
-            let at = if matches!(name, "MAX_BY" | "ARG_MAX") { key.arg_max() } else { key.arg_min() };
+            let at = if matches!(name, "MAX_BY" | "ARG_MAX") {
+                key.arg_max()
+            } else {
+                key.arg_min()
+            };
             Ok(when(keyed.clone().sum().gt(lit(0)))
                 .then(value.filter(keyed).gather(at, false).first())
                 .otherwise(lit(NULL)))
@@ -3889,21 +4478,32 @@ fn translate_function_aggregate(
                 order_key.arg_min()
             };
             let selected = when(keyed.clone().sum().gt(lit(0)))
-                .then(value.clone().filter(keyed.clone()).gather(at, false).first())
+                .then(
+                    value
+                        .clone()
+                        .filter(keyed.clone())
+                        .gather(at, false)
+                        .first(),
+                )
                 .otherwise(lit(NULL));
-            Ok(if matches!(name, "ARG_MAX_NULLS_LAST" | "ARG_MIN_NULLS_LAST") {
-                when(keyed.sum().gt(lit(0)))
-                    .then(selected)
-                    .otherwise(when(len().gt(0)).then(value.first()).otherwise(lit(NULL)))
-            } else {
-                selected
-            })
+            Ok(
+                if matches!(name, "ARG_MAX_NULLS_LAST" | "ARG_MIN_NULLS_LAST") {
+                    when(keyed.sum().gt(lit(0)))
+                        .then(selected)
+                        .otherwise(when(len().gt(0)).then(value.first()).otherwise(lit(NULL)))
+                } else {
+                    selected
+                },
+            )
         }
         "BOOL_AND" | "EVERY" | "BOOL_OR" => {
             require_args(name, args, 1)?;
             let operand = args[0].clone().drop_nulls();
-            let result = if name == "BOOL_AND" || name == "EVERY" { operand.clone().all(true) }
-                else { operand.clone().any(true) };
+            let result = if name == "BOOL_AND" || name == "EVERY" {
+                operand.clone().all(true)
+            } else {
+                operand.clone().any(true)
+            };
             // A scalar operand can have count one even when FROM supplies no rows.
             Ok(when(operand.count().eq(0).or(len().eq(0)))
                 .then(lit(NULL))
@@ -3937,7 +4537,9 @@ fn translate_function_aggregate(
             }
             if !func.distinct && first_argument_is_constant_expression(func) {
                 let total = widen_integer_sum(args[0].clone()) * len().cast(DataType::Int64);
-                return Ok(when(len().eq(0)).then(lit(NULL)).otherwise(narrow_sum_result(total)));
+                return Ok(when(len().eq(0))
+                    .then(lit(NULL))
+                    .otherwise(narrow_sum_result(total)));
             }
             // Polars returns 0 for SUM over no rows (or only nulls); SQL returns NULL.
             // Narrow integer summands are accumulated in Int128 so an i64 sum cannot
@@ -3951,9 +4553,12 @@ fn translate_function_aggregate(
             // A DOUBLE result, as in DuckDB, so large integer products cannot wrap.
             require_args(name, args, 1)?;
             let operand = translate_aggregate_operand(func, name, args)?.cast(DataType::Float64);
-            Ok(when(operand.clone().count().eq(0)).then(lit(NULL)).otherwise(operand.product()))
+            Ok(when(operand.clone().count().eq(0))
+                .then(lit(NULL))
+                .otherwise(operand.product()))
         }
-        "REGR_SLOPE" | "REGR_INTERCEPT" | "REGR_COUNT" | "REGR_R2" | "REGR_AVGX" | "REGR_AVGY" | "REGR_SXX" | "REGR_SYY" | "REGR_SXY" => {
+        "REGR_SLOPE" | "REGR_INTERCEPT" | "REGR_COUNT" | "REGR_R2" | "REGR_AVGX" | "REGR_AVGY"
+        | "REGR_SXX" | "REGR_SYY" | "REGR_SXY" => {
             require_args(name, args, 2)?;
             Ok(regression_aggregate(name, args[0].clone(), args[1].clone()))
         }
@@ -3966,7 +4571,9 @@ fn translate_function_aggregate(
                 "BIT_OR" => operand.clone().bitwise_or(),
                 _ => operand.clone().bitwise_xor(),
             };
-            Ok(when(operand.count().eq(0)).then(lit(NULL)).otherwise(folded))
+            Ok(when(operand.count().eq(0))
+                .then(lit(NULL))
+                .otherwise(folded))
         }
         "ENTROPY" => {
             // Shannon entropy in bits of the non-NULL values' distribution, as DuckDB's
@@ -3982,7 +4589,9 @@ fn translate_function_aggregate(
             );
             let entropy = term.sum();
             // No values: DuckDB returns 0.
-            Ok(when(operand.count().eq(0)).then(lit(0.0)).otherwise(entropy))
+            Ok(when(operand.count().eq(0))
+                .then(lit(0.0))
+                .otherwise(entropy))
         }
         "SKEWNESS" | "KURTOSIS" => {
             require_args(name, args, 1)?;
@@ -4002,9 +4611,7 @@ fn translate_function_aggregate(
                     "MEDIAN" => args[0].clone().median(),
                     _ => args[0].clone(),
                 };
-                return Ok(when(len().eq(0))
-                    .then(lit(NULL))
-                    .otherwise(value));
+                return Ok(when(len().eq(0)).then(lit(NULL)).otherwise(value));
             }
             let operand = translate_aggregate_operand(func, name, args)?;
             Ok(match name {
@@ -4029,7 +4636,9 @@ fn translate_function_aggregate(
                 };
                 // Two representatives preserve native dtype and NaN/infinity behavior
                 // without expanding a scalar to the input/group row count.
-                let operand = args[0].clone().map(Ok, |_, field| materialized_output_field(field));
+                let operand = args[0]
+                    .clone()
+                    .map(Ok, |_, field| materialized_output_field(field));
                 let operand = operand.clone().append(operand, false);
                 let result = if matches!(name, "STDDEV" | "STDDEV_SAMP") {
                     operand.std(1)
@@ -4087,10 +4696,12 @@ fn translate_function_aggregate(
         "MAD" => {
             require_args(name, args, 1)?;
             let operand = translate_aggregate_operand(func, name, args)?;
-            Ok(operand.drop_nulls().implode(true).map(
-                mad_column,
-                |_, field| Ok(Field::new(field.name().clone(), DataType::Float64)),
-            ))
+            Ok(operand
+                .drop_nulls()
+                .implode(true)
+                .map(mad_column, |_, field| {
+                    Ok(Field::new(field.name().clone(), DataType::Float64))
+                }))
         }
         "FSUM" | "FAVG" => {
             require_args(name, args, 1)?;
@@ -4107,12 +4718,14 @@ fn translate_function_aggregate(
 
 /// Form argument tuples, excluding a row when any argument is NULL.
 fn non_null_argument_tuples(args: &[Expr]) -> Expr {
-    let valid = args.iter()
+    let valid = args
+        .iter()
         .map(|expr| expr.clone().is_not_null())
         .reduce(|left, right| left.and(right))
         .unwrap_or_else(|| lit(true));
     let key = polars_lazy::dsl::as_struct(
-        args.iter().enumerate()
+        args.iter()
+            .enumerate()
             .map(|(index, expr)| expr.clone().alias(format!("v{index}")))
             .collect(),
     );
@@ -4122,9 +4735,11 @@ fn non_null_argument_tuples(args: &[Expr]) -> Expr {
 /// Count distinct argument tuples only when every argument value is non-NULL.
 fn multi_column_distinct_count(args: &[Expr]) -> Expr {
     // A struct made entirely from scalars can still have length one on empty FROM.
-    when(len().eq(0))
-        .then(lit(0_i64))
-        .otherwise(non_null_argument_tuples(args).n_unique().cast(DataType::Int64))
+    when(len().eq(0)).then(lit(0_i64)).otherwise(
+        non_null_argument_tuples(args)
+            .n_unique()
+            .cast(DataType::Int64),
+    )
 }
 
 /// Number of rows where both aggregate operands are non-null.
@@ -4157,17 +4772,29 @@ fn translate_covariance(func: &sqlparser::ast::Function, args: &[Expr]) -> Resul
         } else {
             len()
         };
-        let present = args[0].clone().is_not_null().and(args[1].clone().is_not_null());
-        when(present).then(rows.cast(DataType::Int64)).otherwise(lit(0_i64))
+        let present = args[0]
+            .clone()
+            .is_not_null()
+            .and(args[1].clone().is_not_null());
+        when(present)
+            .then(rows.cast(DataType::Int64))
+            .otherwise(lit(0_i64))
     } else {
         paired_value_count(args)?
     };
     // Two representative pairs preserve the native sample kernel's casts,
     // output dtype and non-finite handling without expanding to the input size.
     let (left, right) = if constant {
-        let left = args[0].clone().map(Ok, |_, field| materialized_output_field(field));
-        let right = args[1].clone().map(Ok, |_, field| materialized_output_field(field));
-        (left.clone().append(left, false), right.clone().append(right, false))
+        let left = args[0]
+            .clone()
+            .map(Ok, |_, field| materialized_output_field(field));
+        let right = args[1]
+            .clone()
+            .map(Ok, |_, field| materialized_output_field(field));
+        (
+            left.clone().append(left, false),
+            right.clone().append(right, false),
+        )
     } else {
         (args[0].clone(), args[1].clone())
     };
@@ -4176,13 +4803,20 @@ fn translate_covariance(func: &sqlparser::ast::Function, args: &[Expr]) -> Resul
         .otherwise(polars_lazy::dsl::cov(left, right, 1)))
 }
 
-
 /// Check if function name is a string-distance helper.
 fn translate_function_is_fuzzy(name: &str) -> bool {
     matches!(
         name,
-        "LEVENSHTEIN" | "EDITDIST3" | "SIMILARITY_SCORE" | "FUZZY_MATCH" | "JARO_WINKLER_SIMILARITY" | "JARO_SIMILARITY" | "DAMERAU_LEVENSHTEIN"
-            | "HAMMING" | "MISMATCHES" | "JACCARD"
+        "LEVENSHTEIN"
+            | "EDITDIST3"
+            | "SIMILARITY_SCORE"
+            | "FUZZY_MATCH"
+            | "JARO_WINKLER_SIMILARITY"
+            | "JARO_SIMILARITY"
+            | "DAMERAU_LEVENSHTEIN"
+            | "HAMMING"
+            | "MISMATCHES"
+            | "JACCARD"
     )
 }
 
@@ -4203,19 +4837,17 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
                     let left = struct_chunked.field_by_name("left")?;
                     let right = struct_chunked.field_by_name("right")?;
                     if !left.dtype().is_string() || !right.dtype().is_string() {
-                        return Ok(
-                            Int64Chunked::full_null(name, column.len()).into_column()
-                        );
+                        return Ok(Int64Chunked::full_null(name, column.len()).into_column());
                     }
                     let left = left.str()?;
                     let right = right.str()?;
-                    let values = left
-                        .iter()
-                        .zip(right.iter())
-                        .map(|(left, right)| match (left, right) {
-                            (Some(left), Some(right)) => Some(levenshtein(left, right)),
-                            _ => None,
-                        });
+                    let values =
+                        left.iter()
+                            .zip(right.iter())
+                            .map(|(left, right)| match (left, right) {
+                                (Some(left), Some(right)) => Some(levenshtein(left, right)),
+                                _ => None,
+                            });
                     Ok(Int64Chunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
@@ -4238,10 +4870,14 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
                     if !left.dtype().is_string() || !right.dtype().is_string() {
                         return Ok(Int64Chunked::full_null(name, column.len()).into_column());
                     }
-                    let values = left.str()?.iter().zip(right.str()?.iter()).map(|pair| match pair {
-                        (Some(left), Some(right)) => Some(levenshtein_bytes(left, right)),
-                        _ => None,
-                    });
+                    let values =
+                        left.str()?
+                            .iter()
+                            .zip(right.str()?.iter())
+                            .map(|pair| match pair {
+                                (Some(left), Some(right)) => Some(levenshtein_bytes(left, right)),
+                                _ => None,
+                            });
                     Ok(Int64Chunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
@@ -4260,10 +4896,16 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
                     let pair = column.struct_()?;
                     let left = pair.field_by_name("left")?;
                     let right = pair.field_by_name("right")?;
-                    let values = left.str()?.iter().zip(right.str()?.iter()).map(|pair| match pair {
-                        (Some(left), Some(right)) => i64::try_from(strsim::damerau_levenshtein(left, right)).ok(),
-                        _ => None,
-                    });
+                    let values =
+                        left.str()?
+                            .iter()
+                            .zip(right.str()?.iter())
+                            .map(|pair| match pair {
+                                (Some(left), Some(right)) => {
+                                    i64::try_from(strsim::damerau_levenshtein(left, right)).ok()
+                                }
+                                _ => None,
+                            });
                     Ok(Int64Chunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
@@ -4294,12 +4936,15 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
                                 }
                                 if left.len() != right.len() {
                                     return Err(PolarsError::ComputeError(
-                                        "Mismatch Function: Strings must be of equal length!".into(),
+                                        "Mismatch Function: Strings must be of equal length!"
+                                            .into(),
                                     ));
                                 }
                                 out.push(Some(
-                                    left.bytes().zip(right.bytes()).filter(|(left, right)| left != right).count()
-                                        as i64,
+                                    left.bytes()
+                                        .zip(right.bytes())
+                                        .filter(|(left, right)| left != right)
+                                        .count() as i64,
                                 ));
                             }
                             _ => out.push(None),
@@ -4334,7 +4979,8 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
                                     ));
                                 }
                                 let left: std::collections::HashSet<char> = left.chars().collect();
-                                let right: std::collections::HashSet<char> = right.chars().collect();
+                                let right: std::collections::HashSet<char> =
+                                    right.chars().collect();
                                 let intersection = left.intersection(&right).count() as f64;
                                 let union = left.union(&right).count() as f64;
                                 out.push(Some(intersection / union));
@@ -4361,12 +5007,16 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
                     let pair = column.struct_()?;
                     let left = pair.field_by_name("left")?;
                     let right = pair.field_by_name("right")?;
-                    let values = left.str()?.iter().zip(right.str()?.iter()).map(|pair| match pair {
-                        (Some(left), Some(right)) => {
-                            Some(crate::adapters::jaro_similarity(left, right, winkler))
-                        }
-                        _ => None,
-                    });
+                    let values =
+                        left.str()?
+                            .iter()
+                            .zip(right.str()?.iter())
+                            .map(|pair| match pair {
+                                (Some(left), Some(right)) => {
+                                    Some(crate::adapters::jaro_similarity(left, right, winkler))
+                                }
+                                _ => None,
+                            });
                     Ok(Float64Chunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Float64)),
@@ -4385,26 +5035,24 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
                     let left = struct_chunked.field_by_name("left")?;
                     let right = struct_chunked.field_by_name("right")?;
                     if !left.dtype().is_string() || !right.dtype().is_string() {
-                        return Ok(
-                            Float64Chunked::full_null(name, column.len()).into_column()
-                        );
+                        return Ok(Float64Chunked::full_null(name, column.len()).into_column());
                     }
                     let left = left.str()?;
                     let right = right.str()?;
-                    let values = left
-                        .iter()
-                        .zip(right.iter())
-                        .map(|(left, right)| match (left, right) {
-                            (Some(left), Some(right)) => {
-                                let longest = left.chars().count().max(right.chars().count());
-                                Some(if longest == 0 {
-                                    1.0
-                                } else {
-                                    1.0 - levenshtein(left, right) as f64 / longest as f64
-                                })
-                            }
-                            _ => None,
-                        });
+                    let values =
+                        left.iter()
+                            .zip(right.iter())
+                            .map(|(left, right)| match (left, right) {
+                                (Some(left), Some(right)) => {
+                                    let longest = left.chars().count().max(right.chars().count());
+                                    Some(if longest == 0 {
+                                        1.0
+                                    } else {
+                                        1.0 - levenshtein(left, right) as f64 / longest as f64
+                                    })
+                                }
+                                _ => None,
+                            });
                     Ok(Float64Chunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Float64)),
@@ -4468,7 +5116,11 @@ fn translate_function_fuzzy(name: &str, args: &[Expr]) -> Result<Expr> {
 fn list_select_or_where(values: Expr, other: Expr, by_mask: bool) -> Expr {
     let other = nullable_list_input(other)
         .list()
-        .eval(polars_lazy::dsl::element().cast(if by_mask { DataType::Boolean } else { DataType::Int64 }));
+        .eval(polars_lazy::dsl::element().cast(if by_mask {
+            DataType::Boolean
+        } else {
+            DataType::Int64
+        }));
     nullable_list_input(values).map_many(
         move |columns| {
             use polars_core::utils::arrow::array::ValueSize;
@@ -4606,11 +5258,23 @@ pub(crate) fn duckdb_hash_value(value: &AnyValue<'_>) -> PolarsResult<u64> {
         AnyValue::Int128(value) => duckdb_hash_u128(*value as u128),
         AnyValue::UInt128(value) => duckdb_hash_u128(*value),
         AnyValue::Float32(value) => {
-            let value = if *value == 0.0 { 0.0 } else if value.is_nan() { f32::NAN } else { *value };
+            let value = if *value == 0.0 {
+                0.0
+            } else if value.is_nan() {
+                f32::NAN
+            } else {
+                *value
+            };
             duckdb_murmur64(u64::from(value.to_bits()))
         }
         AnyValue::Float64(value) => {
-            let value = if *value == 0.0 { 0.0 } else if value.is_nan() { f64::NAN } else { *value };
+            let value = if *value == 0.0 {
+                0.0
+            } else if value.is_nan() {
+                f64::NAN
+            } else {
+                *value
+            };
             duckdb_murmur64(value.to_bits())
         }
         AnyValue::String(value) => duckdb_hash_bytes(value.as_bytes()),
@@ -4690,11 +5354,13 @@ fn any_date_days(value: &AnyValue<'_>) -> Option<i64> {
 
 fn any_timestamp_micros(value: &AnyValue<'_>) -> Option<i64> {
     match value {
-        AnyValue::Datetime(value, unit, _) | AnyValue::DatetimeOwned(value, unit, _) => Some(match unit {
-            TimeUnit::Milliseconds => value.saturating_mul(1_000),
-            TimeUnit::Microseconds => *value,
-            TimeUnit::Nanoseconds => value / 1_000,
-        }),
+        AnyValue::Datetime(value, unit, _) | AnyValue::DatetimeOwned(value, unit, _) => {
+            Some(match unit {
+                TimeUnit::Milliseconds => value.saturating_mul(1_000),
+                TimeUnit::Microseconds => *value,
+                TimeUnit::Nanoseconds => value / 1_000,
+            })
+        }
         AnyValue::Date(days) => Some(i64::from(*days) * MICROS_PER_DAY),
         _ => None,
     }
@@ -4738,15 +5404,28 @@ fn make_number_nice_i128(input: i128, step: i128) -> i128 {
     }
     let two_value = round_to_number_i128(input, two, false);
     let five_value = round_to_number_i128(input, five, false);
-    if (input - two_value).abs() < (input - five_value).abs() { two_value } else { five_value }
+    if (input - two_value).abs() < (input - five_value).abs() {
+        two_value
+    } else {
+        five_value
+    }
 }
 
-pub(crate) fn equi_width_bins_integer(min: i64, max: i64, bins: i64, nice: bool) -> PolarsResult<Vec<i64>> {
+pub(crate) fn equi_width_bins_integer(
+    min: i64,
+    max: i64,
+    bins: i64,
+    nice: bool,
+) -> PolarsResult<Vec<i64>> {
     if bins <= 0 {
-        return Err(PolarsError::ComputeError("Invalid input for bin function - there must be > 0 bins".into()));
+        return Err(PolarsError::ComputeError(
+            "Invalid input for bin function - there must be > 0 bins".into(),
+        ));
     }
     if max < min {
-        return Err(PolarsError::ComputeError("Invalid input for bin function - max value is smaller than min value".into()));
+        return Err(PolarsError::ComputeError(
+            "Invalid input for bin function - max value is smaller than min value".into(),
+        ));
     }
     if max == min {
         return Ok(vec![min]);
@@ -4773,8 +5452,9 @@ pub(crate) fn equi_width_bins_integer(min: i64, max: i64, bins: i64, nice: bool)
     let mut result: Vec<i64> = Vec::new();
     let mut boundary = max;
     while boundary > min {
-        let real = i64::try_from(boundary / FACTOR)
-            .map_err(|_| PolarsError::ComputeError("EQUI_WIDTH_BINS boundary is out of range".into()))?;
+        let real = i64::try_from(boundary / FACTOR).map_err(|_| {
+            PolarsError::ComputeError("EQUI_WIDTH_BINS boundary is out of range".into())
+        })?;
         if !result.is_empty() {
             if real < input_min || result.len() as u64 >= bins {
                 break;
@@ -4806,8 +5486,16 @@ fn previous_power_of_ten_f64(input: f64) -> f64 {
 }
 
 fn round_to_number_f64(input: f64, number: f64, ceiling: bool) -> f64 {
-    let result = if ceiling { (input / number).ceil() * number } else { (input / number).round() * number };
-    if result.is_finite() { result } else { input }
+    let result = if ceiling {
+        (input / number).ceil() * number
+    } else {
+        (input / number).round() * number
+    };
+    if result.is_finite() {
+        result
+    } else {
+        input
+    }
 }
 
 fn make_number_nice_f64(input: f64, step: f64) -> f64 {
@@ -4825,12 +5513,23 @@ fn make_number_nice_f64(input: f64, step: f64) -> f64 {
     }
     let two_value = round_to_number_f64(input, two, false);
     let five_value = round_to_number_f64(input, five, false);
-    if (input - two_value).abs() < (input - five_value).abs() { two_value } else { five_value }
+    if (input - two_value).abs() < (input - five_value).abs() {
+        two_value
+    } else {
+        five_value
+    }
 }
 
-pub(crate) fn equi_width_bins_double(min: f64, input_max: f64, bins: i64, nice: bool) -> PolarsResult<Vec<f64>> {
+pub(crate) fn equi_width_bins_double(
+    min: f64,
+    input_max: f64,
+    bins: i64,
+    nice: bool,
+) -> PolarsResult<Vec<f64>> {
     if bins <= 0 {
-        return Err(PolarsError::ComputeError("Invalid input for bin function - there must be > 0 bins".into()));
+        return Err(PolarsError::ComputeError(
+            "Invalid input for bin function - there must be > 0 bins".into(),
+        ));
     }
     if !min.is_finite() || !input_max.is_finite() {
         return Err(PolarsError::ComputeError(
@@ -4838,7 +5537,9 @@ pub(crate) fn equi_width_bins_double(min: f64, input_max: f64, bins: i64, nice: 
         ));
     }
     if input_max < min {
-        return Err(PolarsError::ComputeError("Invalid input for bin function - max value is smaller than min value".into()));
+        return Err(PolarsError::ComputeError(
+            "Invalid input for bin function - max value is smaller than min value".into(),
+        ));
     }
     if input_max == min {
         return Ok(vec![min]);
@@ -4897,12 +5598,24 @@ struct TimestampStep {
 fn timestamp_components(micros: i64) -> Option<(i32, u32, u32, u32, u32, u32, u32)> {
     use chrono::{Datelike as _, Timelike as _};
     let moment = chrono::DateTime::from_timestamp_micros(micros)?.naive_utc();
-    Some((moment.year(), moment.month(), moment.day(), moment.hour(), moment.minute(), moment.second(), moment.nanosecond() / 1_000))
+    Some((
+        moment.year(),
+        moment.month(),
+        moment.day(),
+        moment.hour(),
+        moment.minute(),
+        moment.second(),
+        moment.nanosecond() / 1_000,
+    ))
 }
 
 fn days_in_month(year: i32, month: u32) -> Option<u32> {
     use chrono::Datelike as _;
-    let (next_year, next_month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
     let first = chrono::NaiveDate::from_ymd_opt(next_year, next_month, 1)?;
     let last = first.checked_sub_days(chrono::Days::new(1))?;
     Some(last.day())
@@ -4924,7 +5637,12 @@ fn subtract_timestamp_step(micros: i64, step: TimestampStep) -> Option<i64> {
     let mut time = moment.time();
     if step.months != 0 {
         date = subtract_months(date, step.months)?;
-        time = chrono::NaiveTime::from_hms_micro_opt(time.hour(), time.minute(), time.second(), time.nanosecond() / 1_000)?;
+        time = chrono::NaiveTime::from_hms_micro_opt(
+            time.hour(),
+            time.minute(),
+            time.second(),
+            time.nanosecond() / 1_000,
+        )?;
     }
     let moment = date.and_time(time);
     let moment = moment.checked_sub_signed(chrono::Duration::days(i64::from(step.days)))?;
@@ -4970,10 +5688,15 @@ fn make_timestamp_nice(
     use chrono::Timelike as _;
     let mut date = chrono::NaiveDate::from_ymd_opt(year, month, day)?;
     let mut time = chrono::NaiveTime::from_hms_micro_opt(hour, minute, second, micros)?;
-    let time_present = time.hour() != 0 || time.minute() != 0 || time.second() != 0 || time.nanosecond() != 0;
+    let time_present =
+        time.hour() != 0 || time.minute() != 0 || time.second() != 0 || time.nanosecond() != 0;
     if step.months >= 12 {
         if day > 1 || time_present {
-            let (next_year, next_month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+            let (next_year, next_month) = if month == 12 {
+                (year + 1, 1)
+            } else {
+                (year, month + 1)
+            };
             date = chrono::NaiveDate::from_ymd_opt(next_year, next_month, 1)?;
             time = chrono::NaiveTime::MIN;
         }
@@ -4984,32 +5707,48 @@ fn make_timestamp_nice(
         }
     } else if step.days > 0 || step.micros >= MICROS_PER_HOUR {
         if time.minute() != 0 || time.second() != 0 || time.nanosecond() != 0 {
-            let moment = date.and_time(time).checked_add_signed(chrono::Duration::hours(1))?;
+            let moment = date
+                .and_time(time)
+                .checked_add_signed(chrono::Duration::hours(1))?;
             date = moment.date();
             time = chrono::NaiveTime::from_hms_opt(moment.hour(), 0, 0)?;
         }
     } else if step.micros >= MICROS_PER_MINUTE {
         if time.second() != 0 || time.nanosecond() != 0 {
-            let moment = date.and_time(time).checked_add_signed(chrono::Duration::minutes(1))?;
+            let moment = date
+                .and_time(time)
+                .checked_add_signed(chrono::Duration::minutes(1))?;
             date = moment.date();
             time = chrono::NaiveTime::from_hms_opt(moment.hour(), moment.minute(), 0)?;
         }
     } else if step.micros >= MICROS_PER_SECOND {
         if time.nanosecond() != 0 {
-            let moment = date.and_time(time).checked_add_signed(chrono::Duration::seconds(1))?;
+            let moment = date
+                .and_time(time)
+                .checked_add_signed(chrono::Duration::seconds(1))?;
             date = moment.date();
-            time = chrono::NaiveTime::from_hms_opt(moment.hour(), moment.minute(), moment.second())?;
+            time =
+                chrono::NaiveTime::from_hms_opt(moment.hour(), moment.minute(), moment.second())?;
         }
     }
     date.and_time(time).and_utc().timestamp_micros().into()
 }
 
-fn equi_width_bins_timestamp(min: i64, input_max: i64, bins: i64, nice: bool) -> PolarsResult<Vec<i64>> {
+fn equi_width_bins_timestamp(
+    min: i64,
+    input_max: i64,
+    bins: i64,
+    nice: bool,
+) -> PolarsResult<Vec<i64>> {
     if bins <= 0 {
-        return Err(PolarsError::ComputeError("Invalid input for bin function - there must be > 0 bins".into()));
+        return Err(PolarsError::ComputeError(
+            "Invalid input for bin function - there must be > 0 bins".into(),
+        ));
     }
     if input_max < min {
-        return Err(PolarsError::ComputeError("Invalid input for bin function - max value is smaller than min value".into()));
+        return Err(PolarsError::ComputeError(
+            "Invalid input for bin function - max value is smaller than min value".into(),
+        ));
     }
     if input_max == min {
         return Ok(vec![min]);
@@ -5018,15 +5757,21 @@ fn equi_width_bins_timestamp(min: i64, input_max: i64, bins: i64, nice: bool) ->
         return equi_width_bins_integer(min, input_max, bins, false);
     }
     let (min_year, min_month, min_day, min_hour, min_minute, min_second, min_micros) =
-        timestamp_components(min).ok_or_else(|| PolarsError::ComputeError("equi_width_bins timestamp is out of range".into()))?;
+        timestamp_components(min).ok_or_else(|| {
+            PolarsError::ComputeError("equi_width_bins timestamp is out of range".into())
+        })?;
     let (max_year, max_month, max_day, max_hour, max_minute, max_second, max_micros) =
-        timestamp_components(input_max).ok_or_else(|| PolarsError::ComputeError("equi_width_bins timestamp is out of range".into()))?;
-    let diff_months = (i64::from(max_year) - i64::from(min_year)) * 12 + i64::from(max_month) - i64::from(min_month);
+        timestamp_components(input_max).ok_or_else(|| {
+            PolarsError::ComputeError("equi_width_bins timestamp is out of range".into())
+        })?;
+    let diff_months = (i64::from(max_year) - i64::from(min_year)) * 12 + i64::from(max_month)
+        - i64::from(min_month);
     let diff_days = i64::from(max_day) - i64::from(min_day);
     let diff_micros = (i64::from(max_hour) - i64::from(min_hour)) * MICROS_PER_HOUR
         + (i64::from(max_minute) - i64::from(min_minute)) * MICROS_PER_MINUTE
         + (i64::from(max_second) - i64::from(min_second)) * MICROS_PER_SECOND
-        + i64::from(max_micros) - i64::from(min_micros);
+        + i64::from(max_micros)
+        - i64::from(min_micros);
     let bins_f = bins as f64;
     let step_months = diff_months as f64 / bins_f;
     let mut step_days = diff_days as f64 / bins_f;
@@ -5042,15 +5787,23 @@ fn equi_width_bins_timestamp(min: i64, input_max: i64, bins: i64, nice: bool) ->
         days: step_days as i32,
         micros: step_micros as i64,
     });
-    let mut max = make_timestamp_nice(max_year, max_month, max_day, max_hour, max_minute, max_second, max_micros, step)
-        .ok_or_else(|| PolarsError::ComputeError("equi_width_bins timestamp is out of range".into()))?;
+    let mut max = make_timestamp_nice(
+        max_year, max_month, max_day, max_hour, max_minute, max_second, max_micros, step,
+    )
+    .ok_or_else(|| PolarsError::ComputeError("equi_width_bins timestamp is out of range".into()))?;
     if step.months <= 0 && step.days <= 0 && step.micros <= 0 {
-        step = TimestampStep { months: 0, days: 0, micros: 1 };
+        step = TimestampStep {
+            months: 0,
+            days: 0,
+            micros: 1,
+        };
     }
     let mut result = Vec::new();
     while max >= min && (result.len() as i64) < bins {
         result.push(max);
-        let Some(next) = subtract_timestamp_step(max, step) else { break; };
+        let Some(next) = subtract_timestamp_step(max, step) else {
+            break;
+        };
         max = next;
     }
     result.reverse();
@@ -5073,10 +5826,13 @@ fn equi_width_bins_date(min: i64, input_max: i64, bins: i64, nice: bool) -> Pola
         .into_iter()
         .map(|micros| {
             let date = chrono::DateTime::from_timestamp_micros(micros)
-                .ok_or_else(|| PolarsError::ComputeError("equi_width_bins date is out of range".into()))?
+                .ok_or_else(|| {
+                    PolarsError::ComputeError("equi_width_bins date is out of range".into())
+                })?
                 .date_naive();
-            i32::try_from(date.signed_duration_since(epoch_date()).num_days())
-                .map_err(|_| PolarsError::ComputeError("equi_width_bins date is out of range".into()))
+            i32::try_from(date.signed_duration_since(epoch_date()).num_days()).map_err(|_| {
+                PolarsError::ComputeError("equi_width_bins date is out of range".into())
+            })
         })
         .collect()
 }
@@ -5084,12 +5840,15 @@ fn equi_width_bins_date(min: i64, input_max: i64, bins: i64, nice: bool) -> Pola
 fn substring_grapheme_value(text: &str, offset: i64, length: i64) -> String {
     use unicode_segmentation::UnicodeSegmentation as _;
     let input_size = i64::try_from(text.len()).unwrap_or(i64::MAX);
-    let Some((start, end)) = substring_start_end(input_size, offset, length) else { return String::new(); };
+    let Some((start, end)) = substring_start_end(input_size, offset, length) else {
+        return String::new();
+    };
     let ascii_end = usize::try_from((end + 1).min(input_size)).unwrap_or(0);
     if text.as_bytes()[..ascii_end.min(text.len())].is_ascii() {
         let start = usize::try_from(start.clamp(0, input_size)).unwrap_or(0);
         let end = usize::try_from(end.clamp(0, input_size)).unwrap_or(0);
-        return String::from_utf8_lossy(&text.as_bytes()[start.min(end)..end.max(start)]).into_owned();
+        return String::from_utf8_lossy(&text.as_bytes()[start.min(end)..end.max(start)])
+            .into_owned();
     }
     let (start, end) = if offset < 0 {
         let characters = i64::try_from(text.graphemes(true).count()).unwrap_or(i64::MAX);
@@ -5107,7 +5866,9 @@ fn substring_grapheme_value(text: &str, offset: i64, length: i64) -> String {
             break;
         }
     }
-    let Some(start_pos) = start_pos else { return String::new(); };
+    let Some(start_pos) = start_pos else {
+        return String::new();
+    };
     let end_pos = end_pos.max(start_pos).min(text.len());
     String::from_utf8_lossy(&text.as_bytes()[start_pos..end_pos]).into_owned()
 }
@@ -5157,7 +5918,12 @@ fn sql_substring_grapheme(text: Expr, start: Expr, length: Option<Expr>) -> Expr
                 pair.field_by_name("length")?,
             );
             let mut values = Vec::with_capacity(column.len());
-            for ((text, start), length) in text.str()?.iter().zip(start.i64()?.iter()).zip(length.i64()?.iter()) {
+            for ((text, start), length) in text
+                .str()?
+                .iter()
+                .zip(start.i64()?.iter())
+                .zip(length.i64()?.iter())
+            {
                 let (Some(text), Some(start), Some(length)) = (text, start, length) else {
                     values.push(None);
                     continue;
@@ -5177,16 +5943,29 @@ fn levenshtein_bytes(left: &str, right: &str) -> i64 {
     if left == right {
         return 0;
     }
-    let prefix = left.iter().zip(right.iter()).take_while(|(left, right)| left == right).count();
+    let prefix = left
+        .iter()
+        .zip(right.iter())
+        .take_while(|(left, right)| left == right)
+        .count();
     let left = &left[prefix..];
     let right = &right[prefix..];
-    let suffix = left.iter().rev().zip(right.iter().rev()).take_while(|(left, right)| left == right).count();
+    let suffix = left
+        .iter()
+        .rev()
+        .zip(right.iter().rev())
+        .take_while(|(left, right)| left == right)
+        .count();
     let left = &left[..left.len() - suffix];
     let right = &right[..right.len() - suffix];
     if left.is_empty() || right.is_empty() {
         return left.len().max(right.len()) as i64;
     }
-    let (shorter, longer) = if left.len() <= right.len() { (left, right) } else { (right, left) };
+    let (shorter, longer) = if left.len() <= right.len() {
+        (left, right)
+    } else {
+        (right, left)
+    };
     let mut row: Vec<usize> = (0..=shorter.len()).collect();
     for (i, source) in longer.iter().enumerate() {
         let mut diagonal = row[0];
@@ -5205,13 +5984,22 @@ fn levenshtein(left: &str, right: &str) -> i64 {
         return 0;
     }
     // Equal affixes cannot change unit-cost edit distance. Count bytes only at whole-character boundaries.
-    let prefix_bytes = left.chars().zip(right.chars()).take_while(|(left, right)| left == right)
-        .map(|(character, _)| character.len_utf8()).sum::<usize>();
+    let prefix_bytes = left
+        .chars()
+        .zip(right.chars())
+        .take_while(|(left, right)| left == right)
+        .map(|(character, _)| character.len_utf8())
+        .sum::<usize>();
     let left = &left[prefix_bytes..];
     let right = &right[prefix_bytes..];
     // Trim the suffix after the prefix so overlapping affixes cannot consume a character twice.
-    let suffix_bytes = left.chars().rev().zip(right.chars().rev()).take_while(|(left, right)| left == right)
-        .map(|(character, _)| character.len_utf8()).sum::<usize>();
+    let suffix_bytes = left
+        .chars()
+        .rev()
+        .zip(right.chars().rev())
+        .take_while(|(left, right)| left == right)
+        .map(|(character, _)| character.len_utf8())
+        .sum::<usize>();
     let left = &left[..left.len() - suffix_bytes];
     let right = &right[..right.len() - suffix_bytes];
     let left_len = left.chars().count();
@@ -5483,12 +6271,22 @@ fn byte_length_expr(expr: Expr, multiplier: i64) -> Expr {
     expr.map(
         move |column| {
             let values: Vec<Option<i64>> = if column.dtype() == &DataType::Binary {
-                column.binary()?.iter().map(|value| value.map(|bytes| bytes.len() as i64 * multiplier)).collect()
+                column
+                    .binary()?
+                    .iter()
+                    .map(|value| value.map(|bytes| bytes.len() as i64 * multiplier))
+                    .collect()
             } else {
                 let text = column.as_materialized_series().cast(&DataType::String)?;
-                text.str()?.iter().map(|value| value.map(|text| text.len() as i64 * multiplier)).collect()
+                text.str()?
+                    .iter()
+                    .map(|value| value.map(|text| text.len() as i64 * multiplier))
+                    .collect()
             };
-            Ok(Int64Chunked::from_iter_options(column.name().clone(), values.into_iter()).into_column())
+            Ok(
+                Int64Chunked::from_iter_options(column.name().clone(), values.into_iter())
+                    .into_column(),
+            )
         },
         |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
     )
@@ -5503,7 +6301,11 @@ fn translate_function_string(
     match name {
         "TRANSLATE" => {
             require_args(name, args, 3)?;
-            Ok(sql_translate(args[0].clone(), args[1].clone(), args[2].clone()))
+            Ok(sql_translate(
+                args[0].clone(),
+                args[1].clone(),
+                args[2].clone(),
+            ))
         }
         "INITCAP" => {
             require_args(name, args, 1)?;
@@ -5515,15 +6317,20 @@ fn translate_function_string(
                         .map(|value| {
                             value.map(|text| {
                                 let mut result = String::with_capacity(text.len());
-                                for chunk in text.split_inclusive(|character: char| !character.is_alphanumeric()) {
-                                    let word_end = chunk.char_indices().next_back()
+                                for chunk in text
+                                    .split_inclusive(|character: char| !character.is_alphanumeric())
+                                {
+                                    let word_end = chunk
+                                        .char_indices()
+                                        .next_back()
                                         .filter(|(_, character)| !character.is_alphanumeric())
                                         .map_or(chunk.len(), |(index, _)| index);
                                     let (word, separator) = chunk.split_at(word_end);
                                     if let Some(first) = word.chars().next() {
                                         // Contextual mappings must still see the initial letter (e.g. ΟΣ -> ος).
                                         let lowercase = word.to_lowercase();
-                                        let first_lower_bytes: usize = first.to_lowercase().map(char::len_utf8).sum();
+                                        let first_lower_bytes: usize =
+                                            first.to_lowercase().map(char::len_utf8).sum();
                                         result.extend(first.to_uppercase());
                                         result.push_str(&lowercase[first_lower_bytes..]);
                                     }
@@ -5548,7 +6355,8 @@ fn translate_function_string(
                         .map(|value| {
                             value
                                 .and_then(|count| usize::try_from(count).ok())
-                                .map(|count| checked_string_repeat(" ", count)).transpose()
+                                .map(|count| checked_string_repeat(" ", count))
+                                .transpose()
                         })
                         .collect::<PolarsResult<StringChunked>>()?;
                     Ok(spaces.into_column())
@@ -5561,17 +6369,26 @@ fn translate_function_string(
             let counts = args[1].clone().map(
                 |column| {
                     if !column.dtype().is_integer() && column.dtype() != &DataType::Null {
-                        return Err(PolarsError::SchemaMismatch("REPEAT count must be an integer or NULL".into()));
+                        return Err(PolarsError::SchemaMismatch(
+                            "REPEAT count must be an integer or NULL".into(),
+                        ));
                     }
                     let name = column.name().clone();
-                    let column = column.as_materialized_series().strict_cast(&DataType::Int64)?;
-                    let counts = column.i64()?.iter().map(|count| count.map(|count| count.max(0)));
+                    let column = column
+                        .as_materialized_series()
+                        .strict_cast(&DataType::Int64)?;
+                    let counts = column
+                        .i64()?
+                        .iter()
+                        .map(|count| count.map(|count| count.max(0)));
                     Ok(Int64Chunked::from_iter_options(name, counts).into_column())
                 },
                 |_, field| {
                     let dtype = field.dtype().clone().materialize_unknown(false)?;
                     if !dtype.is_integer() && dtype != DataType::Null {
-                        return Err(PolarsError::SchemaMismatch("REPEAT count must be an integer or NULL".into()));
+                        return Err(PolarsError::SchemaMismatch(
+                            "REPEAT count must be an integer or NULL".into(),
+                        ));
                     }
                     Ok(Field::new(field.name().clone(), DataType::Int64))
                 },
@@ -5580,14 +6397,20 @@ fn translate_function_string(
                 |column| match column.dtype() {
                     DataType::String | DataType::List(_) => Ok(column),
                     DataType::Null => column.cast(&DataType::String),
-                    dtype => Err(PolarsError::SchemaMismatch(format!("expected String or List type, got: {dtype}").into())),
+                    dtype => Err(PolarsError::SchemaMismatch(
+                        format!("expected String or List type, got: {dtype}").into(),
+                    )),
                 },
                 |_, field| {
                     let dtype = field.dtype().clone().materialize_unknown(false)?;
                     match dtype {
-                        DataType::String | DataType::Null => Ok(Field::new(field.name().clone(), DataType::String)),
+                        DataType::String | DataType::Null => {
+                            Ok(Field::new(field.name().clone(), DataType::String))
+                        }
                         DataType::List(_) => Ok(field.clone()),
-                        dtype => Err(PolarsError::SchemaMismatch(format!("expected String or List type, got: {dtype}").into())),
+                        dtype => Err(PolarsError::SchemaMismatch(
+                            format!("expected String or List type, got: {dtype}").into(),
+                        )),
                     }
                 },
             );
@@ -5598,20 +6421,40 @@ fn translate_function_string(
                         return repeat_list_column(&columns[0], counts);
                     }
                     let strings = columns[0].str()?;
-                    let length = if strings.len() == 1 { counts.len() } else { strings.len() };
-                    if (strings.len() != length && strings.len() != 1) || (counts.len() != length && counts.len() != 1) {
-                        return Err(PolarsError::ShapeMismatch("REPEAT arguments must have matching lengths or be scalar".into()));
+                    let length = if strings.len() == 1 {
+                        counts.len()
+                    } else {
+                        strings.len()
+                    };
+                    if (strings.len() != length && strings.len() != 1)
+                        || (counts.len() != length && counts.len() != 1)
+                    {
+                        return Err(PolarsError::ShapeMismatch(
+                            "REPEAT arguments must have matching lengths or be scalar".into(),
+                        ));
                     }
-                    let scalar_text = if strings.len() == 1 { Some(strings.get(0)) } else { None };
-                    let scalar_count = if counts.len() == 1 { Some(counts.get(0)) } else { None };
+                    let scalar_text = if strings.len() == 1 {
+                        Some(strings.get(0))
+                    } else {
+                        None
+                    };
+                    let scalar_count = if counts.len() == 1 {
+                        Some(counts.get(0))
+                    } else {
+                        None
+                    };
                     let mut text_rows = strings.iter();
                     let mut count_rows = counts.iter();
                     let mut repeated = (0..length)
                         .map(|_| {
                             let text = scalar_text.unwrap_or_else(|| text_rows.next().flatten());
                             let count = scalar_count.unwrap_or_else(|| count_rows.next().flatten());
-                            let (Some(text), Some(count)) = (text, count) else { return Ok(None); };
-                            let count = usize::try_from(count).map_err(|_| PolarsError::ComputeError("REPEAT count is too large".into()))?;
+                            let (Some(text), Some(count)) = (text, count) else {
+                                return Ok(None);
+                            };
+                            let count = usize::try_from(count).map_err(|_| {
+                                PolarsError::ComputeError("REPEAT count is too large".into())
+                            })?;
                             checked_string_repeat(text, count).map(Some)
                         })
                         .collect::<PolarsResult<StringChunked>>()?;
@@ -5638,7 +6481,13 @@ fn translate_function_string(
                     let strings = series.str()?;
                     let codes: Int64Chunked = strings
                         .iter()
-                        .map(|value| value.map(|text| text.chars().next().map_or(empty, |character| character as i64)))
+                        .map(|value| {
+                            value.map(|text| {
+                                text.chars()
+                                    .next()
+                                    .map_or(empty, |character| character as i64)
+                            })
+                        })
                         .collect();
                     Ok(codes.into_column())
                 },
@@ -5685,7 +6534,11 @@ fn translate_function_string(
                 .then(text.clone().str().len_chars().cast(DataType::Int64) + count.clone())
                 .otherwise(count.clone())
                 .clip_min(lit(0_i64));
-            let offset = if name == "LEFT" { lit(0_i64) } else { length.clone() * lit(-1_i64) };
+            let offset = if name == "LEFT" {
+                lit(0_i64)
+            } else {
+                length.clone() * lit(-1_i64)
+            };
             let selected = text.str().slice(offset, length);
             Ok(when(count.is_null())
                 .then(lit(NULL).cast(DataType::String))
@@ -5701,11 +6554,15 @@ fn translate_function_string(
         }
         "STARTS_WITH" => {
             require_args(name, args, 2)?;
-            Ok(string_pattern_input(args[0].clone()).str().starts_with(args[1].clone()))
+            Ok(string_pattern_input(args[0].clone())
+                .str()
+                .starts_with(args[1].clone()))
         }
         "ENDS_WITH" => {
             require_args(name, args, 2)?;
-            Ok(string_pattern_input(args[0].clone()).str().ends_with(args[1].clone()))
+            Ok(string_pattern_input(args[0].clone())
+                .str()
+                .ends_with(args[1].clone()))
         }
         "CONTAINS" => {
             require_args(name, args, 2)?;
@@ -5713,31 +6570,44 @@ fn translate_function_string(
                 |column| match column.dtype() {
                     DataType::String | DataType::List(_) => Ok(column),
                     DataType::Null => column.cast(&DataType::String),
-                    dtype => Err(PolarsError::SchemaMismatch(format!("CONTAINS expects a String or List, got: {dtype}").into())),
+                    dtype => Err(PolarsError::SchemaMismatch(
+                        format!("CONTAINS expects a String or List, got: {dtype}").into(),
+                    )),
                 },
                 |_, field| {
                     let dtype = field.dtype().clone().materialize_unknown(false)?;
                     match dtype {
-                        DataType::String | DataType::Null => Ok(Field::new(field.name().clone(), DataType::String)),
+                        DataType::String | DataType::Null => {
+                            Ok(Field::new(field.name().clone(), DataType::String))
+                        }
                         DataType::List(_) => Ok(field.clone()),
-                        dtype => Err(PolarsError::SchemaMismatch(format!("CONTAINS expects a String or List, got: {dtype}").into())),
+                        dtype => Err(PolarsError::SchemaMismatch(
+                            format!("CONTAINS expects a String or List, got: {dtype}").into(),
+                        )),
                     }
                 },
             );
             Ok(source.map_many(
                 |columns| {
                     if matches!(columns[0].dtype(), DataType::List(_)) {
-                        let element = list_position_element_dtype(columns[0].dtype(), columns[1].dtype())?;
+                        let element =
+                            list_position_element_dtype(columns[0].dtype(), columns[1].dtype())?;
                         let list = columns[0].cast(&DataType::List(Box::new(element.clone())))?;
                         let needle = columns[1].cast(&element)?;
-                        let mut result = polars::prelude::is_in(needle.as_materialized_series(), list.as_materialized_series(), false)?;
+                        let mut result = polars::prelude::is_in(
+                            needle.as_materialized_series(),
+                            list.as_materialized_series(),
+                            false,
+                        )?;
                         result.rename(columns[0].name().clone());
                         return Ok(result.into_column());
                     }
                     let strings = columns[0].str()?;
                     let pattern = columns[1].cast(&DataType::String)?;
                     if strings.is_empty() || pattern.is_empty() {
-                        return Ok(BooleanChunked::full_null(columns[0].name().clone(), 0).into_column());
+                        return Ok(
+                            BooleanChunked::full_null(columns[0].name().clone(), 0).into_column()
+                        );
                     }
                     let mut result = strings.contains_chunked(pattern.str()?, true, false)?;
                     result.rename(columns[0].name().clone());
@@ -5791,7 +6661,11 @@ fn translate_function_string(
                     actual: args.len(),
                 });
             }
-            Ok(trim_string(args[0].clone(), args.get(1).cloned(), Some(&sqlparser::ast::TrimWhereField::Leading)))
+            Ok(trim_string(
+                args[0].clone(),
+                args.get(1).cloned(),
+                Some(&sqlparser::ast::TrimWhereField::Leading),
+            ))
         }
         "RTRIM" => {
             if args.is_empty() || args.len() > 2 {
@@ -5801,7 +6675,11 @@ fn translate_function_string(
                     actual: args.len(),
                 });
             }
-            Ok(trim_string(args[0].clone(), args.get(1).cloned(), Some(&sqlparser::ast::TrimWhereField::Trailing)))
+            Ok(trim_string(
+                args[0].clone(),
+                args.get(1).cloned(),
+                Some(&sqlparser::ast::TrimWhereField::Trailing),
+            ))
         }
         "REPLACE" => {
             require_args(name, args, 3)?;
@@ -5809,23 +6687,31 @@ fn translate_function_string(
                 string_pattern_input(args[0].clone()).alias("text"),
                 string_pattern_input(args[1].clone()).alias("needle"),
                 string_pattern_input(args[2].clone()).alias("replacement"),
-            ]).map(
+            ])
+            .map(
                 |column| {
                     let name = column.name().clone();
                     let fields = column.struct_()?;
                     let text = fields.field_by_name("text")?;
                     let needle = fields.field_by_name("needle")?;
                     let replacement = fields.field_by_name("replacement")?;
-                    let mut replaced: StringChunked = text.str()?.iter()
+                    let mut replaced: StringChunked = text
+                        .str()?
+                        .iter()
                         .zip(needle.str()?.iter())
                         .zip(replacement.str()?.iter())
-                        .map(|((text, needle), replacement)| match (text, needle, replacement) {
-                            (Some(text), Some(needle), Some(replacement)) => Some(
-                                if needle.is_empty() { text.to_owned() }
-                                else { text.replace(needle, replacement) }
-                            ),
-                            _ => None,
-                        })
+                        .map(
+                            |((text, needle), replacement)| match (text, needle, replacement) {
+                                (Some(text), Some(needle), Some(replacement)) => {
+                                    Some(if needle.is_empty() {
+                                        text.to_owned()
+                                    } else {
+                                        text.replace(needle, replacement)
+                                    })
+                                }
+                                _ => None,
+                            },
+                        )
                         .collect();
                     replaced.rename(name);
                     Ok(replaced.into_column())
@@ -5836,7 +6722,11 @@ fn translate_function_string(
         "SUBSTRING_INDEX" => {
             require_args(name, args, 3)?;
             let delimiter = sql_string_literal(func, 1, "SUBSTRING_INDEX")?;
-            Ok(sql_substring_index(args[0].clone(), delimiter, args[2].clone()))
+            Ok(sql_substring_index(
+                args[0].clone(),
+                delimiter,
+                args[2].clone(),
+            ))
         }
         "SUBSTRING_GRAPHEME" => {
             if args.len() != 2 && args.len() != 3 {
@@ -5847,7 +6737,11 @@ fn translate_function_string(
                 });
             }
             let length = args.get(2).cloned();
-            Ok(sql_substring_grapheme(args[0].clone(), args[1].clone(), length))
+            Ok(sql_substring_grapheme(
+                args[0].clone(),
+                args[1].clone(),
+                length,
+            ))
         }
         "SUBSTRING" | "SUBSTR" => {
             if args.len() != 2 && args.len() != 3 {
@@ -5884,7 +6778,10 @@ fn translate_function_string(
             let separator = when(separator.clone().is_null())
                 .then(lit(","))
                 .otherwise(separator);
-            let strings = values.clone().list().eval(polars_lazy::dsl::element().cast(DataType::String));
+            let strings = values
+                .clone()
+                .list()
+                .eval(polars_lazy::dsl::element().cast(DataType::String));
             let joined = join_string_lists(strings, separator, true);
             // DuckDB returns NULL when a non-empty list has no non-NULL values.
             let nonempty = values.clone().list().len().gt(lit(0_i64));
@@ -5921,11 +6818,16 @@ fn translate_function_string(
         }
         "LIST_LEN" | "ARRAY_LENGTH" | "ARRAY_SIZE" | "CARDINALITY" => {
             require_args(name, args, 1)?;
-            Ok(nullable_list_input(args[0].clone()).list().len().cast(DataType::Int64))
+            Ok(nullable_list_input(args[0].clone())
+                .list()
+                .len()
+                .cast(DataType::Int64))
         }
         "LIST_CONTAINS" | "ARRAY_CONTAINS" | "LIST_HAS" | "ARRAY_HAS" => {
             require_args(name, args, 2)?;
-            Ok(nullable_list_input(args[0].clone()).list().contains(args[1].clone(), false))
+            Ok(nullable_list_input(args[0].clone())
+                .list()
+                .contains(args[1].clone(), false))
         }
         "ARRAY_RESIZE" | "LIST_RESIZE" => {
             if args.len() < 2 || args.len() > 3 {
@@ -6073,7 +6975,9 @@ fn translate_function_string(
             let mut nulls_last = true;
             if let Some(order) = function_argument_expr(func, 1) {
                 match order {
-                    sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text)) => {
+                    sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(
+                        text,
+                    )) => {
                         descending = match text.to_ascii_uppercase().as_str() {
                             "ASC" | "ASCENDING" | "DEFAULT" | "ORDER_DEFAULT" => false,
                             "DESC" | "DESCENDING" => true,
@@ -6114,7 +7018,8 @@ fn translate_function_string(
                             None => output.append_null(),
                             Some(list) => {
                                 let indices = list.as_ref().arg_sort(sort_options);
-                                let indices = (indices + 1_u32).into_series().cast(&DataType::Int64)?;
+                                let indices =
+                                    (indices + 1_u32).into_series().cast(&DataType::Int64)?;
                                 output.append_opt_series(Some(&indices))?;
                             }
                         }
@@ -6137,7 +7042,11 @@ fn translate_function_string(
                     actual: args.len(),
                 });
             }
-            let nulls_last = if args.len() == 2 { null_order_argument(func, 1, name)? } else { true };
+            let nulls_last = if args.len() == 2 {
+                null_order_argument(func, 1, name)?
+            } else {
+                true
+            };
             Ok(nullable_list_input(args[0].clone()).list().sort(
                 polars::prelude::SortOptions::default()
                     .with_order_descending(true)
@@ -6161,7 +7070,9 @@ fn translate_function_string(
                     Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::Boolean(value))) => {
                         descending = *value;
                     }
-                    Some(sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text))) => {
+                    Some(sqlparser::ast::Expr::Value(
+                        sqlparser::ast::Value::SingleQuotedString(text),
+                    )) => {
                         descending = match text.to_ascii_uppercase().as_str() {
                             "ASC" | "ASCENDING" | "DEFAULT" | "ORDER_DEFAULT" => false,
                             "DESC" | "DESCENDING" => true,
@@ -6190,11 +7101,15 @@ fn translate_function_string(
         }
         "LIST_HEAD" => {
             require_args(name, args, 2)?;
-            Ok(nullable_list_input(args[0].clone()).list().head(args[1].clone()))
+            Ok(nullable_list_input(args[0].clone())
+                .list()
+                .head(args[1].clone()))
         }
         "LIST_TAIL" => {
             require_args(name, args, 2)?;
-            Ok(nullable_list_input(args[0].clone()).list().tail(args[1].clone()))
+            Ok(nullable_list_input(args[0].clone())
+                .list()
+                .tail(args[1].clone()))
         }
         "LIST_DROP_NULLS" | "ARRAY_COMPACT" => {
             require_args(name, args, 1)?;
@@ -6226,21 +7141,38 @@ fn translate_function_string(
         }
         "LIST_SUM" | "ARRAY_SUM" => {
             require_args(name, args, 1)?;
-            Ok(list_sum_expr(nullable_list_input(args[0].clone()), "LIST_SUM"))
+            Ok(list_sum_expr(
+                nullable_list_input(args[0].clone()),
+                "LIST_SUM",
+            ))
         }
         "LIST_PRODUCT" => {
             require_args(name, args, 1)?;
-            Ok(list_product_float_expr(nullable_list_input(args[0].clone())))
+            Ok(list_product_float_expr(nullable_list_input(
+                args[0].clone(),
+            )))
         }
         "LIST_STRING_AGG" | "ARRAY_STRING_AGG" => {
             require_args(name, args, 1)?;
             let list = nullable_list_input(args[0].clone());
-            let nonempty = list.clone().list().drop_nulls().list().len().cast(DataType::Int64).gt(lit(0_i64));
-            Ok(when(nonempty).then(join_string_lists(
-                list.list().drop_nulls().list().eval(polars_lazy::dsl::element().cast(DataType::String)),
-                lit(","),
-                true,
-            )).otherwise(lit(NULL)))
+            let nonempty = list
+                .clone()
+                .list()
+                .drop_nulls()
+                .list()
+                .len()
+                .cast(DataType::Int64)
+                .gt(lit(0_i64));
+            Ok(when(nonempty)
+                .then(join_string_lists(
+                    list.list()
+                        .drop_nulls()
+                        .list()
+                        .eval(polars_lazy::dsl::element().cast(DataType::String)),
+                    lit(","),
+                    true,
+                ))
+                .otherwise(lit(NULL)))
         }
         "LIST_MEAN" | "LIST_AVG" | "ARRAY_AVG" => {
             require_args(name, args, 1)?;
@@ -6280,7 +7212,11 @@ fn translate_function_string(
         }
         "LIST_ANY_VALUE" => {
             require_args(name, args, 1)?;
-            Ok(nullable_list_input(args[0].clone()).list().drop_nulls().list().first())
+            Ok(nullable_list_input(args[0].clone())
+                .list()
+                .drop_nulls()
+                .list()
+                .first())
         }
         "LIST_LAST" | "ARRAY_LAST" => {
             require_args(name, args, 1)?;
@@ -6288,11 +7224,17 @@ fn translate_function_string(
         }
         "LIST_ARG_MIN" => {
             require_args(name, args, 1)?;
-            Ok((nullable_list_input(args[0].clone()).list().arg_min() + lit(1_i64)).cast(DataType::Int64))
+            Ok(
+                (nullable_list_input(args[0].clone()).list().arg_min() + lit(1_i64))
+                    .cast(DataType::Int64),
+            )
         }
         "LIST_ARG_MAX" => {
             require_args(name, args, 1)?;
-            Ok((nullable_list_input(args[0].clone()).list().arg_max() + lit(1_i64)).cast(DataType::Int64))
+            Ok(
+                (nullable_list_input(args[0].clone()).list().arg_max() + lit(1_i64))
+                    .cast(DataType::Int64),
+            )
         }
         "ARRAY_DISTINCT" => {
             require_args(name, args, 1)?;
@@ -6342,7 +7284,11 @@ fn translate_function_string(
             let empty = reference.list().slice(lit(0_i64), lit(0_i64));
             let filled: Vec<Expr> = lists
                 .iter()
-                .map(|list| when(list.clone().is_null()).then(empty.clone()).otherwise(list.clone()))
+                .map(|list| {
+                    when(list.clone().is_null())
+                        .then(empty.clone())
+                        .otherwise(list.clone())
+                })
                 .collect();
             polars_lazy::dsl::concat_list(filled).map_err(|error| {
                 ExpressionError::EvaluationError(format!("{name} failed: {error}"))
@@ -6373,10 +7319,10 @@ fn translate_function_string(
                 .list()
                 .slice(lit(0_i64), position.clone() - lit(1_i64));
             let length = list.clone().list().len();
-            let right = list
-                .clone()
-                .list()
-                .slice(position.clone() - lit(1_i64), length - position + lit(1_i64));
+            let right = list.clone().list().slice(
+                position.clone() - lit(1_i64),
+                length - position + lit(1_i64),
+            );
             let single = polars_lazy::dsl::concat_list([args[2].clone()]).map_err(|error| {
                 ExpressionError::EvaluationError(format!("{name} failed: {error}"))
             })?;
@@ -6398,7 +7344,12 @@ fn translate_function_string(
                     ExpressionError::EvaluationError(format!("{name} failed: {error}"))
                 });
             }
-            Ok(sql_list_append(name, args[0].clone(), args[1].clone(), false))
+            Ok(sql_list_append(
+                name,
+                args[0].clone(),
+                args[1].clone(),
+                false,
+            ))
         }
         "LIST_ZIP" | "ARRAY_ZIP" => {
             if args.is_empty() {
@@ -6408,10 +7359,16 @@ fn translate_function_string(
                     actual: 0,
                 });
             }
-            let list_args: Vec<Expr> = args.iter().map(|arg| nullable_list_input(arg.clone())).collect();
+            let list_args: Vec<Expr> = args
+                .iter()
+                .map(|arg| nullable_list_input(arg.clone()))
+                .collect();
             Ok(list_args[0].clone().map_many(
                 |columns| {
-                    let lists = columns.iter().map(|column| column.list()).collect::<PolarsResult<Vec<_>>>()?;
+                    let lists = columns
+                        .iter()
+                        .map(|column| column.list())
+                        .collect::<PolarsResult<Vec<_>>>()?;
                     let rows = columns.iter().map(Column::len).max().unwrap_or(0);
                     if rows == 0 {
                         let struct_fields: Vec<Field> = columns
@@ -6427,7 +7384,9 @@ fn translate_function_string(
                             })
                             .collect();
                         let dtype = DataType::List(Box::new(DataType::Struct(struct_fields)));
-                        return Ok(Series::new_empty(columns[0].name().clone(), &dtype).into_column());
+                        return Ok(
+                            Series::new_empty(columns[0].name().clone(), &dtype).into_column()
+                        );
                     }
                     let mut output_rows: Vec<Option<Series>> = Vec::with_capacity(rows);
                     for row in 0..rows {
@@ -6444,7 +7403,11 @@ fn translate_function_string(
                         for (index, inner) in inners.iter().enumerate() {
                             let mut values: Vec<AnyValue<'_>> = Vec::with_capacity(width);
                             for offset in 0..width {
-                                values.push(if offset < inner.len() { inner.get(offset)? } else { AnyValue::Null });
+                                values.push(if offset < inner.len() {
+                                    inner.get(offset)?
+                                } else {
+                                    AnyValue::Null
+                                });
                             }
                             fields.push(Series::from_any_values_and_dtype(
                                 format!("{index}").into(),
@@ -6453,7 +7416,8 @@ fn translate_function_string(
                                 false,
                             )?);
                         }
-                        let structs = StructChunked::from_series(PlSmallStr::EMPTY, width, fields.iter())?;
+                        let structs =
+                            StructChunked::from_series(PlSmallStr::EMPTY, width, fields.iter())?;
                         output_rows.push(Some(structs.into_series()));
                     }
                     Ok(ListChunked::from_iter(output_rows).into_column())
@@ -6482,8 +7446,13 @@ fn translate_function_string(
         "ARRAY_POP_BACK" | "ARRAY_POP_FRONT" => {
             require_args(name, args, 1)?;
             let list = nullable_list_input(args[0].clone());
-            let length = (list.clone().list().len().cast(DataType::Int64) - lit(1_i64)).clip_min(lit(0_i64));
-            let offset = if name == "ARRAY_POP_FRONT" { lit(1_i64) } else { lit(0_i64) };
+            let length =
+                (list.clone().list().len().cast(DataType::Int64) - lit(1_i64)).clip_min(lit(0_i64));
+            let offset = if name == "ARRAY_POP_FRONT" {
+                lit(1_i64)
+            } else {
+                lit(0_i64)
+            };
             Ok(list.list().slice(offset, length))
         }
         "ARRAY_APPEND" => {
@@ -6499,7 +7468,12 @@ fn translate_function_string(
                     ExpressionError::EvaluationError(format!("{name} failed: {error}"))
                 });
             }
-            Ok(sql_list_append(name, args[0].clone(), args[1].clone(), false))
+            Ok(sql_list_append(
+                name,
+                args[0].clone(),
+                args[1].clone(),
+                false,
+            ))
         }
         "ARRAY_PREPEND" => {
             require_args(name, args, 2)?;
@@ -6514,7 +7488,12 @@ fn translate_function_string(
                     ExpressionError::EvaluationError(format!("{name} failed: {error}"))
                 });
             }
-            Ok(sql_list_append(name, args[1].clone(), args[0].clone(), true))
+            Ok(sql_list_append(
+                name,
+                args[1].clone(),
+                args[0].clone(),
+                true,
+            ))
         }
         "LIST_BOOL_AND" | "LIST_BOOL_OR" => {
             // Boolean aggregate over list elements: NULL elements are ignored, and an
@@ -6523,7 +7502,11 @@ fn translate_function_string(
             let function = name.to_string();
             let list = nullable_list_input(args[0].clone()).map(
                 move |column| match column.dtype() {
-                    DataType::List(inner) if matches!(**inner, DataType::Boolean | DataType::Null) => Ok(column),
+                    DataType::List(inner)
+                        if matches!(**inner, DataType::Boolean | DataType::Null) =>
+                    {
+                        Ok(column)
+                    }
                     DataType::Null => Ok(column),
                     other => Err(PolarsError::SchemaMismatch(
                         format!("{function} requires a boolean list argument, got: {other}").into(),
@@ -6531,41 +7514,76 @@ fn translate_function_string(
                 },
                 |_, field| Ok(field.clone()),
             );
-            let has_values = list.clone().list().eval(polars_lazy::dsl::element().is_not_null().any(true)).list().first();
+            let has_values = list
+                .clone()
+                .list()
+                .eval(polars_lazy::dsl::element().is_not_null().any(true))
+                .list()
+                .first();
             let aggregate = if name == "LIST_BOOL_AND" {
-                list.list().eval(polars_lazy::dsl::element().cast(DataType::Boolean).all(true)).list().first()
+                list.list()
+                    .eval(
+                        polars_lazy::dsl::element()
+                            .cast(DataType::Boolean)
+                            .all(true),
+                    )
+                    .list()
+                    .first()
             } else {
-                list.list().eval(polars_lazy::dsl::element().cast(DataType::Boolean).any(true)).list().first()
+                list.list()
+                    .eval(
+                        polars_lazy::dsl::element()
+                            .cast(DataType::Boolean)
+                            .any(true),
+                    )
+                    .list()
+                    .first()
             };
             Ok(when(has_values).then(aggregate).otherwise(lit(NULL)))
         }
         "LIST_UNION" | "ARRAY_UNION" => {
             require_args(name, args, 2)?;
-            Ok(sql_list_set(args[0].clone(), args[1].clone(), polars::prelude::SetOperation::Union))
+            Ok(sql_list_set(
+                args[0].clone(),
+                args[1].clone(),
+                polars::prelude::SetOperation::Union,
+            ))
         }
         "LIST_INTERSECT" | "ARRAY_INTERSECT" => {
             require_args(name, args, 2)?;
             let left = nullable_list_input(args[0].clone()).list().drop_nulls();
             let right = nullable_list_input(args[1].clone()).list().drop_nulls();
-            Ok(sql_list_set(left, right, polars::prelude::SetOperation::Intersection)
-                .list()
-                .sort(polars::prelude::SortOptions::default()))
+            Ok(
+                sql_list_set(left, right, polars::prelude::SetOperation::Intersection)
+                    .list()
+                    .sort(polars::prelude::SortOptions::default()),
+            )
         }
         "LIST_DIFFERENCE" | "ARRAY_EXCEPT" => {
             require_args(name, args, 2)?;
-            Ok(sql_list_set(args[0].clone(), args[1].clone(), polars::prelude::SetOperation::Difference))
+            Ok(sql_list_set(
+                args[0].clone(),
+                args[1].clone(),
+                polars::prelude::SetOperation::Difference,
+            ))
         }
         "ARRAY_REMOVE" => {
             require_args(name, args, 2)?;
-            Ok(map_list_binary(args[0].clone(), args[1].clone(),
+            Ok(map_list_binary(
+                args[0].clone(),
+                args[1].clone(),
                 |inner, _| Ok(inner.clone()),
-                |list, value| list.filter(&list.not_equal_missing(value)?).map(Some)))
+                |list, value| list.filter(&list.not_equal_missing(value)?).map(Some),
+            ))
         }
         "LIST_FILL_NULL" | "ARRAY_FILL_NULL" => {
             require_args(name, args, 2)?;
-            Ok(map_list_binary(args[0].clone(), args[1].clone(),
+            Ok(map_list_binary(
+                args[0].clone(),
+                args[1].clone(),
                 polars_core::utils::try_get_supertype,
-                |list, value| list.zip_with(&list.is_not_null(), value).map(Some)))
+                |list, value| list.zip_with(&list.is_not_null(), value).map(Some),
+            ))
         }
         "LIST_REPLACE" | "ARRAY_REPLACE" => {
             require_args(name, args, 3)?;
@@ -6576,13 +7594,18 @@ fn translate_function_string(
                 ));
             }
             let mapping = polars_lazy::dsl::as_struct(vec![
-                args[1].clone().alias("old"), args[2].clone().alias("new"),
+                args[1].clone().alias("old"),
+                args[2].clone().alias("new"),
             ]);
-            Ok(map_list_binary(args[0].clone(), mapping,
+            Ok(map_list_binary(
+                args[0].clone(),
+                mapping,
                 |inner, _| Ok(inner.clone()),
                 |list, mapping| {
                     // Schema probes have zero rows; native replacement expects one mapping row.
-                    if mapping.is_empty() { return Ok(Some(list.clone())); }
+                    if mapping.is_empty() {
+                        return Ok(Some(list.clone()));
+                    }
                     let empty_row = matches!(
                         list.get(0),
                         Ok(polars::prelude::AnyValue::List(values)) if values.is_empty()
@@ -6598,13 +7621,17 @@ fn translate_function_string(
                         return Ok(Some(list.clone()));
                     }
                     let as_mapping = |value: Series| -> PolarsResult<Series> {
-                        if value.dtype().is_list() { Ok(value) }
-                        else { Ok(Series::new(PlSmallStr::EMPTY, [value])) }
+                        if value.dtype().is_list() {
+                            Ok(value)
+                        } else {
+                            Ok(Series::new(PlSmallStr::EMPTY, [value]))
+                        }
                     };
                     let old = as_mapping(mapping.field_by_name("old")?)?;
                     let new = as_mapping(mapping.field_by_name("new")?)?;
                     polars::prelude::replace(list, old.list()?, new.list()?).map(Some)
-                }))
+                },
+            ))
         }
         "LIST_COUNT" | "ARRAY_COUNT" => {
             if args.len() == 1 {
@@ -6620,11 +7647,17 @@ fn translate_function_string(
         }
         "LIST_SYMMETRIC_DIFFERENCE" => {
             require_args(name, args, 2)?;
-            Ok(sql_list_set(args[0].clone(), args[1].clone(), polars::prelude::SetOperation::SymmetricDifference))
+            Ok(sql_list_set(
+                args[0].clone(),
+                args[1].clone(),
+                polars::prelude::SetOperation::SymmetricDifference,
+            ))
         }
         "LIST_SHIFT" | "ARRAY_SHIFT" => {
             require_args(name, args, 2)?;
-            Ok(nullable_list_input(args[0].clone()).list().shift(args[1].clone().strict_cast(DataType::Int64)))
+            Ok(nullable_list_input(args[0].clone())
+                .list()
+                .shift(args[1].clone().strict_cast(DataType::Int64)))
         }
         "ARRAY_RANGE" => {
             if args.len() < 2 || args.len() > 3 {
@@ -6659,9 +7692,19 @@ fn translate_function_string(
             if func.args.get(2).is_none() || function_argument_i64(func, 2).is_some() {
                 if function_argument_i64(func, 2) == Some(0) {
                     // DuckDB returns an empty list for a zero step.
-                    return Ok(polars_lazy::dsl::int_ranges(lit(1_i64), lit(0_i64), lit(1_i64), DataType::Int64));
+                    return Ok(polars_lazy::dsl::int_ranges(
+                        lit(1_i64),
+                        lit(0_i64),
+                        lit(1_i64),
+                        DataType::Int64,
+                    ));
                 }
-                return Ok(polars_lazy::dsl::int_ranges(start, end, step, DataType::Int64));
+                return Ok(polars_lazy::dsl::int_ranges(
+                    start,
+                    end,
+                    step,
+                    DataType::Int64,
+                ));
             }
             Ok(sql_int_ranges_allowing_zero_step(start, end, step, false))
         }
@@ -6682,14 +7725,26 @@ fn translate_function_string(
             if func.args.get(2).is_none() || function_argument_i64(func, 2).is_some() {
                 if function_argument_i64(func, 2) == Some(0) {
                     // DuckDB returns an empty list for a zero step.
-                    return Ok(polars_lazy::dsl::int_ranges(lit(1_i64), lit(0_i64), lit(1_i64), DataType::Int64));
+                    return Ok(polars_lazy::dsl::int_ranges(
+                        lit(1_i64),
+                        lit(0_i64),
+                        lit(1_i64),
+                        DataType::Int64,
+                    ));
                 }
                 // GENERATE_SERIES includes its end; int_ranges excludes it.
                 let direction = match function_argument_i64(func, 2) {
                     Some(step) => lit(i64::from(step > 0) - i64::from(step < 0)),
-                    None => when(step.clone().gt(lit(0_i64))).then(lit(1_i64)).otherwise(lit(-1_i64)),
+                    None => when(step.clone().gt(lit(0_i64)))
+                        .then(lit(1_i64))
+                        .otherwise(lit(-1_i64)),
                 };
-                return Ok(polars_lazy::dsl::int_ranges(start, end + direction, step, DataType::Int64));
+                return Ok(polars_lazy::dsl::int_ranges(
+                    start,
+                    end + direction,
+                    step,
+                    DataType::Int64,
+                ));
             }
             Ok(sql_int_ranges_allowing_zero_step(start, end, step, true))
         }
@@ -6702,8 +7757,12 @@ fn translate_function_string(
                 args[1].clone().map(
                     |column| {
                         let negative = match column.dtype() {
-                            DataType::Float32 => column.f32()?.iter().flatten().any(|value| value < 0.0),
-                            DataType::Float64 => column.f64()?.iter().flatten().any(|value| value < 0.0),
+                            DataType::Float32 => {
+                                column.f32()?.iter().flatten().any(|value| value < 0.0)
+                            }
+                            DataType::Float64 => {
+                                column.f64()?.iter().flatten().any(|value| value < 0.0)
+                            }
                             _ => false,
                         };
                         if negative {
@@ -6727,17 +7786,15 @@ fn translate_function_string(
                 });
             }
             let offset = args.get(2).cloned().unwrap_or_else(|| lit(0_i64));
-            Ok(nullable_list_input(args[0].clone()).list().gather_every(args[1].clone(), offset))
+            Ok(nullable_list_input(args[0].clone())
+                .list()
+                .gather_every(args[1].clone(), offset))
         }
         "LIST_NULL_COUNT" | "ARRAY_NULL_COUNT" => {
             require_args(name, args, 1)?;
             Ok(nullable_list_input(args[0].clone())
                 .list()
-                .eval(
-                    polars_lazy::dsl::element()
-                        .is_null()
-                        .cast(DataType::Int64),
-                )
+                .eval(polars_lazy::dsl::element().is_null().cast(DataType::Int64))
                 .list()
                 .sum()
                 .cast(DataType::Int64))
@@ -6754,7 +7811,12 @@ fn translate_function_string(
             require_args(name, args, 1)?;
             Ok(args[0].clone().map(
                 |column| column.cast(&array_to_list_dtype(column.dtype().clone())?),
-                |_, field| Ok(Field::new(field.name().clone(), array_to_list_dtype(field.dtype().clone().materialize_unknown(false)?)?)),
+                |_, field| {
+                    Ok(Field::new(
+                        field.name().clone(),
+                        array_to_list_dtype(field.dtype().clone().materialize_unknown(false)?)?,
+                    ))
+                },
             ))
         }
         "LIST_TO_ARRAY" => {
@@ -6776,8 +7838,14 @@ fn translate_function_string(
             let aggregate = sql_string_literal(func, 1, name)?.to_ascii_lowercase();
             let list = nullable_list_input(args[0].clone()).list().drop_nulls();
             // DuckDB returns NULL (not zero) when there is no non-NULL value to aggregate.
-            let nonempty = list.clone().list().len().cast(DataType::Int64).gt(lit(0_i64));
-            let aggregate_or_null = |value: Expr| when(nonempty.clone()).then(value).otherwise(lit(NULL));
+            let nonempty = list
+                .clone()
+                .list()
+                .len()
+                .cast(DataType::Int64)
+                .gt(lit(0_i64));
+            let aggregate_or_null =
+                |value: Expr| when(nonempty.clone()).then(value).otherwise(lit(NULL));
             match aggregate.as_str() {
                 "sum" => Ok(when(nonempty.clone()).then(list_sum_expr(list, "LIST_AGGREGATE sum")).otherwise(lit(NULL))),
                 "product" => Ok(when(nonempty.clone()).then(list_product_float_expr(list)).otherwise(lit(NULL))),
@@ -6826,43 +7894,67 @@ fn translate_function_string(
             let indices = nullable_list_input(args[1].clone())
                 .list()
                 .eval(polars_lazy::dsl::element().cast(DataType::Int64));
-            Ok(map_list_binary(args[0].clone(), indices,
+            Ok(map_list_binary(
+                args[0].clone(),
+                indices,
                 |inner, _| Ok(inner.clone()),
                 |list, indices| {
-                    let Some(indices) = indices.list()?.amortized_iter().next().flatten() else { return Ok(None); };
-                    let indices = polars::prelude::convert_and_bound_index(indices.as_ref(), list.len(), true)?;
+                    let Some(indices) = indices.list()?.amortized_iter().next().flatten() else {
+                        return Ok(None);
+                    };
+                    let indices = polars::prelude::convert_and_bound_index(
+                        indices.as_ref(),
+                        list.len(),
+                        true,
+                    )?;
                     list.take(&indices).map(Some)
-                }))
+                },
+            ))
         }
         "LIST_DIFF" | "ARRAY_DIFF" => {
             require_args(name, args, 2)?;
             if let Ok(n) = args[1].extract_i64() {
                 return Ok(nullable_list_input(args[0].clone())
-                    .list().diff(n, polars::series::ops::NullBehavior::Ignore));
+                    .list()
+                    .diff(n, polars::series::ops::NullBehavior::Ignore));
             }
-            Ok(map_list_binary(args[0].clone(), args[1].clone(),
+            Ok(map_list_binary(
+                args[0].clone(),
+                args[1].clone(),
                 |inner, lag| {
                     if !lag.is_integer() && !matches!(lag, DataType::Null) {
-                        return Err(PolarsError::SchemaMismatch("list difference lag must be an integer or NULL".into()));
+                        return Err(PolarsError::SchemaMismatch(
+                            "list difference lag must be an integer or NULL".into(),
+                        ));
                     }
-                    polars::prelude::diff(&Series::new_empty(PlSmallStr::EMPTY, inner), 1,
-                        polars::series::ops::NullBehavior::Ignore).map(|values| values.dtype().clone())
+                    polars::prelude::diff(
+                        &Series::new_empty(PlSmallStr::EMPTY, inner),
+                        1,
+                        polars::series::ops::NullBehavior::Ignore,
+                    )
+                    .map(|values| values.dtype().clone())
                 },
                 |list, lag| {
-                    if lag.is_empty() { return Ok(None); }
+                    if lag.is_empty() {
+                        return Ok(None);
+                    }
                     let lag = lag.strict_cast(&DataType::Int64)?;
-                    let Some(lag) = lag.i64()?.get(0) else { return Ok(None); };
-                    polars::prelude::diff(list, lag, polars::series::ops::NullBehavior::Ignore).map(Some)
-                }))
+                    let Some(lag) = lag.i64()?.get(0) else {
+                        return Ok(None);
+                    };
+                    polars::prelude::diff(list, lag, polars::series::ops::NullBehavior::Ignore)
+                        .map(Some)
+                },
+            ))
         }
         "ARRAY_FLATTEN" => {
             require_args(name, args, 1)?;
-            Ok(nullable_list_input(args[0].clone())
-                .list()
-                .eval(polars_lazy::dsl::element().explode(ExplodeOptions {
+            Ok(nullable_list_input(args[0].clone()).list().eval(
+                polars_lazy::dsl::element().explode(ExplodeOptions {
                     empty_as_null: false,
                     keep_nulls: true,
-                })))
+                }),
+            ))
         }
         "LIST_REVERSE" | "ARRAY_REVERSE" => {
             require_args(name, args, 1)?;
@@ -6875,8 +7967,15 @@ fn translate_function_string(
             Ok(string_pattern_input(args[0].clone()).map(
                 |column| {
                     let text = column.str()?;
-                    let rows: Vec<Option<Vec<u8>>> = text.iter().map(|value| value.map(|text| text.as_bytes().to_vec())).collect();
-                    Ok(BinaryChunked::from_iter_options(column.name().clone(), rows.iter().map(|value| value.as_deref())).into_column())
+                    let rows: Vec<Option<Vec<u8>>> = text
+                        .iter()
+                        .map(|value| value.map(|text| text.as_bytes().to_vec()))
+                        .collect();
+                    Ok(BinaryChunked::from_iter_options(
+                        column.name().clone(),
+                        rows.iter().map(|value| value.as_deref()),
+                    )
+                    .into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Binary)),
             ))
@@ -6887,7 +7986,9 @@ fn translate_function_string(
                 |column| {
                     if column.dtype() == &DataType::String {
                         if column.str()?.iter().flatten().any(|text| !text.is_ascii()) {
-                            return Err(PolarsError::ComputeError("DECODE requires ASCII text or a BLOB".into()));
+                            return Err(PolarsError::ComputeError(
+                                "DECODE requires ASCII text or a BLOB".into(),
+                            ));
                         }
                         return Ok(column);
                     }
@@ -6898,13 +7999,20 @@ fn translate_function_string(
                     let mut values = Vec::with_capacity(binary.len());
                     for value in binary.iter() {
                         values.push(match value {
-                            Some(bytes) => Some(String::from_utf8(bytes.to_vec()).map_err(|error| {
-                                PolarsError::ComputeError(format!("DECODE requires valid UTF-8: {error}").into())
-                            })?),
+                            Some(bytes) => {
+                                Some(String::from_utf8(bytes.to_vec()).map_err(|error| {
+                                    PolarsError::ComputeError(
+                                        format!("DECODE requires valid UTF-8: {error}").into(),
+                                    )
+                                })?)
+                            }
                             None => None,
                         });
                     }
-                    Ok(StringChunked::from_iter_options(column.name().clone(), values.into_iter()).into_column())
+                    Ok(
+                        StringChunked::from_iter_options(column.name().clone(), values.into_iter())
+                            .into_column(),
+                    )
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
             ))
@@ -6919,15 +8027,23 @@ fn translate_function_string(
                     let name = column.name().clone();
                     if column.dtype().is_integer() {
                         let numbers = column.cast(&DataType::Int64)?;
-                        let values = numbers.i64()?.iter().map(|value| value.map(|number| crate::adapters::integer_digits(number, binary)));
+                        let values = numbers.i64()?.iter().map(|value| {
+                            value.map(|number| crate::adapters::integer_digits(number, binary))
+                        });
                         return Ok(StringChunked::from_iter_options(name, values).into_column());
                     }
                     if hex_binary && column.dtype() == &DataType::Binary {
-                        let values = column.binary()?.iter().map(|value| value.map(crate::adapters::hex_encode_bytes));
+                        let values = column
+                            .binary()?
+                            .iter()
+                            .map(|value| value.map(crate::adapters::hex_encode_bytes));
                         return Ok(StringChunked::from_iter_options(name, values).into_column());
                     }
                     let text = column.cast(&DataType::String)?;
-                    let values = text.str()?.iter().map(|value| value.map(|text| crate::adapters::byte_digits(text, binary)));
+                    let values = text
+                        .str()?
+                        .iter()
+                        .map(|value| value.map(|text| crate::adapters::byte_digits(text, binary)));
                     Ok(StringChunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
@@ -6938,7 +8054,10 @@ fn translate_function_string(
             Ok(args[0].clone().strict_cast(DataType::Int64).map(
                 |column| {
                     let name = column.name().clone();
-                    let values = column.i64()?.iter().map(|value| value.map(crate::adapters::format_decimal_bytes));
+                    let values = column
+                        .i64()?
+                        .iter()
+                        .map(|value| value.map(crate::adapters::format_decimal_bytes));
                     Ok(StringChunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
@@ -6952,9 +8071,10 @@ fn translate_function_string(
                     let mut values = Vec::with_capacity(column.len());
                     for value in column.str()?.iter() {
                         match value {
-                            Some(text) => values.push(Some(crate::adapters::parse_formatted_bytes(text).map_err(|detail| {
-                                polars_err!(ComputeError: "{detail}")
-                            })?)),
+                            Some(text) => values.push(Some(
+                                crate::adapters::parse_formatted_bytes(text)
+                                    .map_err(|detail| polars_err!(ComputeError: "{detail}"))?,
+                            )),
                             None => values.push(None),
                         }
                     }
@@ -6968,7 +8088,10 @@ fn translate_function_string(
             Ok(args[0].clone().strict_cast(DataType::Int64).map(
                 |column| {
                     let name = column.name().clone();
-                    let values = column.i64()?.iter().map(|value| value.map(crate::adapters::format_bytes));
+                    let values = column
+                        .i64()?
+                        .iter()
+                        .map(|value| value.map(crate::adapters::format_bytes));
                     Ok(StringChunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
@@ -7004,7 +8127,14 @@ fn translate_function_string(
                             .collect()
                     } else {
                         let text = column.cast(&DataType::String)?;
-                        text.str()?.iter().map(|value| value.map(|text| crate::adapters::base64_encode_bytes(text.as_bytes()))).collect()
+                        text.str()?
+                            .iter()
+                            .map(|value| {
+                                value.map(|text| {
+                                    crate::adapters::base64_encode_bytes(text.as_bytes())
+                                })
+                            })
+                            .collect()
                     };
                     Ok(StringChunked::from_iter_options(name, values.into_iter()).into_column())
                 },
@@ -7110,7 +8240,11 @@ fn translate_function_string(
             let pairs = args.len() / 2;
             Ok(args[0].clone().map_many(
                 move |columns| {
-                    if columns.iter().step_by(2).any(|column| !column.dtype().is_string()) {
+                    if columns
+                        .iter()
+                        .step_by(2)
+                        .any(|column| !column.dtype().is_string())
+                    {
                         return Err(polars::error::PolarsError::ComputeError(
                             "JSON_OBJECT keys must be text".into(),
                         ));
@@ -7129,11 +8263,18 @@ fn translate_function_string(
                                     "JSON_OBJECT keys must not be NULL".into(),
                                 ));
                             };
-                            object.insert(key.to_string(), json_from_any(value_column.get(value_index)?)?);
+                            object.insert(
+                                key.to_string(),
+                                json_from_any(value_column.get(value_index)?)?,
+                            );
                         }
                         rows_values.push(Some(render_json(&serde_json::Value::Object(object))));
                     }
-                    Ok(StringChunked::from_iter_options(columns[0].name().clone(), rows_values.into_iter()).into_column())
+                    Ok(StringChunked::from_iter_options(
+                        columns[0].name().clone(),
+                        rows_values.into_iter(),
+                    )
+                    .into_column())
                 },
                 &args[1..],
                 |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::String)),
@@ -7155,7 +8296,11 @@ fn translate_function_string(
                         }
                         values.push(Some(render_json(&serde_json::Value::Array(items))));
                     }
-                    Ok(StringChunked::from_iter_options(columns[0].name().clone(), values.into_iter()).into_column())
+                    Ok(StringChunked::from_iter_options(
+                        columns[0].name().clone(),
+                        values.into_iter(),
+                    )
+                    .into_column())
                 },
                 &args[1..],
                 |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::String)),
@@ -7210,7 +8355,13 @@ fn translate_function_string(
                     let values: Vec<Option<String>> = column
                         .as_materialized_series()
                         .iter()
-                        .map(|value| if value.is_null() { Ok(None) } else { Ok(Some(render_json(&json_from_any(value)?))) })
+                        .map(|value| {
+                            if value.is_null() {
+                                Ok(None)
+                            } else {
+                                Ok(Some(render_json(&json_from_any(value)?)))
+                            }
+                        })
                         .collect::<polars::error::PolarsResult<Vec<_>>>()?;
                     Ok(StringChunked::from_iter_options(name, values.into_iter()).into_column())
                 },
@@ -7488,7 +8639,11 @@ fn translate_function_string(
             Ok(args[0].clone().map(
                 |column| {
                     let type_name = duckdb_type_name(column.dtype());
-                    Ok(Column::new_scalar(column.name().clone(), Scalar::new(DataType::String, AnyValue::StringOwned(type_name.into())), column.len()))
+                    Ok(Column::new_scalar(
+                        column.name().clone(),
+                        Scalar::new(DataType::String, AnyValue::StringOwned(type_name.into())),
+                        column.len(),
+                    ))
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
             ))
@@ -7526,7 +8681,11 @@ fn translate_function_string(
                         }
                         values.push(Some(hash));
                     }
-                    Ok(UInt64Chunked::from_iter_options(columns[0].name().clone(), values.into_iter()).into_column())
+                    Ok(UInt64Chunked::from_iter_options(
+                        columns[0].name().clone(),
+                        values.into_iter(),
+                    )
+                    .into_column())
                 },
                 &args[1..],
                 |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::UInt64)),
@@ -7545,9 +8704,16 @@ fn translate_function_string(
                             .collect()
                     } else {
                         let text = column.as_materialized_series().cast(&DataType::String)?;
-                        text.str()?.iter().map(|value| value.map(crate::adapters::md5_number)).collect()
+                        text.str()?
+                            .iter()
+                            .map(|value| value.map(crate::adapters::md5_number))
+                            .collect()
                     };
-                    Ok(polars_core::datatypes::UInt128Chunked::from_iter_options(name, values.into_iter()).into_column())
+                    Ok(polars_core::datatypes::UInt128Chunked::from_iter_options(
+                        name,
+                        values.into_iter(),
+                    )
+                    .into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::UInt128)),
             ))
@@ -7591,10 +8757,11 @@ fn translate_function_string(
                 |column| {
                     let name = column.name().clone();
                     use unicode_segmentation::UnicodeSegmentation as _;
-                    let values = column
-                        .str()?
-                        .iter()
-                        .map(|value| value.map(|text| i64::try_from(text.graphemes(true).count()).unwrap_or(i64::MAX)));
+                    let values = column.str()?.iter().map(|value| {
+                        value.map(|text| {
+                            i64::try_from(text.graphemes(true).count()).unwrap_or(i64::MAX)
+                        })
+                    });
                     Ok(Int64Chunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
@@ -7624,7 +8791,9 @@ fn translate_function_string(
                         let take = if count >= 0 {
                             usize::try_from(count).map_or(length, |count| count.min(length))
                         } else {
-                            length.saturating_sub(usize::try_from(count.unsigned_abs()).unwrap_or(length))
+                            length.saturating_sub(
+                                usize::try_from(count.unsigned_abs()).unwrap_or(length),
+                            )
                         };
                         let selected = if keep_left {
                             clusters[..take].concat()
@@ -7646,7 +8815,11 @@ fn translate_function_string(
                     actual: args.len(),
                 });
             }
-            let width = args.get(3).cloned().unwrap_or_else(|| lit(80_i64)).cast(DataType::Int64);
+            let width = args
+                .get(3)
+                .cloned()
+                .unwrap_or_else(|| lit(80_i64))
+                .cast(DataType::Int64);
             Ok(polars_lazy::dsl::as_struct(vec![
                 cast_to_float_trimming_text(args[0].clone()).alias("value"),
                 cast_to_float_trimming_text(args[1].clone()).alias("min"),
@@ -7703,7 +8876,10 @@ fn translate_function_string(
                         }
                         values.push(Some(bar));
                     }
-                    Ok(StringChunked::from_iter_options(column.name().clone(), values.into_iter()).into_column())
+                    Ok(
+                        StringChunked::from_iter_options(column.name().clone(), values.into_iter())
+                            .into_column(),
+                    )
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
             ))
@@ -7844,12 +9020,20 @@ fn translate_function_string(
                         return Err(PolarsError::SchemaMismatch("ERROR expects text".into()));
                     }
                     if column.dtype() == &DataType::Null {
-                        return Ok(Column::new_scalar(name, Scalar::null(DataType::Null), column.len()));
+                        return Ok(Column::new_scalar(
+                            name,
+                            Scalar::null(DataType::Null),
+                            column.len(),
+                        ));
                     }
                     if let Some(text) = column.str()?.iter().flatten().next() {
                         return Err(PolarsError::ComputeError(text.to_string().into()));
                     }
-                    Ok(Column::new_scalar(name, Scalar::null(DataType::Null), column.len()))
+                    Ok(Column::new_scalar(
+                        name,
+                        Scalar::null(DataType::Null),
+                        column.len(),
+                    ))
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Null)),
             ))
@@ -7901,9 +9085,13 @@ fn translate_function_string(
                 move |column| {
                     let name = column.name().clone();
                     if !path_components {
-                        let values = column.str()?.iter().map(|value| value.map(|text| {
-                            crate::adapters::path_last_component(text).unwrap_or_default().to_string()
-                        }));
+                        let values = column.str()?.iter().map(|value| {
+                            value.map(|text| {
+                                crate::adapters::path_last_component(text)
+                                    .unwrap_or_default()
+                                    .to_string()
+                            })
+                        });
                         return Ok(StringChunked::from_iter_options(name, values).into_column());
                     }
                     let lists: PolarsResult<ListChunked> = column
@@ -7911,10 +9099,11 @@ fn translate_function_string(
                         .iter()
                         .map(|value| {
                             value.map_or(Ok(None), |text| {
-                                let components: Vec<String> = crate::adapters::path_split_components(text)
-                                    .into_iter()
-                                    .map(str::to_string)
-                                    .collect();
+                                let components: Vec<String> =
+                                    crate::adapters::path_split_components(text)
+                                        .into_iter()
+                                        .map(str::to_string)
+                                        .collect();
                                 Ok(Some(Series::new(PlSmallStr::EMPTY, components)))
                             })
                         })
@@ -7942,7 +9131,10 @@ fn translate_function_string(
                         value.map(|text| {
                             let mut escaped = String::with_capacity(text.len() * 2);
                             for character in text.chars() {
-                                if character.is_ascii() && !character.is_ascii_alphanumeric() && character != '_' {
+                                if character.is_ascii()
+                                    && !character.is_ascii_alphanumeric()
+                                    && character != '_'
+                                {
                                     escaped.push('\\');
                                 }
                                 escaped.push(character);
@@ -8007,7 +9199,10 @@ fn translate_function_string(
                     if !column.dtype().is_string() {
                         return Ok(StringChunked::full_null(name, column.len()).into_column());
                     }
-                    let values = column.str()?.iter().map(|value| value.and_then(crate::adapters::soundex));
+                    let values = column
+                        .str()?
+                        .iter()
+                        .map(|value| value.and_then(crate::adapters::soundex));
                     Ok(StringChunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
@@ -8025,13 +9220,19 @@ fn translate_function_string(
                 |columns| concat_arguments(columns),
                 &args[1..],
                 |_, fields| {
-                    let dtype = if fields.iter().any(|field| matches!(field.dtype(), DataType::List(_))) {
+                    let dtype = if fields
+                        .iter()
+                        .any(|field| matches!(field.dtype(), DataType::List(_)))
+                    {
                         let mut inner: Option<DataType> = None;
                         for field in fields {
                             if let DataType::List(item) = field.dtype() {
                                 inner = Some(match inner {
                                     None => item.as_ref().clone(),
-                                    Some(current) => polars_core::utils::try_get_supertype(&current, item.as_ref())?,
+                                    Some(current) => polars_core::utils::try_get_supertype(
+                                        &current,
+                                        item.as_ref(),
+                                    )?,
                                 });
                             }
                         }
@@ -8118,7 +9319,11 @@ fn translate_function_math(
             // DuckDB's DIVIDE: truncating integer division when both sides are integers,
             // otherwise float division; a zero divisor yields NULL rather than an error.
             require_args(name, args, 2)?;
-            Ok(polars_lazy::dsl::as_struct(vec![args[0].clone().alias("a"), args[1].clone().alias("b")]).map(
+            Ok(polars_lazy::dsl::as_struct(vec![
+                args[0].clone().alias("a"),
+                args[1].clone().alias("b"),
+            ])
+            .map(
                 |column| {
                     let name = column.name().clone();
                     let pair = column.struct_()?;
@@ -8134,20 +9339,31 @@ fn translate_function_math(
                         if a.dtype().is_unsigned_integer() || b.dtype().is_unsigned_integer() {
                             let wide = matches!(a.dtype(), DataType::UInt128)
                                 || matches!(b.dtype(), DataType::UInt128);
-                            let target = if wide { DataType::UInt128 } else { DataType::UInt64 };
+                            let target = if wide {
+                                DataType::UInt128
+                            } else {
+                                DataType::UInt64
+                            };
                             let a = a.cast(&target)?;
                             let b = b.cast(&target)?;
                             if wide {
-                                let values = a.u128()?.iter().zip(b.u128()?.iter()).map(|pair| match pair {
+                                let values =
+                                    a.u128()?
+                                        .iter()
+                                        .zip(b.u128()?.iter())
+                                        .map(|pair| match pair {
+                                            (Some(a), Some(b)) => a.checked_div(b),
+                                            _ => None,
+                                        });
+                                return Ok(
+                                    UInt128Chunked::from_iter_options(name, values).into_column()
+                                );
+                            }
+                            let values =
+                                a.u64()?.iter().zip(b.u64()?.iter()).map(|pair| match pair {
                                     (Some(a), Some(b)) => a.checked_div(b),
                                     _ => None,
                                 });
-                                return Ok(UInt128Chunked::from_iter_options(name, values).into_column());
-                            }
-                            let values = a.u64()?.iter().zip(b.u64()?.iter()).map(|pair| match pair {
-                                (Some(a), Some(b)) => a.checked_div(b),
-                                _ => None,
-                            });
                             return Ok(UInt64Chunked::from_iter_options(name, values).into_column());
                         }
                         let a = a.cast(&DataType::Int64)?;
@@ -8171,7 +9387,9 @@ fn translate_function_math(
                         DataType::Struct(fields) if fields.len() == 2 => {
                             let (left, right) = (fields[0].dtype(), fields[1].dtype());
                             if left.is_unsigned_integer() || right.is_unsigned_integer() {
-                                if matches!(left, DataType::UInt128) || matches!(right, DataType::UInt128) {
+                                if matches!(left, DataType::UInt128)
+                                    || matches!(right, DataType::UInt128)
+                                {
                                     DataType::UInt128
                                 } else {
                                     DataType::UInt64
@@ -8218,7 +9436,10 @@ fn translate_function_math(
                     let name = column.name().clone();
                     let mut values = Vec::with_capacity(column.len());
                     for value in column.f64()?.iter() {
-                        let Some(value) = value else { values.push(None); continue; };
+                        let Some(value) = value else {
+                            values.push(None);
+                            continue;
+                        };
                         if value == 0.0 {
                             return Err(polars_err!(ComputeError: "{}", if gamma {
                                 "GAMMA: cannot take gamma of zero"
@@ -8226,7 +9447,11 @@ fn translate_function_math(
                                 "LGAMMA: cannot take log gamma of zero"
                             }));
                         }
-                        values.push(Some(if gamma { libm::tgamma(value) } else { libm::lgamma(value) }));
+                        values.push(Some(if gamma {
+                            libm::tgamma(value)
+                        } else {
+                            libm::lgamma(value)
+                        }));
                     }
                     Ok(Float64Chunked::from_iter_options(name, values.into_iter()).into_column())
                 },
@@ -8239,10 +9464,11 @@ fn translate_function_math(
             Ok(cast_to_float_trimming_text(args[0].clone()).map(
                 |column| {
                     let name = column.name().clone();
-                    let values = column
-                        .f64()?
-                        .iter()
-                        .map(|value| value.map(|value| value < 0.0 || (value.is_nan() && value.is_sign_negative())));
+                    let values = column.f64()?.iter().map(|value| {
+                        value.map(|value| {
+                            value < 0.0 || (value.is_nan() && value.is_sign_negative())
+                        })
+                    });
                     Ok(BooleanChunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Boolean)),
@@ -8264,14 +9490,22 @@ fn translate_function_math(
             // Preserve numeric exponent dtypes; only polymorphic NULL needs a concrete type.
             let exponent = args[0].clone().map(
                 |column| {
-                    if column.dtype() == &DataType::Null { column.cast(&DataType::Float64) }
-                    else { Ok(column) }
+                    if column.dtype() == &DataType::Null {
+                        column.cast(&DataType::Float64)
+                    } else {
+                        Ok(column)
+                    }
                 },
                 |_, field| {
                     let dtype = field.dtype().clone().materialize_unknown(false)?;
-                    Ok(Field::new(field.name().clone(), if dtype == DataType::Null {
-                        DataType::Float64
-                    } else { dtype }))
+                    Ok(Field::new(
+                        field.name().clone(),
+                        if dtype == DataType::Null {
+                            DataType::Float64
+                        } else {
+                            dtype
+                        },
+                    ))
                 },
             );
             Ok(lit(std::f64::consts::E).pow(exponent))
@@ -8284,8 +9518,8 @@ fn translate_function_math(
             require_args(name, args, 1)?;
             Ok(cast_to_float_trimming_text(args[0].clone()).cbrt())
         }
-        "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "SINH" | "COSH" | "TANH" | "ASINH" | "ACOSH" | "ATANH"
-        | "EVEN" | "COT" | "SEC" | "CSC" => {
+        "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "SINH" | "COSH" | "TANH" | "ASINH"
+        | "ACOSH" | "ATANH" | "EVEN" | "COT" | "SEC" | "CSC" => {
             require_args(name, args, 1)?;
             let kernel: fn(f64) -> f64 = match name {
                 "SIN" => f64::sin,
@@ -8311,11 +9545,26 @@ fn translate_function_math(
                 |_, _| Ok(Field::new("".into(), DataType::Float64)),
             ))
         }
-        "ATAN2" | "FMOD" | "NEXTAFTER" | "GCD" | "LCM" | "GREATEST_COMMON_DIVISOR" | "LEAST_COMMON_MULTIPLE" => {
+        "ATAN2"
+        | "FMOD"
+        | "NEXTAFTER"
+        | "GCD"
+        | "LCM"
+        | "GREATEST_COMMON_DIVISOR"
+        | "LEAST_COMMON_MULTIPLE" => {
             // Row-wise over two operands; NULL when either side is NULL.
             require_args(name, args, 2)?;
-            let integer = matches!(name, "GCD" | "LCM" | "GREATEST_COMMON_DIVISOR" | "LEAST_COMMON_MULTIPLE");
-            let cast = |value: Expr| if integer { value.strict_cast(DataType::Int64) } else { cast_to_float_trimming_text(value) };
+            let integer = matches!(
+                name,
+                "GCD" | "LCM" | "GREATEST_COMMON_DIVISOR" | "LEAST_COMMON_MULTIPLE"
+            );
+            let cast = |value: Expr| {
+                if integer {
+                    value.strict_cast(DataType::Int64)
+                } else {
+                    cast_to_float_trimming_text(value)
+                }
+            };
             let function = name.to_string();
             Ok(polars_lazy::dsl::as_struct(vec![cast(args[0].clone()).alias("a"), cast(args[1].clone()).alias("b")]).map(
                 move |column| {
@@ -8369,17 +9618,29 @@ fn translate_function_math(
                     if !factorial {
                         match column.dtype() {
                             DataType::UInt64 => {
-                                let values = column.u64()?.iter().map(|value| value.map(|value| i64::from(value.count_ones())));
-                                return Ok(Int64Chunked::from_iter_options(name, values).into_column());
+                                let values = column
+                                    .u64()?
+                                    .iter()
+                                    .map(|value| value.map(|value| i64::from(value.count_ones())));
+                                return Ok(
+                                    Int64Chunked::from_iter_options(name, values).into_column()
+                                );
                             }
                             DataType::UInt128 => {
-                                let values = column.u128()?.iter().map(|value| value.map(|value| i64::from(value.count_ones())));
-                                return Ok(Int64Chunked::from_iter_options(name, values).into_column());
+                                let values = column
+                                    .u128()?
+                                    .iter()
+                                    .map(|value| value.map(|value| i64::from(value.count_ones())));
+                                return Ok(
+                                    Int64Chunked::from_iter_options(name, values).into_column()
+                                );
                             }
                             _ => {}
                         }
                     }
-                    let input = column.as_materialized_series().strict_cast(&DataType::Int64)?;
+                    let input = column
+                        .as_materialized_series()
+                        .strict_cast(&DataType::Int64)?;
                     let mut values = Vec::with_capacity(column.len());
                     for value in input.i64()?.iter() {
                         values.push(match value {
@@ -8387,7 +9648,8 @@ fn translate_function_math(
                             Some(value) if !factorial => Some(i64::from(value.count_ones())),
                             // 20! is the largest factorial in Int64.
                             Some(value) => Some(
-                                crate::adapters::factorial(value).map_err(|message| polars_err!(ComputeError: "{message}"))?,
+                                crate::adapters::factorial(value)
+                                    .map_err(|message| polars_err!(ComputeError: "{message}"))?,
                             ),
                         });
                     }
@@ -8419,14 +9681,18 @@ fn translate_function_math(
                     let (x, low, high, count) = (x.f64()?, low.f64()?, high.f64()?, count.i64()?);
                     let mut values = Vec::with_capacity(column.len());
                     for index in 0..column.len() {
-                        let (Some(x), Some(low), Some(high), Some(count)) =
-                            (x.get(index), low.get(index), high.get(index), count.get(index))
-                        else {
+                        let (Some(x), Some(low), Some(high), Some(count)) = (
+                            x.get(index),
+                            low.get(index),
+                            high.get(index),
+                            count.get(index),
+                        ) else {
                             values.push(None);
                             continue;
                         };
                         values.push(Some(
-                            crate::adapters::width_bucket(x, low, high, count).map_err(|message| polars_err!(ComputeError: "{message}"))?,
+                            crate::adapters::width_bucket(x, low, high, count)
+                                .map_err(|message| polars_err!(ComputeError: "{message}"))?,
                         ));
                     }
                     Ok(Int64Chunked::from_iter_options(name, values.into_iter()).into_column())
@@ -8437,21 +9703,38 @@ fn translate_function_math(
         "ROUND_EVEN" => {
             // Round half to even at `digits` decimal places (default 0).
             if !(1..=2).contains(&args.len()) {
-                return Err(ExpressionError::InvalidArgumentCount { function: name.to_string(), expected: 2, actual: args.len() });
+                return Err(ExpressionError::InvalidArgumentCount {
+                    function: name.to_string(),
+                    expected: 2,
+                    actual: args.len(),
+                });
             }
-            let digits = args.get(1).cloned().unwrap_or_else(|| lit(0_i64)).strict_cast(DataType::Int64);
-            Ok(polars_lazy::dsl::as_struct(vec![cast_to_float_trimming_text(args[0].clone()).alias("x"), digits.alias("d")]).map(
+            let digits = args
+                .get(1)
+                .cloned()
+                .unwrap_or_else(|| lit(0_i64))
+                .strict_cast(DataType::Int64);
+            Ok(polars_lazy::dsl::as_struct(vec![
+                cast_to_float_trimming_text(args[0].clone()).alias("x"),
+                digits.alias("d"),
+            ])
+            .map(
                 |column| {
                     let name = column.name().clone();
                     let row = column.struct_()?;
                     let (x, digits) = (row.field_by_name("x")?, row.field_by_name("d")?);
-                    let values = x.f64()?.iter().zip(digits.i64()?.iter()).map(|pair| match pair {
-                        (Some(x), Some(digits)) => {
-                            let scale = 10_f64.powi(i32::try_from(digits.clamp(-15, 15)).unwrap_or(0));
-                            Some((x * scale).round_ties_even() / scale)
-                        }
-                        _ => None,
-                    });
+                    let values = x
+                        .f64()?
+                        .iter()
+                        .zip(digits.i64()?.iter())
+                        .map(|pair| match pair {
+                            (Some(x), Some(digits)) => {
+                                let scale =
+                                    10_f64.powi(i32::try_from(digits.clamp(-15, 15)).unwrap_or(0));
+                                Some((x * scale).round_ties_even() / scale)
+                            }
+                            _ => None,
+                        });
                     Ok(Float64Chunked::from_iter_options(name, values).into_column())
                 },
                 |_, field| Ok(Field::new(field.name().clone(), DataType::Float64)),
@@ -8475,13 +9758,17 @@ fn translate_function_math(
         }
         "DEGREES" => {
             require_args(name, args, 1)?;
-            Ok(cast_to_float_trimming_text(args[0].clone())
-                * lit(180.0_f64 / std::f64::consts::PI))
+            Ok(
+                cast_to_float_trimming_text(args[0].clone())
+                    * lit(180.0_f64 / std::f64::consts::PI),
+            )
         }
         "RADIANS" => {
             require_args(name, args, 1)?;
-            Ok(cast_to_float_trimming_text(args[0].clone())
-                * lit(std::f64::consts::PI / 180.0_f64))
+            Ok(
+                cast_to_float_trimming_text(args[0].clone())
+                    * lit(std::f64::consts::PI / 180.0_f64),
+            )
         }
         "ABS" => {
             require_args(name, args, 1)?;
@@ -8518,17 +9805,25 @@ fn translate_function_math(
                         // Cache scalar logarithms instead of repeating them for every row.
                         let mut result = if bases.len() == 1 {
                             match bases.get(0).map(f64::ln) {
-                                Some(denominator) => values.apply_values(|value| value.ln() / denominator),
-                                None => Float64Chunked::full_null(values.name().clone(), values.len()),
+                                Some(denominator) => {
+                                    values.apply_values(|value| value.ln() / denominator)
+                                }
+                                None => {
+                                    Float64Chunked::full_null(values.name().clone(), values.len())
+                                }
                             }
                         } else if values.len() == 1 {
                             match values.get(0).map(f64::ln) {
                                 Some(numerator) => bases.apply_values(|base| numerator / base.ln()),
-                                None => Float64Chunked::full_null(values.name().clone(), bases.len()),
+                                None => {
+                                    Float64Chunked::full_null(values.name().clone(), bases.len())
+                                }
                             }
                         } else {
                             polars::prelude::arity::binary_elementwise_values(
-                                values, bases, |value, base| value.ln() / base.ln(),
+                                values,
+                                bases,
+                                |value, base| value.ln() / base.ln(),
                             )
                         };
                         result.rename(values.name().clone());
@@ -8555,2749 +9850,4 @@ fn translate_function_math(
         }
         _ => Err(ExpressionError::UnknownFunction(name.to_string())),
     }
-}
-
-/// `BOOL_AND`/`EVERY` and `BOOL_OR` windows: the `MIN`/`MAX` window of the
-/// operand as 0/1, read back as a boolean (NULL when the frame has no values).
-fn translate_boolean_window(
-    func: &sqlparser::ast::Function,
-    name: &str,
-    now_utc: Option<&DateTimeUtc>,
-) -> Result<Expr> {
-    if func.distinct {
-        // DISTINCT cannot change an all/any test.
-        let mut plain = func.clone();
-        plain.distinct = false;
-        return translate_boolean_window(&plain, name, now_utc);
-    }
-    let [sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(operand))] =
-        func.args.as_slice()
-    else {
-        return Err(ExpressionError::InvalidArgumentCount {
-            function: name.to_string(),
-            expected: 1,
-            actual: func.args.len(),
-        });
-    };
-    let as_int = sqlparser::ast::Expr::Cast {
-        expr: Box::new(sqlparser::ast::Expr::Cast {
-            expr: Box::new(operand.clone()),
-            data_type: sqlparser::ast::DataType::Boolean,
-            format: None,
-        }),
-        data_type: sqlparser::ast::DataType::Integer(None),
-        format: None,
-    };
-    let mut extreme = func.clone();
-    extreme.name = sqlparser::ast::ObjectName(vec![sqlparser::ast::Ident::new(if name == "BOOL_OR" { "MAX" } else { "MIN" })]);
-    extreme.args = vec![sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(as_int))];
-    let translated = translate_function(&extreme, now_utc)?;
-    Ok(translated.cast(DataType::Boolean))
-}
-
-/// `LIST(x [ORDER BY ...])` as sqlparser's `ARRAY_AGG` expression, so both names share
-/// one translation (DISTINCT, element ordering, constant operands).
-fn list_call_as_array_agg(func: &sqlparser::ast::Function, name: &str) -> Result<sqlparser::ast::ArrayAgg> {
-    let [sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(operand))] = func.args.as_slice()
-    else {
-        return Err(ExpressionError::InvalidArgumentCount {
-            function: name.to_string(),
-            expected: 1,
-            actual: func.args.len(),
-        });
-    };
-    Ok(sqlparser::ast::ArrayAgg {
-        distinct: func.distinct,
-        expr: Box::new(operand.clone()),
-        order_by: (!func.order_by.is_empty()).then(|| func.order_by.clone()),
-        limit: None,
-        within_group: false,
-    })
-}
-
-/// `ARRAY_AGG(x) OVER (PARTITION BY ...)` (spelled `LIST` after the pre-parse rewrite):
-/// the partition's values as a list on every row of the partition.
-fn translate_list_window(
-    func: &sqlparser::ast::Function,
-    name: &str,
-    now_utc: Option<&DateTimeUtc>,
-) -> Result<Expr> {
-    let spec = window_spec(func, name)?;
-    if !spec.order_by.is_empty() || spec.window_frame.is_some() {
-        return Err(ExpressionError::UnsupportedOperation(
-            "ARRAY_AGG windows support PARTITION BY only; order the elements inside the call (ARRAY_AGG(x ORDER BY d))"
-                .to_string(),
-        ));
-    }
-    let partition_by = window_partition_by(func, name, now_utc)?;
-    let partition_by = if partition_by.is_empty() { vec![lit(1_i64)] } else { partition_by };
-    let list = translate_array_agg(&list_call_as_array_agg(func, name)?, None, now_utc)?;
-    list.over(partition_by).map_err(|error| ExpressionError::EvaluationError(format!("{name} window failed: {error}")))
-}
-
-/// Traverse a dotted/indexed JSON path such as `$.a.b[1]`. A missing segment
-/// returns `None`; malformed path syntax is an error.
-fn json_type_name(value: &serde_json::Value) -> &'static str {
-    match value {
-        serde_json::Value::Null => "NULL",
-        serde_json::Value::Bool(_) => "BOOLEAN",
-        serde_json::Value::Number(number) if number.is_u64() => "UBIGINT",
-        serde_json::Value::Number(number) if number.is_i64() => "BIGINT",
-        serde_json::Value::Number(_) => "DOUBLE",
-        serde_json::Value::String(text) if json_nonfinite_marker(text).is_some() => "DOUBLE",
-        serde_json::Value::String(_) => "VARCHAR",
-        serde_json::Value::Array(_) => "ARRAY",
-        serde_json::Value::Object(_) => "OBJECT",
-    }
-}
-
-fn json_structure_value(value: serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Object(object) if object.is_empty() => serde_json::Value::String("JSON".to_string()),
-        serde_json::Value::Object(mut object) => {
-            for value in object.values_mut() {
-                *value = json_structure_value(value.take());
-            }
-            serde_json::Value::Object(object)
-        }
-        serde_json::Value::Array(mut items) => {
-            items.truncate(1);
-            if let Some(first) = items.first_mut() {
-                *first = json_structure_value(first.take());
-            } else {
-                items.push(serde_json::Value::String("NULL".to_string()));
-            }
-            serde_json::Value::Array(items)
-        }
-        other => serde_json::Value::String(json_type_name(&other).to_string()),
-    }
-}
-
-const JSON_NONFINITE_PREFIX: &str = "\u{1}seaglass-json:";
-const JSON_NONFINITE_JSON_PREFIX: &str = "\"\\u0001seaglass-json:";
-
-fn is_json_nonfinite_word(word: &str) -> bool {
-    let word = word.strip_prefix('-').unwrap_or(word);
-    word.eq_ignore_ascii_case("nan") || word.eq_ignore_ascii_case("inf") || word.eq_ignore_ascii_case("infinity")
-}
-
-fn json_nonfinite_marker(text: &str) -> Option<&str> {
-    text.strip_prefix(JSON_NONFINITE_PREFIX)
-}
-
-fn json_nonfinite_value(token: &str) -> serde_json::Value {
-    serde_json::Value::String(format!("{JSON_NONFINITE_PREFIX}{token}"))
-}
-
-fn json_nonfinite_literal(token: &str) -> String {
-    format!("\"\\u0001seaglass-json:{token}\"")
-}
-
-fn strip_json_nonfinite_markers(text: String) -> String {
-    let Some(first_marker) = text.find(JSON_NONFINITE_JSON_PREFIX) else {
-        return text;
-    };
-    let mut output = String::with_capacity(text.len());
-    output.push_str(&text[..first_marker]);
-    let mut remaining = &text[first_marker..];
-    while let Some(position) = remaining.find(JSON_NONFINITE_JSON_PREFIX) {
-        output.push_str(&remaining[..position]);
-        let token_start = position + JSON_NONFINITE_JSON_PREFIX.len();
-        let Some(end) = remaining[token_start..].find('"') else {
-            output.push_str(&remaining[position..]);
-            return output;
-        };
-        output.push_str(&remaining[token_start..token_start + end]);
-        remaining = &remaining[token_start + end + 1..];
-    }
-    output.push_str(remaining);
-    output
-}
-
-fn sanitize_json_nonfinite(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut index = 0;
-    while index < chars.len() {
-        let current = chars[index];
-        if in_string {
-            out.push(current);
-            if escaped {
-                escaped = false;
-            } else if current == '\\' {
-                escaped = true;
-            } else if current == '"' {
-                in_string = false;
-            }
-            index += 1;
-            continue;
-        }
-        if current == '"' {
-            in_string = true;
-            out.push(current);
-            index += 1;
-            continue;
-        }
-        let token_start = index;
-        let mut cursor = index;
-        if chars.get(cursor) == Some(&'-') {
-            cursor += 1;
-        }
-        let word_start = cursor;
-        while cursor < chars.len() && chars[cursor].is_ascii_alphabetic() {
-            cursor += 1;
-        }
-        if cursor > word_start {
-            let word: String = chars[word_start..cursor].iter().collect();
-            let boundary = chars.get(cursor).is_none_or(|next| !(next.is_alphanumeric() || *next == '_'));
-            if boundary && is_json_nonfinite_word(&word) {
-                let token: String = chars[token_start..cursor].iter().collect();
-                out.push_str(&json_nonfinite_literal(&token));
-                index = cursor;
-                continue;
-            }
-        }
-        out.push(current);
-        index += 1;
-    }
-    out
-}
-
-fn parse_json_text(text: &str) -> serde_json::Result<serde_json::Value> {
-    match serde_json::from_str(text) {
-        Ok(value) => Ok(value),
-        Err(_) if text.bytes().any(|byte| matches!(byte, b'n' | b'N' | b'i' | b'I')) => {
-            serde_json::from_str(&sanitize_json_nonfinite(text))
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn json_number(value: f64) -> serde_json::Value {
-    if value.is_nan() {
-        json_nonfinite_value("NaN")
-    } else if value == f64::INFINITY {
-        json_nonfinite_value("Infinity")
-    } else if value == f64::NEG_INFINITY {
-        json_nonfinite_value("-Infinity")
-    } else {
-        serde_json::Value::from(value)
-    }
-}
-
-fn render_json(value: &serde_json::Value) -> String {
-    strip_json_nonfinite_markers(serde_json::to_string(value).unwrap_or_default())
-}
-
-fn render_json_pretty(value: &serde_json::Value) -> String {
-    strip_json_nonfinite_markers(serde_json::to_string_pretty(value).unwrap_or_default())
-}
-
-fn json_from_any(value: AnyValue<'_>) -> polars::prelude::PolarsResult<serde_json::Value> {
-    Ok(match value {
-        AnyValue::Null => serde_json::Value::Null,
-        AnyValue::Boolean(flag) => serde_json::Value::Bool(flag),
-        AnyValue::Int8(value) => serde_json::Value::from(i64::from(value)),
-        AnyValue::Int16(value) => serde_json::Value::from(i64::from(value)),
-        AnyValue::Int32(value) => serde_json::Value::from(i64::from(value)),
-        AnyValue::Int64(value) => serde_json::Value::from(value),
-        AnyValue::UInt8(value) => serde_json::Value::from(u64::from(value)),
-        AnyValue::UInt16(value) => serde_json::Value::from(u64::from(value)),
-        AnyValue::UInt32(value) => serde_json::Value::from(u64::from(value)),
-        AnyValue::UInt64(value) => serde_json::Value::from(value),
-        AnyValue::Float32(value) => json_number(f64::from(value)),
-        AnyValue::Float64(value) => json_number(value),
-        AnyValue::String(value) => serde_json::Value::String(value.to_string()),
-        AnyValue::StringOwned(value) => serde_json::Value::String(value.to_string()),
-        other => serde_json::Value::String(other.to_string()),
-    })
-}
-
-fn json_merge_patch(mut target: serde_json::Value, patch: serde_json::Value) -> serde_json::Value {
-    let serde_json::Value::Object(patch) = patch else {
-        return patch;
-    };
-    let mut object = match target.take() {
-        serde_json::Value::Object(object) => object,
-        _ => serde_json::Map::new(),
-    };
-    for (key, value) in patch {
-        if value.is_null() {
-            object.remove(&key);
-        } else {
-            let existing = object.remove(&key).unwrap_or(serde_json::Value::Null);
-            object.insert(key, json_merge_patch(existing, value));
-        }
-    }
-    serde_json::Value::Object(object)
-}
-
-fn json_contains(haystack: &serde_json::Value, needle: &serde_json::Value) -> bool {
-    if haystack == needle {
-        return true;
-    }
-    match (haystack, needle) {
-        (serde_json::Value::Object(haystack), serde_json::Value::Object(needle_object)) => needle_object
-            .iter()
-            .all(|(key, value)| haystack.get(key).is_some_and(|candidate| json_contains(candidate, value)))
-            || haystack.values().any(|candidate| json_contains(candidate, needle)),
-        (serde_json::Value::Array(haystack), serde_json::Value::Array(needle)) => needle
-            .iter()
-            .all(|value| haystack.iter().any(|candidate| json_contains(candidate, value))),
-        (serde_json::Value::Object(haystack), needle) => haystack.values().any(|candidate| json_contains(candidate, needle)),
-        (serde_json::Value::Array(haystack), needle) => haystack.iter().any(|candidate| json_contains(candidate, needle)),
-        _ => false,
-    }
-}
-
-enum JsonPathStep {
-    Key(String),
-    Index(usize),
-    ArrayWildcard,
-    ObjectWildcard,
-}
-
-fn parse_json_path(path: &str) -> std::result::Result<Vec<JsonPathStep>, &'static str> {
-    let mut rest = path.trim();
-    if let Some(stripped) = rest.strip_prefix('$') {
-        rest = stripped;
-        if !rest.is_empty() && !rest.starts_with(['.', '[']) {
-            return Err("expected '.' or '[' after '$'");
-        }
-    }
-    let mut steps = Vec::new();
-    while !rest.is_empty() {
-        if !steps.is_empty() && !rest.starts_with(['.', '[']) {
-            return Err("expected '.' or '[' between path steps");
-        }
-        if let Some(stripped) = rest.strip_prefix('.') {
-            rest = stripped;
-            if rest.starts_with('[') {
-                return Err("empty object key before bracket step");
-            }
-        }
-        if let Some(stripped) = rest.strip_prefix('[') {
-            let quoted = stripped.trim_start();
-            if quoted.starts_with('"') {
-                let mut key = serde_json::Deserializer::from_str(quoted).into_iter::<String>();
-                let name = key.next().ok_or("missing object key")?.map_err(|_| "invalid quoted object key")?;
-                rest = quoted[key.byte_offset()..].trim_start().strip_prefix(']').ok_or("unclosed object key")?;
-                steps.push(JsonPathStep::Key(name));
-                continue;
-            }
-            let end = stripped.find(']').ok_or("unclosed index")?;
-            let content = &stripped[..end];
-            if content == "*" {
-                steps.push(JsonPathStep::ArrayWildcard);
-            } else {
-                if content.bytes().any(|byte| !byte.is_ascii_digit()) {
-                    return Err("index must contain decimal digits only");
-                }
-                let index: usize = content.parse().map_err(|_| "index must be a non-negative integer")?;
-                steps.push(JsonPathStep::Index(index));
-            }
-            rest = &stripped[end + 1..];
-        } else {
-            let end = rest.find(['.', '[']).unwrap_or(rest.len());
-            let key = &rest[..end];
-            if key.is_empty() {
-                return Err("empty object key");
-            }
-            if key == "*" {
-                steps.push(JsonPathStep::ObjectWildcard);
-            } else {
-                steps.push(JsonPathStep::Key(key.to_string()));
-            }
-            rest = &rest[end..];
-        }
-    }
-    Ok(steps)
-}
-
-struct JsonPathResult<'a> {
-    value: std::borrow::Cow<'a, serde_json::Value>,
-    wildcard: bool,
-}
-
-fn json_path_value<'a>(root: &'a serde_json::Value, path: &str) -> std::result::Result<Option<JsonPathResult<'a>>, &'static str> {
-    let steps = parse_json_path(path)?;
-    if steps.is_empty() {
-        return Ok(Some(JsonPathResult { value: std::borrow::Cow::Borrowed(root), wildcard: false }));
-    }
-    let mut collected = false;
-    let mut candidates = vec![root];
-    let mut next = Vec::new();
-    for step in steps {
-        next.clear();
-        for candidate in &candidates {
-            match &step {
-                JsonPathStep::Key(key) => {
-                    if let Some(value) = candidate.as_object().and_then(|object| object.get(key)) {
-                        next.push(value);
-                    }
-                }
-                JsonPathStep::Index(index) => {
-                    if let Some(value) = candidate.as_array().and_then(|items| items.get(*index)) {
-                        next.push(value);
-                    }
-                }
-                JsonPathStep::ArrayWildcard => {
-                    collected = true;
-                    if let Some(items) = candidate.as_array() {
-                        next.extend(items.iter());
-                    }
-                }
-                JsonPathStep::ObjectWildcard => {
-                    collected = true;
-                    if let Some(object) = candidate.as_object() {
-                        next.extend(object.values());
-                    }
-                }
-            }
-        }
-        std::mem::swap(&mut candidates, &mut next);
-    }
-    if collected {
-        Ok(Some(JsonPathResult {
-            value: std::borrow::Cow::Owned(serde_json::Value::Array(candidates.into_iter().cloned().collect())),
-            wildcard: true,
-        }))
-    } else {
-        Ok(candidates.into_iter().next().map(|value| JsonPathResult { value: std::borrow::Cow::Borrowed(value), wildcard: false }))
-    }
-}
-
-fn render_json_path(value: &serde_json::Value, wildcard: bool) -> String {
-    if wildcard {
-        if let serde_json::Value::Array(items) = value {
-            let mut output = vec![b'['];
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    output.extend_from_slice(b", ");
-                }
-                serde_json::to_writer(&mut output, item).unwrap_or_default();
-            }
-            output.push(b']');
-            return strip_json_nonfinite_markers(String::from_utf8(output).unwrap_or_default());
-        }
-    }
-    render_json(value)
-}
-
-/// One `%` conversion of a `PRINTF` format.
-#[derive(Clone, Debug)]
-struct PrintfSpec {
-    left_align: bool,
-    zero_pad: bool,
-    plus_sign: bool,
-    space_sign: bool,
-    alternate: bool,
-    width: usize,
-    width_arg: Option<usize>,
-    precision: Option<usize>,
-    precision_arg: Option<usize>,
-    value_arg: usize,
-    conversion: char,
-}
-
-/// A `PRINTF` format split into literal text and conversions.
-#[derive(Clone, Debug)]
-enum PrintfPiece {
-    Text(String),
-    Value(PrintfSpec),
-}
-
-// Size consumers cap at 1024 and inspect only the sign before that cap. Preserve
-// every signed integer; saturating UInt128 at i128::MAX cannot affect the result.
-fn format_size_integer(value: &AnyValue<'_>) -> Option<i128> {
-    match value {
-        AnyValue::UInt128(value) => Some(i128::try_from(*value).unwrap_or(i128::MAX)),
-        _ => value.extract::<i128>(),
-    }
-}
-
-/// Pure: parse a C-style format with `%s %d %i %u %n %x %X %o %b %c %f %e %g %%`, flags `-0+ #`,
-/// a width, and a precision.
-fn parse_printf_format(format: &str) -> Result<Vec<PrintfPiece>> {
-    let refuse = |detail: String| ExpressionError::UnsupportedOperation(format!("PRINTF format '{format}': {detail}"));
-    let mut pieces = Vec::new();
-    let mut text = String::new();
-    let mut argument = 0usize;
-    let mut chars = format.chars().peekable();
-    while let Some(character) = chars.next() {
-        if character != '%' {
-            text.push(character);
-            continue;
-        }
-        if chars.peek() == Some(&'%') {
-            chars.next();
-            text.push('%');
-            continue;
-        }
-        // C positional argument: `%2$s` selects the second argument.
-        let mut positional = None;
-        if chars.peek().is_some_and(|character| character.is_ascii_digit()) {
-            let mut look = chars.clone();
-            let mut index = Some(0_usize);
-            while let Some(digit) = look.peek().and_then(|character| character.to_digit(10)) {
-                index = index.and_then(|index| index.checked_mul(10)).and_then(|index| index.checked_add(digit as usize));
-                look.next();
-            }
-            if look.peek() == Some(&'$') {
-                while chars.peek().and_then(|character| character.to_digit(10)).is_some() {
-                    chars.next();
-                }
-                chars.next();
-                let index = index.ok_or_else(|| refuse("positional argument index is too large".to_string()))?;
-                let index = index.checked_sub(1).ok_or_else(|| refuse("positional argument indices start at 1".to_string()))?;
-                positional = Some(index);
-                argument = argument.max(index + 1);
-            }
-        }
-        let mut spec = PrintfSpec {
-            left_align: false,
-            zero_pad: false,
-            plus_sign: false,
-            space_sign: false,
-            alternate: false,
-            width: 0,
-            width_arg: None,
-            precision: None,
-            precision_arg: None,
-            value_arg: 0,
-            conversion: 's',
-        };
-        while let Some(&flag) = chars.peek() {
-            match flag {
-                '-' => spec.left_align = true,
-                '0' => spec.zero_pad = true,
-                '+' => spec.plus_sign = true,
-                ' ' => spec.space_sign = true,
-                '#' => spec.alternate = true,
-                _ => break,
-            }
-            chars.next();
-        }
-        let digits = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>| {
-            let mut value: usize = 0;
-            while let Some(digit) = chars.peek().and_then(|character| character.to_digit(10)) {
-                value = value.saturating_mul(10).saturating_add(usize::try_from(digit).unwrap_or(0));
-                chars.next();
-            }
-            value.min(1024)
-        };
-        if chars.peek() == Some(&'*') {
-            chars.next();
-            spec.width_arg = Some(argument);
-            argument = argument.checked_add(1).ok_or_else(|| refuse("argument index is too large".to_string()))?;
-        } else {
-            spec.width = digits(&mut chars);
-        }
-        if chars.peek() == Some(&'.') {
-            chars.next();
-            if chars.peek() == Some(&'*') {
-                chars.next();
-                spec.precision_arg = Some(argument);
-                argument = argument.checked_add(1).ok_or_else(|| refuse("argument index is too large".to_string()))?;
-            } else {
-                spec.precision = Some(digits(&mut chars));
-            }
-        }
-        // C length modifiers do not change PRINTF's 64-bit value; accept `l`/`ll`.
-        while chars.peek() == Some(&'l') {
-            chars.next();
-        }
-        match chars.next() {
-            Some(conversion @ ('s' | 'd' | 'i' | 'u' | 'n' | 'x' | 'X' | 'o' | 'b' | 'c' | 'f' | 'e' | 'g')) => {
-                spec.conversion = conversion;
-            }
-            Some(other) => return Err(refuse(format!("unsupported conversion %{other}"))),
-            None => return Err(refuse("ends inside a conversion".to_string())),
-        }
-        spec.value_arg = match positional {
-            Some(index) => index,
-            None => {
-                let index = argument;
-                argument = argument.checked_add(1).ok_or_else(|| refuse("argument index is too large".to_string()))?;
-                index
-            }
-        };
-        if !text.is_empty() {
-            pieces.push(PrintfPiece::Text(std::mem::take(&mut text)));
-        }
-        pieces.push(PrintfPiece::Value(spec));
-    }
-    if !text.is_empty() {
-        pieces.push(PrintfPiece::Text(text));
-    }
-    Ok(pieces)
-}
-
-/// Pure: one formatted value, padded to the spec's width.
-fn printf_value(spec: &PrintfSpec, value: &AnyValue<'_>) -> Result<String> {
-    let boolean = value.dtype() == DataType::Boolean;
-    let temporal = matches!(value.dtype(), DataType::Date | DataType::Datetime(_, _) | DataType::Time);
-    let allowed = match spec.conversion {
-        'd' | 'i' | 'u' | 'n' | 'x' | 'X' | 'o' | 'b' | 'c' => value.dtype().is_integer() || boolean,
-        'f' | 'e' | 'g' => matches!(value.dtype(), DataType::Float32 | DataType::Float64),
-        _ => matches!(value.dtype(), DataType::String) || boolean || temporal,
-    };
-    if !allowed {
-        return Err(ExpressionError::UnsupportedOperation(format!(
-            "PRINTF %{} does not format a {} value",
-            spec.conversion,
-            value.dtype()
-        )));
-    }
-    let sign = |negative: bool| {
-        if negative {
-            "-"
-        } else if spec.plus_sign {
-            "+"
-        } else if spec.space_sign {
-            " "
-        } else {
-            ""
-        }
-    };
-    let (prefix, body) = match spec.conversion {
-        'd' | 'i' | 'u' | 'n' | 'x' | 'X' | 'o' | 'b' => {
-            let unsigned = match value {
-                AnyValue::UInt64(number) => Some(u128::from(*number)),
-                AnyValue::UInt128(number) => Some(*number),
-                _ => None,
-            };
-            let number = value
-                .extract::<i128>()
-                .or_else(|| unsigned.map(|number| number as i128))
-                .or_else(|| match value {
-                    AnyValue::Boolean(flag) => Some(i128::from(*flag)),
-                    _ => None,
-                })
-                .ok_or_else(|| ExpressionError::UnsupportedOperation("PRINTF cannot read this integer value".to_string()))?;
-            let bits = unsigned.unwrap_or_else(|| {
-                if matches!(value, AnyValue::Int128(_)) { number as u128 } else { u128::from(number as u64) }
-            });
-            match spec.conversion {
-                // Preserve the source's 128-bit pattern, or the ordinary 64-bit pattern.
-                'u' | 'n' => (
-                    if spec.plus_sign { "+" } else if spec.space_sign { " " } else { "" },
-                    bits.to_string(),
-                ),
-                'x' => (if spec.alternate && bits != 0 { "0x" } else { "" }, format!("{bits:x}")),
-                'X' => (if spec.alternate && bits != 0 { "0X" } else { "" }, format!("{bits:X}")),
-                'o' => (if spec.alternate && bits != 0 { "0" } else { "" }, format!("{bits:o}")),
-                'b' => (if spec.alternate && bits != 0 { "0b" } else { "" }, format!("{bits:b}")),
-                _ => unsigned.map_or_else(
-                    || (sign(number < 0), number.unsigned_abs().to_string()),
-                    |number| (sign(false), number.to_string()),
-                ),
-            }
-        }
-        'c' => {
-            let number = value
-                .extract::<i128>()
-                .or_else(|| value.extract::<u128>().map(|number| number as i128))
-                .or_else(|| match value {
-                    AnyValue::Boolean(flag) => Some(i128::from(*flag)),
-                    _ => None,
-                })
-                .ok_or_else(|| ExpressionError::UnsupportedOperation("PRINTF cannot read this character code".to_string()))?;
-            ("", char::from(number as u8).to_string())
-        }
-        'g' => {
-            let number = value.extract::<f64>().unwrap_or(f64::NAN);
-            let precision = spec.precision.unwrap_or(6).max(1);
-            let digits = format_general_digits(number.abs(), precision, spec.alternate)?;
-            (sign(number.is_sign_negative()), digits)
-        }
-        'f' | 'e' => {
-            let number = value.extract::<f64>().unwrap_or(f64::NAN);
-            let precision = spec.precision.unwrap_or(6);
-            let magnitude = number.abs();
-            let digits = if number.is_nan() {
-                "nan".to_string()
-            } else if spec.conversion == 'f' {
-                format_fixed_float(magnitude, precision, spec.alternate)
-            } else {
-                // C writes the exponent signed and at least two digits: 3.14e+00.
-                let rust = format!("{magnitude:.precision$e}");
-                match rust.split_once('e') {
-                    Some((mantissa, exponent)) => {
-                        let exponent: i32 = exponent.parse().unwrap_or(0);
-                        let exponent_sign = if exponent < 0 { '-' } else { '+' };
-                        format!("{mantissa}e{exponent_sign}{:02}", exponent.unsigned_abs())
-                    }
-                    None => rust,
-                }
-            };
-            (sign(number.is_sign_negative()), digits)
-        }
-        _ => {
-            let text = match value {
-                AnyValue::String(text) => (*text).to_string(),
-                AnyValue::StringOwned(text) => text.to_string(),
-                other => other.to_string(),
-            };
-            let text = match spec.precision {
-                Some(limit) => text.chars().take(limit).collect(),
-                None => text,
-            };
-            ("", text)
-        }
-    };
-    let body = if matches!(spec.conversion, 'd' | 'i' | 'u' | 'n' | 'x' | 'X' | 'o' | 'b') {
-        match spec.precision {
-            Some(precision) if body.len() < precision => format!("{body:0>precision$}"),
-            _ => body,
-        }
-    } else {
-        body
-    };
-    let length = prefix.chars().count() + body.chars().count();
-    let fill = spec.width.saturating_sub(length);
-    // DuckDB's zero padding takes precedence over numeric left alignment.
-    // Strings ignore zero padding; `%c` also ignores left alignment.
-    Ok(if spec.zero_pad && spec.conversion != 's' {
-        let zeros = "0".repeat(fill);
-        let nonfinite = match value {
-            AnyValue::Float32(number) => !number.is_finite(),
-            AnyValue::Float64(number) => !number.is_finite(),
-            _ => false,
-        };
-        if nonfinite {
-            format!("{prefix}{body}{zeros}")
-        } else {
-            format!("{prefix}{zeros}{body}")
-        }
-    } else if spec.left_align && spec.conversion != 'c' {
-        format!("{prefix}{body}{}", " ".repeat(fill))
-    } else {
-        format!("{}{prefix}{body}", " ".repeat(fill))
-    })
-}
-
-/// `PRINTF(format, args...)`: C-style formatting with a literal format. Each argument
-/// is cast to the type its conversion reads; any NULL argument makes the row NULL.
-/// Pure: one PRINTF row from values already cast for their conversions; `None` when a
-/// value is NULL.
-fn printf_pieces_row(pieces: &[PrintfPiece], values: &[AnyValue<'_>]) -> Result<Option<String>> {
-    let mut text = String::new();
-    for piece in pieces {
-        match piece {
-            PrintfPiece::Text(literal) => text.push_str(literal),
-            PrintfPiece::Value(spec) => {
-                let mut spec = spec.clone();
-                if let Some(index) = spec.width_arg {
-                    let width = values.get(index).unwrap_or(&AnyValue::Null);
-                    if !width.dtype().is_integer() {
-                        return Err(ExpressionError::UnsupportedOperation("PRINTF width must be an integer".to_string()));
-                    }
-                    let width = format_size_integer(width).ok_or_else(|| {
-                        ExpressionError::UnsupportedOperation("PRINTF width must be an integer".to_string())
-                    })?;
-                    if width < 0 {
-                        spec.left_align = true;
-                    }
-                    spec.width = width.unsigned_abs().min(1024) as usize;
-                }
-                if let Some(index) = spec.precision_arg {
-                    let precision = values.get(index).unwrap_or(&AnyValue::Null);
-                    if !precision.dtype().is_integer() {
-                        return Err(ExpressionError::UnsupportedOperation("PRINTF precision must be an integer".to_string()));
-                    }
-                    let precision = format_size_integer(precision).ok_or_else(|| {
-                        ExpressionError::UnsupportedOperation("PRINTF precision must be an integer".to_string())
-                    })?;
-                    spec.precision = Some(precision.clamp(0, 1024) as usize);
-                }
-                let value = values.get(spec.value_arg).unwrap_or(&AnyValue::Null);
-                if value.is_null() {
-                    return Ok(None);
-                }
-                text.push_str(&printf_value(&spec, value)?);
-            }
-        }
-    }
-    Ok(Some(text))
-}
-
-/// The conversion expected of each PRINTF argument in order, including `*` width
-/// and precision arguments, after checking the argument count.
-pub(crate) fn printf_conversions(format: &str, supplied: usize) -> Result<Vec<char>> {
-    let pieces = parse_printf_format(format)?;
-    let expected = pieces
-        .iter()
-        .filter_map(|piece| match piece {
-            PrintfPiece::Value(spec) => Some(
-                spec.width_arg
-                    .iter()
-                    .chain(spec.precision_arg.iter())
-                    .copied()
-                    .chain(std::iter::once(spec.value_arg))
-                    .max()
-                    .unwrap_or(spec.value_arg),
-            ),
-            PrintfPiece::Text(_) => None,
-        })
-        .max()
-        .map_or(0, |value| value + 1);
-    if expected != supplied {
-        return Err(ExpressionError::UnsupportedOperation(format!(
-            "PRINTF format '{format}' has {expected} conversions but {supplied} arguments follow it"
-        )));
-    }
-    let mut conversions = vec!['s'; expected];
-    for piece in &pieces {
-        if let PrintfPiece::Value(spec) = piece {
-            if let Some(index) = spec.width_arg {
-                conversions[index] = 'd';
-            }
-            if let Some(index) = spec.precision_arg {
-                conversions[index] = 'd';
-            }
-            conversions[spec.value_arg] = spec.conversion;
-        }
-    }
-    Ok(conversions)
-}
-
-/// PRINTF for one row, shared with the validation evaluator. Integer conversions
-/// (`d i x X o`) take Int64 values, `f e g` Float64, and the rest text.
-pub(crate) fn printf_row(format: &str, values: &[AnyValue<'_>]) -> Result<Option<String>> {
-    printf_conversions(format, values.len())?;
-    printf_pieces_row(&parse_printf_format(format)?, values)
-}
-
-fn translate_function_printf(func: &sqlparser::ast::Function, now_utc: Option<&DateTimeUtc>) -> Result<Expr> {
-    let format = sql_string_literal(func, 0, "PRINTF")?;
-    let args = translate_function_extract_args(func, now_utc)?;
-    let supplied = args.len().saturating_sub(1);
-    printf_conversions(&format, supplied)?;
-    let pieces = parse_printf_format(&format)?;
-    if supplied == 0 {
-        return Ok(lit(format.replace("%%", "%")));
-    }
-    let fields: Vec<Expr> = args[1..]
-        .iter()
-        .enumerate()
-        .map(|(index, arg)| arg.clone().alias(format!("_{index}")))
-        .collect();
-    Ok(polars_lazy::dsl::as_struct(fields).map(
-        move |column| {
-            let name = column.name().clone();
-            let row_struct = column.struct_()?;
-            let columns = row_struct.fields_as_series();
-            let mut values = Vec::with_capacity(column.len());
-            let mut row_values = Vec::with_capacity(columns.len());
-            for row in 0..column.len() {
-                row_values.clear();
-                for series in &columns {
-                    row_values.push(series.get(row)?);
-                }
-                values.push(
-                    printf_pieces_row(&pieces, &row_values)
-                        .map_err(|error| PolarsError::ComputeError(error.to_string().into()))?,
-                );
-            }
-            Ok(StringChunked::from_iter_options(name, values.into_iter()).into_column())
-        },
-        |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
-    ))
-}
-
-/// A `RANGE` frame offset: a non-negative numeric literal, or an `INTERVAL` of fixed-length
-/// units (weeks through seconds) in microseconds.
-fn range_offset(offset: &sqlparser::ast::Expr) -> Result<f64> {
-    match offset {
-        sqlparser::ast::Expr::Interval(interval) => {
-            let duration = interval_duration(interval)?;
-            // `interval_duration` writes amount/unit runs such as `1w2d3h`.
-            let mut micros: f64 = 0.0;
-            let mut digits = String::new();
-            let mut chars = duration.chars().peekable();
-            while let Some(character) = chars.next() {
-                if character.is_ascii_digit() {
-                    digits.push(character);
-                    continue;
-                }
-                let amount: f64 = digits.parse().unwrap_or(0.0);
-                digits.clear();
-                let unit = if character == 'm' && chars.peek() == Some(&'o') {
-                    chars.next();
-                    "mo"
-                } else {
-                    match character {
-                        'w' => "w",
-                        'd' => "d",
-                        'h' => "h",
-                        'm' => "m",
-                        's' => "s",
-                        _ => "y",
-                    }
-                };
-                let seconds = match unit {
-                    "w" => 604_800.0,
-                    "d" => 86_400.0,
-                    "h" => 3_600.0,
-                    "m" => 60.0,
-                    "s" => 1.0,
-                    _ => {
-                        return Err(ExpressionError::UnsupportedOperation(format!(
-                            "RANGE offset {offset}: months and years vary in length; use days or weeks"
-                        )));
-                    }
-                };
-                micros += amount * seconds * 1_000_000.0;
-            }
-            Ok(micros)
-        }
-        sqlparser::ast::Expr::Value(sqlparser::ast::Value::Number(text, _)) => text
-            .parse::<f64>()
-            .ok()
-            .filter(|value| value.is_finite() && *value >= 0.0)
-            .ok_or_else(|| ExpressionError::UnsupportedOperation(format!("RANGE offset {offset} must be a non-negative number"))),
-        _ => Err(ExpressionError::UnsupportedOperation(format!(
-            "RANGE offset {offset} must be a numeric literal"
-        ))),
-    }
-}
-
-/// One `{...}` field of a `FORMAT` string: the argument it reads and its layout.
-#[derive(Clone, Debug)]
-struct FormatField {
-    argument: usize,
-    fill: char,
-    align: Option<char>,
-    /// `+` (always), `-` (default), or ` ` (space for non-negative numbers).
-    sign: Option<char>,
-    /// `#`: `0x` / `0o` / `0b` prefixes for those types.
-    alternate: bool,
-    /// `0`: pad numbers with zeros after the sign.
-    zero: bool,
-    width: usize,
-    width_arg: Option<usize>,
-    /// `,`: group integer digits in threes.
-    thousands: bool,
-    precision: Option<usize>,
-    precision_arg: Option<usize>,
-    /// `f d s x X o b e E`, or none.
-    kind: Option<char>,
-}
-
-#[derive(Clone, Debug)]
-enum FormatPiece {
-    Text(String),
-    Field(FormatField),
-}
-
-/// Pure: parse a DuckDB/fmt-style format: `{}` (next argument), `{N}` (argument N,
-/// from 0), `{{`/`}}`, and an optional `:[[fill]align][width][.precision][type]` spec.
-fn parse_format_string(format: &str) -> Result<Vec<FormatPiece>> {
-    let refuse = |detail: &str| ExpressionError::UnsupportedOperation(format!("FORMAT string '{format}': {detail}"));
-    let parse_index = |text: &str| -> Result<usize> {
-        if text.bytes().any(|byte| !byte.is_ascii_digit()) {
-            return Err(refuse("a field index must contain decimal digits only"));
-        }
-        text.parse().map_err(|_| refuse("a field index must be a number such as {0}"))
-    };
-    let mut pieces = Vec::new();
-    let mut text = String::new();
-    let mut next_argument = 0_usize;
-    let mut chars = format.chars().peekable();
-    while let Some(character) = chars.next() {
-        match character {
-            '{' if chars.peek() == Some(&'{') => {
-                chars.next();
-                text.push('{');
-            }
-            '}' if chars.peek() == Some(&'}') => {
-                chars.next();
-                text.push('}');
-            }
-            '}' => return Err(refuse("a single '}' must be written '}}'")),
-            '{' => {
-                let mut body = String::new();
-                let mut depth = 1;
-                loop {
-                    match chars.next() {
-                        Some('{') => {
-                            depth += 1;
-                            body.push('{');
-                        }
-                        Some('}') => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                            body.push('}');
-                        }
-                        Some(inner) => body.push(inner),
-                        None => return Err(refuse("a '{' is not closed")),
-                    }
-                }
-                let (index, spec) = body.split_once(':').unwrap_or((body.as_str(), ""));
-                let argument = if index.is_empty() {
-                    let argument = next_argument;
-                    next_argument += 1;
-                    argument
-                } else {
-                    parse_index(index)?
-                };
-                let mut field = FormatField {
-                    argument,
-                    fill: ' ',
-                    align: None,
-                    sign: None,
-                    alternate: false,
-                    zero: false,
-                    width: 0,
-                    width_arg: None,
-                    thousands: false,
-                    precision: None,
-                    precision_arg: None,
-                    kind: None,
-                };
-                let spec: Vec<char> = spec.chars().collect();
-                let mut at = 0;
-                if spec.len() >= 2 && matches!(spec[1], '<' | '>' | '^' | '=') {
-                    field.fill = spec[0];
-                    field.align = Some(spec[1]);
-                    at = 2;
-                } else if spec.first().is_some_and(|align| matches!(align, '<' | '>' | '^' | '=')) {
-                    field.align = spec.first().copied();
-                    at = 1;
-                }
-                if spec.get(at).is_some_and(|sign| matches!(sign, '+' | '-' | ' ')) {
-                    field.sign = spec.get(at).copied();
-                    at += 1;
-                }
-                if spec.get(at) == Some(&'#') {
-                    field.alternate = true;
-                    at += 1;
-                }
-                if spec.get(at) == Some(&'0') {
-                    field.zero = true;
-                    at += 1;
-                }
-                if spec.get(at) == Some(&',') {
-                    field.thousands = true;
-                    at += 1;
-                }
-                let number = |at: &mut usize| -> Result<Option<usize>> {
-                    let start = *at;
-                    let mut value = 0_usize;
-                    while let Some(character) = spec.get(*at).filter(|character| character.is_ascii_digit()) {
-                        value = value.checked_mul(10).and_then(|value| value.checked_add(*character as usize - '0' as usize))
-                            .ok_or_else(|| refuse("numeric field spec is too large"))?;
-                        *at += 1;
-                    }
-                    Ok((*at != start).then_some(value.min(1024)))
-                };
-                if spec.get(at) == Some(&'{') {
-                    at += 1;
-                    let start = at;
-                    while spec.get(at).is_some_and(|character| *character != '}') {
-                        at += 1;
-                    }
-                    if spec.get(at) != Some(&'}') {
-                        return Err(refuse("a nested width field is not closed"));
-                    }
-                    let nested: String = spec[start..at].iter().collect();
-                    let index = if nested.is_empty() {
-                        let index = next_argument;
-                        next_argument += 1;
-                        index
-                    } else {
-                        parse_index(&nested)?
-                    };
-                    field.width_arg = Some(index);
-                    at += 1;
-                } else {
-                    field.width = number(&mut at)?.unwrap_or(0);
-                }
-                if spec.get(at) == Some(&'.') {
-                    at += 1;
-                    if spec.get(at) == Some(&'{') {
-                        at += 1;
-                        let start = at;
-                        while spec.get(at).is_some_and(|character| *character != '}') {
-                            at += 1;
-                        }
-                        if spec.get(at) != Some(&'}') {
-                            return Err(refuse("a nested precision field is not closed"));
-                        }
-                        let nested: String = spec[start..at].iter().collect();
-                        let index = if nested.is_empty() {
-                            let index = next_argument;
-                            next_argument += 1;
-                            index
-                        } else {
-                            parse_index(&nested)?
-                        };
-                        field.precision_arg = Some(index);
-                        at += 1;
-                    } else {
-                        field.precision = Some(number(&mut at)?.ok_or_else(|| refuse("a '.' must be followed by a precision"))?);
-                    }
-                }
-                if spec.get(at).is_some_and(|kind| matches!(kind, 'f' | 'd' | 's' | 'x' | 'X' | 'o' | 'b' | 'e' | 'E')) {
-                    field.kind = spec.get(at).copied();
-                    at += 1;
-                }
-                if at != spec.len() {
-                    return Err(refuse(
-                        "supported field specs are [[fill]align][+|-| ][#][0][,][width][.precision][f|d|s|x|X|o|b|e|E]",
-                    ));
-                }
-                if !text.is_empty() {
-                    pieces.push(FormatPiece::Text(std::mem::take(&mut text)));
-                }
-                pieces.push(FormatPiece::Field(field));
-            }
-            other => text.push(other),
-        }
-    }
-    if !text.is_empty() {
-        pieces.push(FormatPiece::Text(text));
-    }
-    Ok(pieces)
-}
-
-/// Pure: one `FORMAT` field: numbers honor the precision, text is cut to it, and the
-/// result is padded to the width (numbers right-aligned by default, text left).
-fn format_field_value(field: &FormatField, value: &AnyValue<'_>) -> Result<String> {
-    let boolean = value.dtype() == DataType::Boolean;
-    let integer_kind = matches!(field.kind, Some('d' | 'x' | 'X' | 'o' | 'b'));
-    let integer = value.dtype().is_integer() || (boolean && integer_kind);
-    let floating = matches!(value.dtype(), DataType::Float32 | DataType::Float64);
-    let text = matches!(value.dtype(), DataType::String)
-        || matches!(value.dtype(), DataType::Date | DataType::Datetime(_, _) | DataType::Time);
-    let kind_error = |kind: char| {
-        ExpressionError::UnsupportedOperation(format!(
-            "FORMAT type specifier '{kind}' does not format a {} value", value.dtype()
-        ))
-    };
-    match field.kind {
-        Some('d') if !integer => return Err(kind_error('d')),
-        Some('s') if !text => return Err(kind_error('s')),
-        Some('f' | 'e' | 'E') if !floating => return Err(kind_error(field.kind.unwrap_or('f'))),
-        Some('x' | 'X' | 'o' | 'b') if !integer => return Err(kind_error(field.kind.unwrap_or('x'))),
-        _ => {}
-    }
-    if field.precision.is_some() && (integer || boolean) {
-        return Err(ExpressionError::UnsupportedOperation(
-            "FORMAT precision is not allowed for an integer or boolean value".to_string(),
-        ));
-    }
-    if field.align == Some('=') && !value.dtype().is_primitive_numeric() && !boolean {
-        return Err(ExpressionError::UnsupportedOperation(
-            "FORMAT '=' alignment requires a numeric or boolean value".to_string(),
-        ));
-    }
-    if field.sign.is_some() && !value.dtype().is_primitive_numeric() {
-        return Err(ExpressionError::UnsupportedOperation(
-            "FORMAT sign flags require a numeric value".to_string(),
-        ));
-    }
-    if !value.dtype().is_primitive_numeric()
-        && !boolean
-        && (field.alternate || (field.zero && field.align.is_none()))
-    {
-        return Err(ExpressionError::UnsupportedOperation(
-            "FORMAT numeric flags require a numeric or boolean value".to_string(),
-        ));
-    }
-    let numeric = value.dtype().is_primitive_numeric() || (boolean && integer_kind);
-    if numeric {
-        return format_number_field(field, value);
-    }
-    let body = match (value, field.precision) {
-        (AnyValue::String(text), precision) => precision.map_or_else(|| (*text).to_string(), |limit| text.chars().take(limit).collect()),
-        (AnyValue::StringOwned(text), precision) => {
-            precision.map_or_else(|| text.to_string(), |limit| text.chars().take(limit).collect())
-        }
-        (other, Some(precision)) if numeric => {
-            let number = other.extract::<f64>().unwrap_or(f64::NAN);
-            format!("{number:.precision$}")
-        }
-        // Polars' display form shortens floats (`1.2346e8`, `2.333333`); use the shortest
-        // text that reads back as the same value, as `CAST(x AS VARCHAR)` does.
-        (AnyValue::Float64(number), None) => {
-            if number.is_nan() { "nan".to_string() } else { format!("{number:?}") }
-        }
-        (AnyValue::Float32(number), None) => {
-            if number.is_nan() { "nan".to_string() } else { format!("{number:?}") }
-        }
-        (other, _) => other.to_string(),
-    };
-    let body = match field.precision {
-        Some(limit) => body.chars().take(limit).collect(),
-        None => body,
-    };
-    let fill = field.width.saturating_sub(body.chars().count());
-    let pad = |count: usize| field.fill.to_string().repeat(count);
-    if boolean && field.zero && field.align.is_none() {
-        return Ok(format!("{body}{}", "0".repeat(fill)));
-    }
-    match field.align.unwrap_or(if numeric { '>' } else { '<' }) {
-        '>' => Ok(format!("{}{body}", pad(fill))),
-        '^' => Ok(format!("{}{body}{}", pad(fill / 2), pad(fill - fill / 2))),
-        _ => Ok(format!("{body}{}", pad(fill))),
-    }
-}
-
-/// Pure: one FORMAT row; `None` when a field reads a NULL value.
-fn format_pieces_row(pieces: &[FormatPiece], values: &[AnyValue<'_>]) -> Result<Option<String>> {
-    let mut text = String::new();
-    for piece in pieces {
-        match piece {
-            FormatPiece::Text(literal) => text.push_str(literal),
-            FormatPiece::Field(field) => {
-                let mut field = field.clone();
-                if let Some(index) = field.width_arg {
-                    let width = values.get(index).unwrap_or(&AnyValue::Null);
-                    if !width.dtype().is_integer() {
-                        return Err(ExpressionError::UnsupportedOperation("FORMAT width must be an integer".to_string()));
-                    }
-                    let width = format_size_integer(width).ok_or_else(|| {
-                        ExpressionError::UnsupportedOperation("FORMAT width must be an integer".to_string())
-                    })?;
-                    if width < 0 {
-                        return Err(ExpressionError::UnsupportedOperation("FORMAT width must not be negative".to_string()));
-                    }
-                    field.width = width.min(1024) as usize;
-                }
-                if let Some(index) = field.precision_arg {
-                    let precision = values.get(index).unwrap_or(&AnyValue::Null);
-                    if !precision.dtype().is_integer() {
-                        return Err(ExpressionError::UnsupportedOperation("FORMAT precision must be an integer".to_string()));
-                    }
-                    let precision = format_size_integer(precision).ok_or_else(|| {
-                        ExpressionError::UnsupportedOperation("FORMAT precision must be an integer".to_string())
-                    })?;
-                    if precision < 0 {
-                        return Err(ExpressionError::UnsupportedOperation("FORMAT precision must not be negative".to_string()));
-                    }
-                    field.precision = Some(precision.min(1024) as usize);
-                }
-                let value = values.get(field.argument).unwrap_or(&AnyValue::Null);
-                if value.is_null() {
-                    return Ok(None);
-                }
-                text.push_str(&format_field_value(&field, value)?);
-            }
-        }
-    }
-    Ok(Some(text))
-}
-
-/// Check that every FORMAT field reads a supplied argument.
-fn check_format_arguments(format: &str, pieces: &[FormatPiece], supplied: usize) -> Result<()> {
-    for piece in pieces {
-        if let FormatPiece::Field(field) = piece {
-            for argument in [Some(field.argument), field.width_arg, field.precision_arg].into_iter().flatten() {
-                if argument >= supplied {
-                    return Err(ExpressionError::UnsupportedOperation(format!(
-                        "FORMAT string '{format}' reads argument {argument} but only {supplied} follow it"
-                    )));
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// FORMAT for one row of values, shared with the validation evaluator.
-pub(crate) fn format_row(format: &str, values: &[AnyValue<'_>]) -> Result<Option<String>> {
-    let pieces = parse_format_string(format)?;
-    check_format_arguments(format, &pieces, values.len())?;
-    format_pieces_row(&pieces, values)
-}
-
-/// `FORMAT(format, args...)`: DuckDB/fmt-style formatting with a literal format string;
-/// any NULL argument a field reads makes the row NULL.
-fn translate_function_format(func: &sqlparser::ast::Function, now_utc: Option<&DateTimeUtc>) -> Result<Expr> {
-    let format = sql_string_literal(func, 0, "FORMAT")?;
-    let pieces = parse_format_string(&format)?;
-    let args = translate_function_extract_args(func, now_utc)?;
-    let supplied = args.len().saturating_sub(1);
-    check_format_arguments(&format, &pieces, supplied)?;
-    if supplied == 0 {
-        let text: String = pieces
-            .iter()
-            .map(|piece| match piece {
-                FormatPiece::Text(text) => text.as_str(),
-                FormatPiece::Field(_) => "",
-            })
-            .collect();
-        return Ok(lit(text));
-    }
-    let fields: Vec<Expr> = args[1..].iter().enumerate().map(|(index, arg)| arg.clone().alias(format!("_{index}"))).collect();
-    Ok(polars_lazy::dsl::as_struct(fields).map(
-        move |column| {
-            let name = column.name().clone();
-            let columns = column.struct_()?.fields_as_series();
-            let mut values = Vec::with_capacity(column.len());
-            let mut row_values = Vec::with_capacity(columns.len());
-            for row in 0..column.len() {
-                row_values.clear();
-                for series in &columns {
-                    row_values.push(series.get(row)?);
-                }
-                values.push(
-                    format_pieces_row(&pieces, &row_values)
-                        .map_err(|error| PolarsError::ComputeError(error.to_string().into()))?,
-                );
-            }
-            Ok(StringChunked::from_iter_options(name, values.into_iter()).into_column())
-        },
-        |_, field| Ok(Field::new(field.name().clone(), DataType::String)),
-    ))
-}
-
-/// Pure: for each row, the position of the smallest (or largest) non-NULL value within
-/// `[first, last]` of `values`, or `None` for an empty or all-NULL frame. Builds a sparse
-/// table of positions, so each frame is two overlapping power-of-two blocks.
-fn range_extreme_positions(
-    values: &Series,
-    first: &Int64Chunked,
-    last: &Int64Chunked,
-    minimum: bool,
-) -> PolarsResult<Vec<Option<usize>>> {
-    let cells: Vec<AnyValue<'_>> = values.iter().collect();
-    let better = |left: Option<usize>, right: Option<usize>| -> Option<usize> {
-        match (left, right) {
-            (Some(a), Some(b)) => {
-                let ordering = cells[a].partial_cmp(&cells[b]).unwrap_or(std::cmp::Ordering::Equal);
-                let keep_left = if minimum { ordering.is_le() } else { ordering.is_ge() };
-                Some(if keep_left { a } else { b })
-            }
-            (one, None) | (None, one) => one,
-        }
-    };
-    let mut table: Vec<Vec<Option<usize>>> = vec![(0..cells.len()).map(|index| (!cells[index].is_null()).then_some(index)).collect()];
-    while (1_usize << table.len()) <= cells.len() {
-        let step = 1_usize << (table.len() - 1);
-        let previous = &table[table.len() - 1];
-        let next = (0..cells.len())
-            .map(|index| better(previous[index], previous.get(index + step).copied().flatten()))
-            .collect();
-        table.push(next);
-    }
-    let mut positions = Vec::with_capacity(cells.len());
-    for (from, to) in first.iter().zip(last.iter()) {
-        let (Some(from), Some(to)) = (from, to) else {
-            positions.push(None);
-            continue;
-        };
-        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
-            positions.push(None);
-            continue;
-        };
-        if to < from || to >= cells.len() {
-            positions.push(None);
-            continue;
-        }
-        let level = usize::try_from((to - from + 1).ilog2()).unwrap_or(0);
-        let block = 1_usize << level;
-        positions.push(better(table[level][from], table[level][to + 1 - block]));
-    }
-    Ok(positions)
-}
-
-/// Pure: an Arrow type name as written for DataFusion's `ARROW_CAST`. Dictionary-encoded
-/// text is plain text here (the encoding does not change values).
-fn arrow_type_by_name(type_name: &str) -> Result<DataType> {
-    let compact: String = type_name.chars().filter(|character| !character.is_whitespace()).collect();
-    Ok(match compact.as_str() {
-        "Int8" => DataType::Int8,
-        "Int16" => DataType::Int16,
-        "Int32" => DataType::Int32,
-        "Int64" => DataType::Int64,
-        "UInt8" => DataType::UInt8,
-        "UInt16" => DataType::UInt16,
-        "UInt32" => DataType::UInt32,
-        "UInt64" => DataType::UInt64,
-        "Float32" => DataType::Float32,
-        "Float64" => DataType::Float64,
-        "Boolean" => DataType::Boolean,
-        "Utf8" | "LargeUtf8" | "Utf8View" => DataType::String,
-        "Date32" => DataType::Date,
-        "Timestamp(Millisecond,None)" => DataType::Datetime(TimeUnit::Milliseconds, None),
-        "Timestamp(Microsecond,None)" => DataType::Datetime(TimeUnit::Microseconds, None),
-        "Timestamp(Nanosecond,None)" => DataType::Datetime(TimeUnit::Nanoseconds, None),
-        dictionary if dictionary.starts_with("Dictionary(") && dictionary.ends_with(",Utf8)") => DataType::String,
-        _ => {
-            return Err(ExpressionError::UnsupportedType(format!(
-                "ARROW_CAST type '{type_name}': supported are Int8-64, UInt8-64, Float32/64, Boolean, Utf8/LargeUtf8/Utf8View, Date32, Timestamp(<unit>, None), and Dictionary(<key>, Utf8)"
-            )));
-        }
-    })
-}
-
-/// Sample skewness (`G1`) or sample excess kurtosis (`G2`) of the non-NULL values, as
-/// DuckDB's `SKEWNESS` / `KURTOSIS` compute them. NULL with too few values (3 for
-/// skewness, 4 for kurtosis) or zero variance.
-fn sample_moment_statistic(values: Expr, kurtosis: bool) -> Expr {
-    let n = values.clone().count().cast(DataType::Float64);
-    let deviation = values.clone() - values.mean();
-    let moment = |power: i32| deviation.clone().pow(power).sum() / n.clone();
-    let m2 = moment(2);
-    let (statistic, minimum) = if kurtosis {
-        let g2 = moment(4) / (m2.clone() * m2.clone()) - lit(3.0);
-        let corrected = ((n.clone() + lit(1.0)) * g2 + lit(6.0)) * (n.clone() - lit(1.0))
-            / ((n.clone() - lit(2.0)) * (n.clone() - lit(3.0)));
-        (corrected, 4.0)
-    } else {
-        let g1 = moment(3) / m2.clone().pow(1.5);
-        let corrected = g1 * (n.clone() * (n.clone() - lit(1.0))).sqrt() / (n.clone() - lit(2.0));
-        (corrected, 3.0)
-    };
-    when(n.lt(lit(minimum)).or(m2.eq(lit(0.0)))).then(lit(NULL).cast(DataType::Float64)).otherwise(statistic)
-}
-
-fn compensated_total(values: impl Iterator<Item = f64>) -> f64 {
-    let mut sum = 0.0;
-    let mut correction = 0.0;
-    for value in values {
-        let adjusted = value - correction;
-        let next = sum + adjusted;
-        correction = (next - sum) - adjusted;
-        sum = next;
-    }
-    sum
-}
-
-fn compensated_column(column: Column, mean: bool) -> PolarsResult<Column> {
-    let list = column.as_materialized_series().list()?;
-    let mut output = Vec::with_capacity(list.len());
-    for index in 0..list.len() {
-        let Some(values) = list.get_as_series(index) else {
-            output.push(None);
-            continue;
-        };
-        let values: Vec<f64> = values.cast(&DataType::Float64)?.f64()?.iter().flatten().collect();
-        if values.is_empty() {
-            output.push(None);
-            continue;
-        }
-        let total = compensated_total(values.iter().copied());
-        output.push(Some(if mean { total / values.len() as f64 } else { total }));
-    }
-    Ok(Series::new(column.name().clone(), output).into_column())
-}
-
-fn median_value(values: &mut [f64]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    values.sort_by(f64::total_cmp);
-    let middle = values.len() / 2;
-    Some(if values.len() % 2 == 0 {
-        values[middle - 1].midpoint(values[middle])
-    } else {
-        values[middle]
-    })
-}
-
-fn concat_arguments(columns: &[Column]) -> PolarsResult<Column> {
-    let list_input = columns.iter().any(|column| matches!(column.dtype(), DataType::List(_)));
-    if list_input && columns.iter().any(|column| !matches!(column.dtype(), DataType::List(_) | DataType::Null)) {
-        return Err(PolarsError::SchemaMismatch("CONCAT cannot mix lists with other values".into()));
-    }
-    let length = columns.iter().map(Column::len).filter(|len| *len != 1).max().unwrap_or(1);
-    if columns.iter().any(|column| column.len() != 1 && column.len() != length) {
-        return Err(PolarsError::ShapeMismatch("CONCAT arguments must have matching lengths or be scalar".into()));
-    }
-    if list_input {
-        let mut element: Option<DataType> = None;
-        for column in columns {
-            if let DataType::List(inner) = column.dtype() {
-                element = Some(match element {
-                    None => inner.as_ref().clone(),
-                    Some(current) => polars_core::utils::try_get_supertype(&current, inner.as_ref())?,
-                });
-            }
-        }
-        let element = element.unwrap_or(DataType::Null);
-        let mut lists = Vec::with_capacity(columns.len());
-        for column in columns {
-            lists.push(column.cast(&DataType::List(Box::new(element.clone())))?);
-        }
-        let mut rows = Vec::with_capacity(length);
-        for row in 0..length {
-            let mut combined = Series::new_empty(PlSmallStr::EMPTY, &element);
-            for list in &lists {
-                let series = if list.len() == 1 { list.list()?.get_as_series(0) } else { list.list()?.get_as_series(row) };
-                if let Some(series) = series {
-                    combined.append(&series)?;
-                }
-            }
-            rows.push(Some(combined));
-        }
-        let mut result = ListChunked::from_iter(rows);
-        result.rename(columns[0].name().clone());
-        return Ok(result.into_column());
-    }
-    let mut strings = Vec::with_capacity(columns.len());
-    for column in columns {
-        let text = column.cast(&DataType::String)?;
-        strings.push(text.str()?.clone());
-    }
-    let mut builder = StringChunkedBuilder::new(columns[0].name().clone(), length);
-    for row in 0..length {
-        let mut buffer = String::new();
-        for text in &strings {
-            let value = if text.len() == 1 { text.get(0) } else { text.get(row) };
-            if let Some(value) = value {
-                buffer.push_str(value);
-            }
-        }
-        builder.append_value(&buffer);
-    }
-    Ok(builder.finish().into_column())
-}
-
-fn repeat_list_column(values: &Column, counts: &Int64Chunked) -> PolarsResult<Column> {
-    let lists = values.list()?;
-    let length = if lists.len() == 1 { counts.len() } else { lists.len() };
-    if (lists.len() != length && lists.len() != 1) || (counts.len() != length && counts.len() != 1) {
-        return Err(PolarsError::ShapeMismatch("REPEAT arguments must have matching lengths or be scalar".into()));
-    }
-    let scalar_list = if lists.len() == 1 { lists.get_as_series(0) } else { None };
-    let scalar_count = if counts.len() == 1 { counts.get(0) } else { None };
-    let mut rows = Vec::with_capacity(length);
-    for index in 0..length {
-        let inner = if lists.len() == 1 { scalar_list.clone() } else { lists.get_as_series(index) };
-        let count = if counts.len() == 1 { scalar_count } else { counts.get(index) };
-        let (Some(inner), Some(count)) = (inner, count) else {
-            rows.push(None);
-            continue;
-        };
-        let count = usize::try_from(count).map_err(|_| PolarsError::ComputeError("REPEAT count is too large".into()))?;
-        inner.len().checked_mul(count).filter(|len| isize::try_from(*len).is_ok()).ok_or_else(|| PolarsError::ComputeError("SQL list result exceeds maximum capacity".into()))?;
-        let mut repeated = Series::new_empty(inner.name().clone(), inner.dtype());
-        for _ in 0..count {
-            repeated.append(&inner)?;
-        }
-        rows.push(Some(repeated));
-    }
-    let mut result = ListChunked::from_iter(rows);
-    result.rename(values.name().clone());
-    Ok(result.into_column())
-}
-
-fn mad_column(column: Column) -> PolarsResult<Column> {
-    let list = column.as_materialized_series().list()?;
-    let mut output = Vec::with_capacity(list.len());
-    for index in 0..list.len() {
-        let Some(values) = list.get_as_series(index) else {
-            output.push(None);
-            continue;
-        };
-        let mut values: Vec<f64> = values.cast(&DataType::Float64)?.f64()?.iter().flatten().collect();
-        let Some(median) = median_value(&mut values) else {
-            output.push(None);
-            continue;
-        };
-        let mut deviations: Vec<f64> = values.into_iter().map(|value| (value - median).abs()).collect();
-        output.push(median_value(&mut deviations));
-    }
-    Ok(Series::new(column.name().clone(), output).into_column())
-}
-
-fn population_kurtosis(values: Expr) -> Expr {
-    let n = values.clone().count().cast(DataType::Float64);
-    let deviation = values.clone() - values.mean();
-    let moment = |power: i32| deviation.clone().pow(power).sum() / n.clone();
-    let m2 = moment(2);
-    let g2 = moment(4) / (m2.clone() * m2.clone()) - lit(3.0);
-    when(n.eq(lit(0.0)).or(m2.eq(lit(0.0)))).then(lit(NULL).cast(DataType::Float64)).otherwise(g2)
-}
-
-/// SQL-standard `REGR_*(y, x)` aggregates over the rows where both `y` and `x` are
-/// non-NULL. Everything but `REGR_COUNT` is NULL over no pairs; `REGR_SLOPE`,
-/// `REGR_INTERCEPT`, and `REGR_R2` are NULL when `x` does not vary, and `REGR_R2` is 1
-/// when only `y` is constant.
-fn regression_aggregate(name: &str, y: Expr, x: Expr) -> Expr {
-    let paired = y.clone().is_not_null().and(x.clone().is_not_null());
-    let mask = |value: Expr| when(paired.clone()).then(value.cast(DataType::Float64)).otherwise(lit(NULL).cast(DataType::Float64));
-    let (y, x) = (mask(y), mask(x));
-    let n = paired.clone().cast(DataType::Int64).sum();
-    let (avg_x, avg_y) = (x.clone().mean(), y.clone().mean());
-    let (dx, dy) = (x - avg_x.clone(), y - avg_y.clone());
-    let sxx = (dx.clone() * dx.clone()).sum();
-    let syy = (dy.clone() * dy.clone()).sum();
-    let sxy = (dx * dy).sum();
-    let null = || lit(NULL).cast(DataType::Float64);
-    let none = n.clone().eq(lit(0_i64));
-    let flat_x = sxx.clone().eq(lit(0.0));
-    let slope = sxy.clone() / sxx.clone();
-    match name {
-        "REGR_COUNT" => n,
-        "REGR_AVGX" => avg_x,
-        "REGR_AVGY" => avg_y,
-        "REGR_SXX" => when(none).then(null()).otherwise(sxx),
-        "REGR_SYY" => when(none).then(null()).otherwise(syy),
-        "REGR_SXY" => when(none).then(null()).otherwise(sxy),
-        "REGR_SLOPE" => when(none.or(flat_x)).then(null()).otherwise(slope),
-        "REGR_INTERCEPT" => when(none.or(flat_x)).then(null()).otherwise(avg_y - slope * avg_x),
-        _ => when(none.or(flat_x))
-            .then(null())
-            .when(syy.clone().eq(lit(0.0)))
-            .then(lit(1.0))
-            .otherwise(sxy.clone() * sxy / (sxx * syy)),
-    }
-}
-
-/// DuckDB's spelling of a column type, as `TYPEOF` reports it.
-fn duckdb_type_name(data_type: &DataType) -> String {
-    match data_type {
-        DataType::Boolean => "BOOLEAN".to_string(),
-        DataType::Int8 => "TINYINT".to_string(),
-        DataType::Int16 => "SMALLINT".to_string(),
-        DataType::Int32 => "INTEGER".to_string(),
-        DataType::Int64 => "BIGINT".to_string(),
-        DataType::Int128 => "HUGEINT".to_string(),
-        DataType::UInt8 => "UTINYINT".to_string(),
-        DataType::UInt16 => "USMALLINT".to_string(),
-        DataType::UInt32 => "UINTEGER".to_string(),
-        DataType::UInt64 => "UBIGINT".to_string(),
-        DataType::UInt128 => "UHUGEINT".to_string(),
-        DataType::Float32 => "FLOAT".to_string(),
-        DataType::Float64 => "DOUBLE".to_string(),
-        DataType::String => "VARCHAR".to_string(),
-        DataType::Binary => "BLOB".to_string(),
-        DataType::Date => "DATE".to_string(),
-        DataType::Time => "TIME".to_string(),
-        DataType::Datetime(_, None) => "TIMESTAMP".to_string(),
-        DataType::Datetime(_, Some(_)) => "TIMESTAMP WITH TIME ZONE".to_string(),
-        DataType::Duration(_) => "INTERVAL".to_string(),
-        DataType::Decimal(precision, scale) => format!("DECIMAL({precision},{scale})"),
-        DataType::List(inner) => format!("{}[]", duckdb_type_name(inner)),
-        DataType::Array(inner, width) => format!("{}[{width}]", duckdb_type_name(inner)),
-        DataType::Null => "\"NULL\"".to_string(),
-        other => other.to_string().to_uppercase(),
-    }
-}
-
-/// A whole-partition window over an aggregate with no running form: the grouped
-/// aggregate evaluated per partition. An `ORDER BY` in `OVER` would ask for a running
-/// frame, which these do not support, so it is refused.
-fn translate_partition_aggregate(
-    func: &sqlparser::ast::Function,
-    name: &str,
-    now_utc: Option<&DateTimeUtc>,
-) -> Result<Expr> {
-    let spec = window_spec(func, name)?;
-    if !spec.order_by.is_empty() || spec.window_frame.is_some() {
-        return Err(ExpressionError::UnsupportedOperation(format!(
-            "{name} OVER (...) supports PARTITION BY only; ORDER BY and frames (running {name}) are not supported"
-        )));
-    }
-    if func.distinct {
-        return Err(ExpressionError::UnsupportedOperation(format!(
-            "DISTINCT is not implemented for {name} window aggregates"
-        )));
-    }
-    let partition_by = window_partition_by(func, name, now_utc)?;
-    let partition_by = if partition_by.is_empty() { vec![lit(1_i64)] } else { partition_by };
-    let args = translate_function_extract_args(func, now_utc)?;
-    let mut plain = func.clone();
-    plain.over = None;
-    translate_function_aggregate(&plain, name, &args, now_utc)?
-        .over(partition_by)
-        .map_err(|error| ExpressionError::EvaluationError(format!("{name} window failed: {error}")))
-}
-
-/// A DATEDIFF-style call's unit (quoted or bare, any case, optional plural) when it is
-/// week or a unit below a day, normalized to its singular name; `None` otherwise.
-fn datediff_sub_month_unit(func: &sqlparser::ast::Function) -> Option<&'static str> {
-    let unit = match func.args.first() {
-        Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(expr))) => match expr {
-            sqlparser::ast::Expr::Value(sqlparser::ast::Value::SingleQuotedString(text)) => text.clone(),
-            sqlparser::ast::Expr::Identifier(ident) => ident.value.clone(),
-            _ => return None,
-        },
-        _ => return None,
-    };
-    let unit = unit.to_ascii_lowercase();
-    let singular = unit.strip_suffix('s').unwrap_or(&unit);
-    ["week", "day", "hour", "minute", "second", "millisecond", "microsecond"]
-        .into_iter()
-        .find(|known| *known == singular)
-}
-
-#[derive(Clone, Copy)]
-enum ListMetric {
-    Dot,
-    NegativeDot,
-    Distance,
-    CosineSimilarity,
-    CosineDistance,
-}
-
-fn string_list_literal(values: &[&str]) -> Expr {
-    let series = Series::new(PlSmallStr::EMPTY, values);
-    let list = ListChunked::from_iter([Some(series)]).into_series();
-    lit(list)
-}
-
-/// Sum signed-integer list elements in Int128 so overflow becomes an error, not a panic.
-fn list_sum_expr(values: Expr, name: &'static str) -> Expr {
-    values.map(
-        move |column| {
-            let DataType::List(inner) = column.dtype() else {
-                return Ok(column);
-            };
-            if !matches!(inner.as_ref(), DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64) {
-                return Ok(column.list()?.lst_sum()?.into_column());
-            }
-            let lists = column.list()?;
-            let mut rows: Vec<Option<i64>> = Vec::with_capacity(lists.len());
-            for row in lists.amortized_iter() {
-                let Some(row) = row else {
-                    rows.push(None);
-                    continue;
-                };
-                let values = row.as_ref().cast(&DataType::Int64)?;
-                let mut sum: i128 = 0;
-                for value in values.i64()?.iter().flatten() {
-                    sum = sum.checked_add(i128::from(value)).ok_or_else(|| {
-                        PolarsError::ComputeError(format!("{name} overflowed the 64-bit integer range").into())
-                    })?;
-                }
-                let fits = match inner.as_ref() {
-                    DataType::Int8 => i8::try_from(sum).is_ok(),
-                    DataType::Int16 => i16::try_from(sum).is_ok(),
-                    DataType::Int32 => i32::try_from(sum).is_ok(),
-                    _ => i64::try_from(sum).is_ok(),
-                };
-                if !fits {
-                    return Err(PolarsError::ComputeError(format!("{name} overflowed its element integer range").into()));
-                }
-                rows.push(Some(sum as i64));
-            }
-            let output = Series::new(column.name().clone(), rows).cast(inner.as_ref())?;
-            Ok(output.into_column())
-        },
-        |_, field| {
-            let dtype = match field.dtype() {
-                DataType::List(inner) => match inner.as_ref() {
-                    DataType::Boolean => DataType::UInt32,
-                    DataType::Null => DataType::Null,
-                    inner => inner.clone(),
-                },
-                dtype => dtype.clone(),
-            };
-            Ok(Field::new(field.name().clone(), dtype))
-        },
-    )
-}
-
-/// Multiply non-NULL list elements as Float64; all-NULL/empty lists give NULL.
-fn list_product_float_expr(values: Expr) -> Expr {
-    values.map(
-        |column| {
-            let lists = column.list()?;
-            let mut rows: Vec<Option<f64>> = Vec::with_capacity(lists.len());
-            for row in lists.amortized_iter() {
-                let Some(row) = row else {
-                    rows.push(None);
-                    continue;
-                };
-                let values = row.as_ref().cast(&DataType::Float64)?;
-                let values = values.f64()?;
-                let mut product = 1.0_f64;
-                let mut found = false;
-                for value in values.iter().flatten() {
-                    product *= value;
-                    found = true;
-                }
-                rows.push(found.then_some(product));
-            }
-            Ok(Series::new(column.name().clone(), rows).into_column())
-        },
-        |_, field| Ok(Field::new(field.name().clone(), DataType::Float64)),
-    )
-}
-
-fn list_metric_kind(name: &str) -> Option<ListMetric> {
-    match name {
-        "LIST_DOT_PRODUCT" => Some(ListMetric::Dot),
-        "LIST_NEGATIVE_DOT_PRODUCT" => Some(ListMetric::NegativeDot),
-        "LIST_DISTANCE" => Some(ListMetric::Distance),
-        "LIST_COSINE_SIMILARITY" => Some(ListMetric::CosineSimilarity),
-        "LIST_COSINE_DISTANCE" => Some(ListMetric::CosineDistance),
-        _ => None,
-    }
-}
-
-fn list_metric_value(metric: ListMetric, left: &[f64], right: &[f64]) -> f64 {
-    let dot: f64 = left.iter().zip(right).map(|(left, right)| left * right).sum();
-    let value = match metric {
-        ListMetric::Dot => dot,
-        ListMetric::NegativeDot => -dot,
-        ListMetric::Distance => left
-            .iter()
-            .zip(right)
-            .map(|(left, right)| (left - right).powi(2))
-            .sum::<f64>()
-            .sqrt(),
-        ListMetric::CosineSimilarity | ListMetric::CosineDistance => {
-            let left_norm = left.iter().map(|value| value * value).sum::<f64>();
-            let right_norm = right.iter().map(|value| value * value).sum::<f64>();
-            let similarity = if left_norm == 0.0 || right_norm == 0.0 {
-                -1.0
-            } else {
-                dot / (left_norm * right_norm).sqrt()
-            };
-            if matches!(metric, ListMetric::CosineDistance) {
-                1.0 - similarity
-            } else {
-                similarity
-            }
-        }
-    };
-    if value == 0.0 { 0.0 } else { value }
-}
-
-fn list_metric_values(column: &Series, side: &str) -> PolarsResult<Vec<f64>> {
-    let values = column.cast(&DataType::Float64)?;
-    let values = values.f64()?;
-    if values.null_count() > 0 {
-        return Err(PolarsError::ComputeError(
-            format!("list metric: {side} argument can not contain NULL values").into(),
-        ));
-    }
-    Ok(values.iter().flatten().collect())
-}
-
-fn list_metric_column(left: &Column, right: &Column, name: &str, metric: ListMetric) -> PolarsResult<Column> {
-    let left_lists = left.as_materialized_series().list()?;
-    let right_lists = right.as_materialized_series().list()?;
-    if left_lists.len() != right_lists.len() {
-        return Err(PolarsError::ShapeMismatch(
-            format!(
-                "{name}: list inputs must have the same number of rows, got '{}' and '{}'",
-                left_lists.len(),
-                right_lists.len()
-            )
-            .into(),
-        ));
-    }
-    let mut output = Vec::with_capacity(left_lists.len());
-    for index in 0..left_lists.len() {
-        let (Some(left_values), Some(right_values)) =
-            (left_lists.get_as_series(index), right_lists.get_as_series(index))
-        else {
-            output.push(None);
-            continue;
-        };
-        let (left_values, right_values) = (
-            list_metric_values(&left_values, "left")?,
-            list_metric_values(&right_values, "right")?,
-        );
-        if left_values.len() != right_values.len() {
-            return Err(PolarsError::ComputeError(
-                format!(
-                    "{name}: list dimensions must be equal, got left length '{}' and right length '{}'",
-                    left_values.len(),
-                    right_values.len()
-                )
-                .into(),
-            ));
-        }
-        output.push(Some(list_metric_value(metric, &left_values, &right_values)));
-    }
-    Ok(Series::new(left.name().clone(), output).into_column())
-}
-
-fn cross_product_values(left: &Series, right: &Series) -> PolarsResult<[f64; 3]> {
-    let left = list_metric_values(left, "left")?;
-    let right = list_metric_values(right, "right")?;
-    if left.len() != 3 || right.len() != 3 {
-        return Err(PolarsError::ComputeError(
-            format!(
-                "array_cross_product: both lists must have length 3, got '{}' and '{}'",
-                left.len(),
-                right.len()
-            )
-            .into(),
-        ));
-    }
-    Ok([
-        left[1] * right[2] - left[2] * right[1],
-        left[2] * right[0] - left[0] * right[2],
-        left[0] * right[1] - left[1] * right[0],
-    ])
-}
-
-fn cross_product_column(left: &Column, right: &Column) -> PolarsResult<Column> {
-    let left_lists = left.as_materialized_series().list()?;
-    let right_lists = right.as_materialized_series().list()?;
-    if left_lists.len() != right_lists.len() {
-        return Err(PolarsError::ShapeMismatch(
-            format!(
-                "array_cross_product: list inputs must have the same number of rows, got '{}' and '{}'",
-                left_lists.len(),
-                right_lists.len()
-            )
-            .into(),
-        ));
-    }
-    let mut output: Vec<Option<Series>> = Vec::with_capacity(left_lists.len());
-    for index in 0..left_lists.len() {
-        let (Some(left_values), Some(right_values)) =
-            (left_lists.get_as_series(index), right_lists.get_as_series(index))
-        else {
-            output.push(None);
-            continue;
-        };
-        let values = cross_product_values(&left_values, &right_values)?;
-        output.push(Some(Series::new(PlSmallStr::EMPTY, values)));
-    }
-    let mut series = ListChunked::from_iter(output).into_series();
-    series.rename(left.name().clone());
-    Ok(series.into_column())
-}
-
-fn translate_cross_product(
-    func: &sqlparser::ast::Function,
-    now_utc: Option<&DateTimeUtc>,
-) -> Result<Expr> {
-    if [0, 1]
-        .into_iter()
-        .filter_map(|index| function_argument_expr(func, index))
-        .any(expression_is_null_literal)
-    {
-        return Ok(lit(NULL).cast(DataType::List(Box::new(DataType::Float64))));
-    }
-    let args = translate_function_extract_args(func, now_utc)?;
-    require_args("ARRAY_CROSS_PRODUCT", &args, 2)?;
-    Ok(args[0].clone().map_many(
-        move |columns| cross_product_column(&columns[0], &columns[1]),
-        &[args[1].clone()],
-        |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::List(Box::new(DataType::Float64)))),
-    ))
-}
-
-fn translate_list_metric(
-    func: &sqlparser::ast::Function,
-    name: &str,
-    metric: ListMetric,
-    now_utc: Option<&DateTimeUtc>,
-) -> Result<Expr> {
-    if [0, 1]
-        .into_iter()
-        .filter_map(|index| function_argument_expr(func, index))
-        .any(expression_is_null_literal)
-    {
-        return Ok(lit(NULL).cast(DataType::Float64));
-    }
-    let args = translate_function_extract_args(func, now_utc)?;
-    require_args(name, &args, 2)?;
-    let name = name.to_string();
-    Ok(args[0].clone().map_many(
-        move |columns| list_metric_column(&columns[0], &columns[1], &name, metric),
-        &[args[1].clone()],
-        |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::Float64)),
-    ))
-}
-
-/// Column name standing in for a lambda's parameter while its body is translated.
-const LAMBDA_ELEMENT_MARKER: &str = "__seaglass_lambda_element";
-
-/// The lambda parameter name and body of a DuckDB-style `x -> body` argument.
-#[derive(Clone, Copy)]
-enum ListReducer {
-    Sum,
-    Minus,
-    Product,
-    Divide,
-    Modulo,
-    Concat,
-    Min,
-    Max,
-    BitAnd,
-    BitOr,
-    ShiftLeft,
-    ShiftRight,
-    IntegerDivide,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BinaryReducer {
-    Divide,
-    Modulo,
-    IntegerDivide,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BitwiseReducer {
-    And,
-    Or,
-    Xor,
-    ShiftLeft,
-    ShiftRight,
-}
-
-fn list_reduce_bitwise_expr(list: Expr, initial: Option<Expr>, reducer: BitwiseReducer) -> Expr {
-    match initial {
-        Some(initial) => list.map_many(
-            move |columns| list_reduce_bitwise_column(&columns[0], Some(&columns[1]), reducer),
-            &[initial],
-            |_, fields| Ok(Field::new(fields[0].name().clone(), DataType::Int64)),
-        ),
-        None => list.map(
-            move |column| list_reduce_bitwise_column(&column, None, reducer),
-            |_, field| Ok(Field::new(field.name().clone(), DataType::Int64)),
-        ),
-    }
-}
-
-fn list_reduce_bitwise_column(list: &Column, initial: Option<&Column>, reducer: BitwiseReducer) -> PolarsResult<Column> {
-    let lists = list.list()?;
-    let has_initial = initial.is_some();
-    let name = list.name().clone();
-    let mut output = Vec::with_capacity(lists.len());
-    for index in 0..lists.len() {
-        let Some(values) = lists.get_as_series(index) else {
-            output.push(None);
-            continue;
-        };
-        let mut accumulator: Option<i64> = None;
-        if let Some(initial) = initial {
-            let value = initial.get(if initial.len() == 1 { 0 } else { index })?;
-            if value.is_null() {
-                output.push(None);
-                continue;
-            }
-            let Some(value) = any_integer(&value) else {
-                return Err(PolarsError::ComputeError("LIST_REDUCE bitwise reducers need integer values".into()));
-            };
-            accumulator = Some(value);
-        }
-        let mut invalid = false;
-        for (position, value) in values.iter().enumerate() {
-            if position == 0 && !has_initial {
-                if value.is_null() {
-                    invalid = true;
-                    break;
-                }
-                let Some(value) = any_integer(&value) else {
-                    return Err(PolarsError::ComputeError("LIST_REDUCE bitwise reducers need integer values".into()));
-                };
-                accumulator = Some(value);
-                continue;
-            }
-            if value.is_null() {
-                invalid = true;
-                break;
-            }
-            let Some(operand) = any_integer(&value) else {
-                return Err(PolarsError::ComputeError("LIST_REDUCE bitwise reducers need integer values".into()));
-            };
-            let Some(current) = accumulator else {
-                invalid = true;
-                break;
-            };
-            let value = match reducer {
-                BitwiseReducer::And => current & operand,
-                BitwiseReducer::Or => current | operand,
-                BitwiseReducer::Xor => current ^ operand,
-                BitwiseReducer::ShiftLeft | BitwiseReducer::ShiftRight => {
-                    let Ok(shift) = u32::try_from(operand) else {
-                        return Err(PolarsError::ComputeError(
-                            "LIST_REDUCE shift count must be between 0 and 63".into(),
-                        ));
-                    };
-                    let shifted = if reducer == BitwiseReducer::ShiftLeft {
-                        current.checked_shl(shift)
-                    } else {
-                        current.checked_shr(shift)
-                    };
-                    let Some(shifted) = shifted else {
-                        return Err(PolarsError::ComputeError(
-                            "LIST_REDUCE shift count must be between 0 and 63".into(),
-                        ));
-                    };
-                    shifted
-                }
-            };
-            accumulator = Some(value);
-        }
-        output.push(if invalid { None } else { accumulator });
-    }
-    Ok(Series::new(name, output).into_column())
-}
-
-fn list_reduce_binary_expr(list: Expr, initial: Option<Expr>, reducer: BinaryReducer) -> Expr {
-    match initial {
-        Some(initial) => list.map_many(
-            move |columns| list_reduce_binary_column(&columns[0], Some(&columns[1]), reducer),
-            &[initial],
-            |_, fields| Ok(Field::new(fields[0].name().clone(), reduce_binary_dtype(fields[0].dtype(), Some(fields[1].dtype())))),
-        ),
-        None => list.map(
-            move |column| list_reduce_binary_column(&column, None, reducer),
-            |_, field| Ok(Field::new(field.name().clone(), reduce_binary_dtype(field.dtype(), None))),
-        ),
-    }
-}
-
-fn reduce_binary_dtype(list: &DataType, initial: Option<&DataType>) -> DataType {
-    let integer = matches!(list, DataType::List(inner) if inner.is_integer())
-        && initial.is_none_or(|dtype| dtype.is_integer());
-    if integer { DataType::Int64 } else { DataType::Float64 }
-}
-
-fn list_reduce_binary_column(list: &Column, initial: Option<&Column>, reducer: BinaryReducer) -> PolarsResult<Column> {
-    let lists = list.list()?;
-    let has_initial = initial.is_some();
-    let integer = lists.inner_dtype().is_integer()
-        && initial.is_none_or(|column| column.dtype().is_integer());
-    if reducer == BinaryReducer::IntegerDivide && !integer {
-        return Err(PolarsError::ComputeError(
-            "LIST_REDUCE integer division needs integer values".into(),
-        ));
-    }
-    let name = list.name().clone();
-    let mut integer_values = Vec::with_capacity(lists.len());
-    let mut float_values = Vec::with_capacity(lists.len());
-    for index in 0..lists.len() {
-        let Some(values) = lists.get_as_series(index) else {
-            if integer { integer_values.push(None); } else { float_values.push(None); }
-            continue;
-        };
-        let mut accumulator_int: Option<i64> = None;
-        let mut accumulator_float: Option<f64> = None;
-        if let Some(initial) = initial {
-            let value = initial.get(if initial.len() == 1 { 0 } else { index })?;
-            if value.is_null() {
-                if integer { integer_values.push(None); } else { float_values.push(None); }
-                continue;
-            }
-            if integer {
-                let Some(value) = any_integer(&value) else {
-                    return Err(PolarsError::ComputeError("LIST_REDUCE division needs numeric values".into()));
-                };
-                accumulator_int = Some(value);
-            } else {
-                let Some(value) = any_float(&value) else {
-                    return Err(PolarsError::ComputeError("LIST_REDUCE division needs numeric values".into()));
-                };
-                accumulator_float = Some(value);
-            }
-        }
-        let mut invalid = false;
-        for (position, value) in values.iter().enumerate() {
-            if position == 0 && !has_initial {
-                if value.is_null() { invalid = true; break; }
-                if integer {
-                    let Some(value) = any_integer(&value) else {
-                        return Err(PolarsError::ComputeError("LIST_REDUCE division needs numeric values".into()));
-                    };
-                    accumulator_int = Some(value);
-                } else {
-                    let Some(value) = any_float(&value) else {
-                        return Err(PolarsError::ComputeError("LIST_REDUCE division needs numeric values".into()));
-                    };
-                    accumulator_float = Some(value);
-                }
-                continue;
-            }
-            if value.is_null() { invalid = true; break; }
-            if integer {
-                let Some(divisor) = any_integer(&value) else {
-                    return Err(PolarsError::ComputeError("LIST_REDUCE division needs numeric values".into()));
-                };
-                if divisor == 0 {
-                    if reducer != BinaryReducer::Divide { invalid = true; break; }
-                    return Err(PolarsError::ComputeError("Division by zero".into()));
-                }
-                let Some(current) = accumulator_int else { invalid = true; break; };
-                match reducer {
-                    BinaryReducer::Modulo => accumulator_int = current.checked_rem(divisor),
-                    BinaryReducer::IntegerDivide => accumulator_int = current.checked_div(divisor),
-                    BinaryReducer::Divide => {
-                        // DuckDB's integer list_reduce accumulates the DOUBLE result and casts it
-                        // back to integer with round-half-to-even at every step.
-                        let result = (current as f64 / divisor as f64).round_ties_even();
-                        if !result.is_finite() || result < i64::MIN as f64 || result > i64::MAX as f64 {
-                            return Err(PolarsError::ComputeError(
-                                "LIST_REDUCE division overflowed the 64-bit integer range".into(),
-                            ));
-                        }
-                        accumulator_int = Some(result as i64);
-                    }
-                }
-                if accumulator_int.is_none() {
-                    return Err(PolarsError::ComputeError("LIST_REDUCE division overflowed the 64-bit integer range".into()));
-                }
-            } else {
-                let Some(divisor) = any_float(&value) else {
-                    return Err(PolarsError::ComputeError("LIST_REDUCE division needs numeric values".into()));
-                };
-                if divisor == 0.0 {
-                    if reducer == BinaryReducer::Modulo { invalid = true; break; }
-                    return Err(PolarsError::ComputeError("Division by zero".into()));
-                }
-                let Some(current) = accumulator_float else { invalid = true; break; };
-                accumulator_float = Some(if reducer == BinaryReducer::Modulo { current % divisor } else { current / divisor });
-            }
-        }
-        if integer {
-            integer_values.push((!invalid).then_some(accumulator_int).flatten());
-        } else {
-            float_values.push((!invalid).then_some(accumulator_float).flatten());
-        }
-    }
-    if integer {
-        Ok(Int64Chunked::from_iter_options(name, integer_values.into_iter()).into_column())
-    } else {
-        Ok(Float64Chunked::from_iter_options(name, float_values.into_iter()).into_column())
-    }
-}
-
-fn list_product_expr(list: Expr) -> Expr {
-    list.map(
-        |column| {
-            let lists = column.list()?;
-            let name = column.name().clone();
-            let integer = lists.inner_dtype().is_integer();
-            let mut int_values: Vec<Option<i64>> = Vec::with_capacity(column.len());
-            let mut float_values: Vec<Option<f64>> = Vec::with_capacity(column.len());
-            for list in lists.amortized_iter() {
-                let Some(list) = list else {
-                    if integer { int_values.push(None); } else { float_values.push(None); }
-                    continue;
-                };
-                let mut product_int = 1_i64;
-                let mut product_float = 1.0_f64;
-                let mut invalid = false;
-                for value in list.as_ref().iter() {
-                    if value.is_null() {
-                        invalid = true;
-                        break;
-                    }
-                    if integer {
-                        let Some(value) = any_integer(&value) else {
-                            return Err(PolarsError::ComputeError("LIST_REDUCE product needs numeric list values".into()));
-                        };
-                        product_int = product_int.checked_mul(value).ok_or_else(|| {
-                            PolarsError::ComputeError("LIST_REDUCE product overflowed the 64-bit integer range".into())
-                        })?;
-                    } else {
-                        let Some(value) = any_float(&value) else {
-                            return Err(PolarsError::ComputeError("LIST_REDUCE product needs numeric list values".into()));
-                        };
-                        product_float *= value;
-                    }
-                }
-                if integer {
-                    int_values.push((!invalid).then_some(product_int));
-                } else {
-                    float_values.push((!invalid).then_some(product_float));
-                }
-            }
-            if integer {
-                Ok(Int64Chunked::from_iter_options(name, int_values.into_iter()).into_column())
-            } else {
-                Ok(Float64Chunked::from_iter_options(name, float_values.into_iter()).into_column())
-            }
-        },
-        |_, field| {
-            let integer = matches!(field.dtype(), DataType::List(inner) if inner.is_integer());
-            Ok(Field::new(field.name().clone(), if integer { DataType::Int64 } else { DataType::Float64 }))
-        },
-    )
-}
-
-fn lambda_argument2(arg: Option<&sqlparser::ast::FunctionArg>) -> Option<((&str, &str), &sqlparser::ast::Expr)> {
-    let sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(sqlparser::ast::Expr::JsonAccess {
-        left,
-        operator: sqlparser::ast::JsonOperator::Arrow,
-        right,
-    })) = arg?
-    else {
-        return None;
-    };
-    let sqlparser::ast::Expr::Tuple(params) = left.as_ref() else { return None };
-    let [sqlparser::ast::Expr::Identifier(first), sqlparser::ast::Expr::Identifier(second)] = params.as_slice() else {
-        return None;
-    };
-    Some(((first.value.as_str(), second.value.as_str()), right.as_ref()))
-}
-
-fn translate_list_reduce(
-    func: &sqlparser::ast::Function,
-    name: &str,
-    now_utc: Option<&DateTimeUtc>,
-) -> Result<Expr> {
-    if func.args.len() != 2 && func.args.len() != 3 {
-        return Err(ExpressionError::InvalidArgumentCount {
-            function: name.to_string(),
-            expected: 2,
-            actual: func.args.len(),
-        });
-    }
-    let Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(list))) = func.args.first() else {
-        return Err(ExpressionError::UnsupportedOperation(format!("{name} takes a list and a lambda")));
-    };
-    let Some(((left, right), body)) = lambda_argument2(func.args.get(1)) else {
-        return Err(ExpressionError::UnsupportedOperation(format!(
-            "{name} lambda must have the form (x, y) -> x + y"
-        )));
-    };
-    let is_param = |expr: &sqlparser::ast::Expr| match expr {
-        sqlparser::ast::Expr::Identifier(ident) => ident.value.eq_ignore_ascii_case(left) || ident.value.eq_ignore_ascii_case(right),
-        _ => false,
-    };
-    let reducer = match body {
-        sqlparser::ast::Expr::BinaryOp { left: lhs, op, right: rhs } if is_param(lhs) && is_param(rhs) => match op {
-            sqlparser::ast::BinaryOperator::Plus => ListReducer::Sum,
-            sqlparser::ast::BinaryOperator::Multiply => ListReducer::Product,
-            sqlparser::ast::BinaryOperator::Divide => ListReducer::Divide,
-            sqlparser::ast::BinaryOperator::Modulo => ListReducer::Modulo,
-            sqlparser::ast::BinaryOperator::StringConcat => ListReducer::Concat,
-            sqlparser::ast::BinaryOperator::BitwiseAnd => ListReducer::BitAnd,
-            sqlparser::ast::BinaryOperator::BitwiseOr => ListReducer::BitOr,
-            sqlparser::ast::BinaryOperator::PGBitwiseShiftLeft => ListReducer::ShiftLeft,
-            sqlparser::ast::BinaryOperator::PGBitwiseShiftRight => ListReducer::ShiftRight,
-            sqlparser::ast::BinaryOperator::DuckIntegerDivide => ListReducer::IntegerDivide,
-            sqlparser::ast::BinaryOperator::Minus
-                if matches!(lhs.as_ref(), sqlparser::ast::Expr::Identifier(ident) if ident.value.eq_ignore_ascii_case(left))
-                    && matches!(rhs.as_ref(), sqlparser::ast::Expr::Identifier(ident) if ident.value.eq_ignore_ascii_case(right)) =>
-            {
-                ListReducer::Minus
-            }
-            _ => {
-                return Err(ExpressionError::UnsupportedOperation(format!(
-                    "{name} supports reducers x + y, x - y, x * y, x / y, x % y, x // y, x || y, x & y, x | y, x << y, x >> y, LEAST(x, y) and GREATEST(x, y)"
-                )))
-            }
-        },
-        sqlparser::ast::Expr::Function(function) => {
-            let function_name = function.name.to_string().to_uppercase();
-            let valid = matches!(function_name.as_str(), "LEAST" | "GREATEST")
-                && matches!(function.args.as_slice(), [
-                    sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(a)),
-                    sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(b)),
-                ] if is_param(a) && is_param(b));
-            if !valid {
-                return Err(ExpressionError::UnsupportedOperation(format!(
-                    "{name} supports reducers x + y, x - y, x * y, x / y, x % y, x // y, x || y, x & y, x | y, x << y, x >> y, LEAST(x, y) and GREATEST(x, y)"
-                )));
-            }
-            if function_name == "LEAST" { ListReducer::Min } else { ListReducer::Max }
-        }
-        _ => {
-            return Err(ExpressionError::UnsupportedOperation(format!(
-                "{name} supports reducers x + y, x - y, x * y, x / y, x % y, x // y, x || y, x & y, x | y, x << y, x >> y, LEAST(x, y) and GREATEST(x, y)"
-            )))
-        }
-    };
-    let list = translate_inner(list, now_utc)?;
-    let initial = match func.args.get(2) {
-        Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(expr))) => Some(translate_inner(expr, now_utc)?),
-        None => None,
-        Some(_) => return Err(ExpressionError::UnsupportedOperation(format!("{name} initial value must be an expression"))),
-    };
-    let list = if initial.is_none() {
-        list.map(
-            |column| {
-                for list in column.list()?.amortized_iter().flatten() {
-                    if list.as_ref().is_empty() {
-                        return Err(PolarsError::ComputeError("Cannot perform list_reduce on an empty input list".into()));
-                    }
-                }
-                Ok(column)
-            },
-            |_, field| Ok(field.clone()),
-        )
-    } else {
-        list
-    };
-    if matches!(reducer, ListReducer::Divide | ListReducer::Modulo | ListReducer::IntegerDivide) {
-        let operation = match reducer {
-            ListReducer::Divide => BinaryReducer::Divide,
-            ListReducer::Modulo => BinaryReducer::Modulo,
-            _ => BinaryReducer::IntegerDivide,
-        };
-        return Ok(list_reduce_binary_expr(list, initial, operation));
-    }
-    if matches!(reducer, ListReducer::BitAnd | ListReducer::BitOr | ListReducer::ShiftLeft | ListReducer::ShiftRight) {
-        let operation = match reducer {
-            ListReducer::BitAnd => BitwiseReducer::And,
-            ListReducer::BitOr => BitwiseReducer::Or,
-            ListReducer::ShiftLeft => BitwiseReducer::ShiftLeft,
-            _ => BitwiseReducer::ShiftRight,
-        };
-        return Ok(list_reduce_bitwise_expr(list, initial, operation));
-    }
-    let has_null = list
-        .clone()
-        .list()
-        .eval(polars_lazy::dsl::element().is_null().cast(DataType::Int64))
-        .list()
-        .sum()
-        .cast(DataType::Int64)
-        .gt(lit(0_i64));
-    let empty = list.clone().list().len().eq(lit(0_i64));
-    let total = list.clone().list().sum();
-    let aggregate = match reducer {
-        ListReducer::Sum => total.clone(),
-        ListReducer::Minus => {
-            let first = list.clone().list().first();
-            first.clone() - (total.clone() - first)
-        }
-        ListReducer::Product => list_product_expr(list.clone()),
-        ListReducer::Divide | ListReducer::Modulo | ListReducer::IntegerDivide => {
-            return Err(ExpressionError::UnsupportedOperation("LIST_REDUCE division/modulo is handled separately".to_string()))
-        }
-        ListReducer::BitAnd | ListReducer::BitOr | ListReducer::ShiftLeft | ListReducer::ShiftRight => {
-            return Err(ExpressionError::UnsupportedOperation("LIST_REDUCE bitwise reducers are handled separately".to_string()))
-        }
-        ListReducer::Concat => {
-            let strings = list.clone().list().eval(polars_lazy::dsl::element().cast(DataType::String));
-            join_string_lists(strings, lit(""), true)
-        }
-        ListReducer::Min => list.clone().list().min(),
-        ListReducer::Max => list.clone().list().max(),
-    };
-    Ok(match initial {
-        None => when(has_null).then(lit(NULL)).otherwise(aggregate),
-        Some(initial) => {
-            let combined = match reducer {
-                ListReducer::Sum => initial.clone() + aggregate,
-                ListReducer::Minus => initial.clone() - total,
-                ListReducer::Product => initial.clone() * aggregate,
-                ListReducer::Divide | ListReducer::Modulo | ListReducer::IntegerDivide => {
-                    return Err(ExpressionError::UnsupportedOperation("LIST_REDUCE division/modulo is handled separately".to_string()))
-                }
-                ListReducer::BitAnd | ListReducer::BitOr | ListReducer::ShiftLeft | ListReducer::ShiftRight => {
-                    return Err(ExpressionError::UnsupportedOperation("LIST_REDUCE bitwise reducers are handled separately".to_string()))
-                }
-                ListReducer::Concat => polars_lazy::dsl::concat_str(
-                    [initial.clone().cast(DataType::String), aggregate],
-                    "",
-                    false,
-                ),
-                ListReducer::Min => polars_lazy::dsl::min_horizontal([initial.clone(), aggregate])
-                    .map_err(|error| ExpressionError::EvaluationError(error.to_string()))?,
-                ListReducer::Max => polars_lazy::dsl::max_horizontal([initial.clone(), aggregate])
-                    .map_err(|error| ExpressionError::EvaluationError(error.to_string()))?,
-            };
-            let empty_value = if matches!(reducer, ListReducer::Concat) {
-                initial.clone().cast(DataType::String)
-            } else {
-                initial.clone()
-            };
-            when(initial.clone().is_null().or(has_null))
-                .then(lit(NULL))
-                .when(empty)
-                .then(empty_value)
-                .otherwise(combined)
-        }
-    })
-}
-
-fn lambda_argument(arg: Option<&sqlparser::ast::FunctionArg>) -> Option<(&str, &sqlparser::ast::Expr)> {
-    let sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(sqlparser::ast::Expr::JsonAccess {
-        left,
-        operator: sqlparser::ast::JsonOperator::Arrow,
-        right,
-    })) = arg?
-    else {
-        return None;
-    };
-    let sqlparser::ast::Expr::Identifier(parameter) = left.as_ref() else { return None };
-    Some((parameter.value.as_str(), right.as_ref()))
-}
-
-/// DuckDB's `LIST_TRANSFORM(list, x -> body)` (also `LIST_APPLY`, `ARRAY_TRANSFORM`,
-/// `ARRAY_APPLY`) and `LIST_FILTER(list, x -> predicate)` (`ARRAY_FILTER`): the body runs
-/// once per element. It may read only its parameter; outer columns are refused because
-/// Polars evaluates it per list. `None` when `func` is not such a call.
-fn translate_list_lambda(func: &sqlparser::ast::Function, now_utc: Option<&DateTimeUtc>) -> Result<Option<Expr>> {
-    let name = func.name.to_string().to_uppercase();
-    if matches!(name.as_str(), "LIST_REDUCE" | "ARRAY_REDUCE" | "REDUCE") {
-        return translate_list_reduce(func, &name, now_utc).map(Some);
-    }
-    let filter = match name.as_str() {
-        "LIST_TRANSFORM" | "LIST_APPLY" | "ARRAY_TRANSFORM" | "ARRAY_APPLY" | "APPLY" => false,
-        "LIST_FILTER" | "ARRAY_FILTER" | "FILTER" => true,
-        _ => return Ok(None),
-    };
-    let (Some(sqlparser::ast::FunctionArg::Unnamed(sqlparser::ast::FunctionArgExpr::Expr(list))), Some((parameter, body)), 2) =
-        (func.args.first(), lambda_argument(func.args.get(1)), func.args.len())
-    else {
-        return Err(ExpressionError::UnsupportedOperation(format!(
-            "{name} takes a list and a lambda such as x -> x * 2"
-        )));
-    };
-    // Rename the parameter to the marker column, translate, then make the marker the list element.
-    struct Rename<'p>(&'p str);
-    impl sqlparser::ast::VisitorMut for Rename<'_> {
-        type Break = ();
-        fn pre_visit_expr(&mut self, expr: &mut sqlparser::ast::Expr) -> std::ops::ControlFlow<()> {
-            if let sqlparser::ast::Expr::Identifier(ident) = expr {
-                if ident.value.eq_ignore_ascii_case(self.0) {
-                    *ident = sqlparser::ast::Ident::new(LAMBDA_ELEMENT_MARKER);
-                }
-            }
-            std::ops::ControlFlow::Continue(())
-        }
-    }
-    let mut body = body.clone();
-    let _ = sqlparser::ast::VisitMut::visit(&mut body, &mut Rename(parameter));
-    let translated = translate_inner(&body, now_utc)?;
-    let mut outer: Option<String> = None;
-    let per_element = translated.map_expr(|expr| match expr {
-        Expr::Column(column) if column.as_str() == LAMBDA_ELEMENT_MARKER => Expr::Element,
-        Expr::Column(column) => {
-            outer.get_or_insert_with(|| column.to_string());
-            Expr::Column(column)
-        }
-        other => other,
-    });
-    if let Some(column) = outer {
-        return Err(ExpressionError::UnsupportedOperation(format!(
-            "{name} lambda may read only its parameter '{parameter}', not column '{column}'"
-        )));
-    }
-    let list = translate_inner(list, now_utc)?;
-    let evaluated = if filter { Expr::Element.filter(per_element) } else { per_element };
-    Ok(Some(list.list().eval(evaluated)))
-}
-
-/// `{fmt}` writes a shortest-form exponent with a sign and at least two digits (`1e-05`,
-/// `1e+20`); Rust writes `1e-5`, `1e20`.
-fn fmt_exponent(text: &str) -> String {
-    let Some((mantissa, exponent)) = text.split_once('e') else { return text.to_string() };
-    let (sign, digits) = match exponent.strip_prefix('-') {
-        Some(digits) => ('-', digits),
-        None => ('+', exponent.trim_start_matches('+')),
-    };
-    format!("{mantissa}e{sign}{digits:0>2}")
-}
-
-/// Alternate fixed precision always keeps one point, even when rounding to zero.
-fn format_fixed_float(magnitude: f64, precision: usize, alternate: bool) -> String {
-    if alternate && precision == 0 && magnitude.is_finite() {
-        return format!("{magnitude:.0}.");
-    }
-    format!("{magnitude:.precision$}")
-}
-
-/// Shared fmt general notation: round significant digits before choosing notation.
-/// Alternate form retains fractional zeros except on fmt's leading-zero path.
-fn format_general_digits(magnitude: f64, precision: usize, alternate: bool) -> Result<String> {
-    // Zero general precision means one significant digit, retaining fmt's
-    // default fixed-notation boundary instead of using a zero-digit cutoff.
-    let scientific_limit = if precision == 0 { 16 } else { precision };
-    let trim = |mut text: String| -> String {
-        if alternate {
-            if !text.contains('.') { text.push_str(".0"); }
-            return text;
-        }
-        if !text.contains('.') {
-            return text;
-        }
-        let length = text.trim_end_matches('0').trim_end_matches('.').len();
-        text.truncate(length);
-        if text.is_empty() { text.push('0'); }
-        text
-    };
-    let digits = if magnitude.is_finite() && magnitude != 0.0 {
-        let mut digits = format!("{:.*e}", precision.saturating_sub(1), magnitude);
-        let (mantissa, exponent) = digits.split_once('e').ok_or_else(|| {
-            ExpressionError::EvaluationError("Scientific float formatter omitted its exponent".to_string())
-        })?;
-        let mut exponent_index = mantissa.len();
-        let exponent = exponent.parse::<i32>().map_err(|error| ExpressionError::EvaluationError(error.to_string()))?;
-        if exponent < -4 || exponent >= i32::try_from(scientific_limit).unwrap_or(i32::MAX) {
-            if !alternate {
-                let length = mantissa.trim_end_matches('0').trim_end_matches('.').len();
-                drop(digits.drain(length..exponent_index));
-                exponent_index = length;
-            }
-            if exponent >= 0 { digits.insert(exponent_index + 1, '+'); }
-            if exponent.unsigned_abs() < 10 { digits.insert(exponent_index + 2, '0'); }
-            digits
-        } else {
-            digits.truncate(exponent_index);
-            digits.retain(|character| character != '.');
-            if exponent < 0 {
-                // fmt does not restore significant trailing zeros here.
-                let length = digits.trim_end_matches('0').len();
-                digits.truncate(length);
-                digits.insert_str(0, "0.");
-                for _ in 0..exponent.unsigned_abs().saturating_sub(1) { digits.insert(2, '0'); }
-                digits
-            } else {
-                let point = usize::try_from(exponent).unwrap_or(0).saturating_add(1);
-                if point < digits.len() {
-                    digits.insert(point, '.');
-                } else {
-                    digits.extend(std::iter::repeat_n('0', point.saturating_sub(digits.len())));
-                }
-                trim(digits)
-            }
-        }
-    } else if magnitude == 0.0 {
-        if alternate {
-            let decimals = precision.saturating_sub(1);
-            trim(format!("{magnitude:.decimals$}"))
-        } else {
-            "0".to_string()
-        }
-    } else if magnitude.is_nan() {
-        "nan".to_string()
-    } else {
-        format!("{magnitude}")
-    };
-    Ok(digits)
-}
-
-fn format_number_field(field: &FormatField, value: &AnyValue<'_>) -> Result<String> {
-    let integer = value.dtype().is_integer() || value.dtype() == DataType::Boolean;
-    let as_float = value.extract::<f64>().unwrap_or(f64::NAN);
-    let integer_value = value
-        .extract::<i128>()
-        .or_else(|| match value {
-            AnyValue::Boolean(flag) => Some(i128::from(*flag)),
-            _ => None,
-        });
-    let negative = if integer { integer_value.is_some_and(|number| number < 0) } else { as_float.is_sign_negative() };
-    let magnitude_int = match value {
-        AnyValue::UInt128(number) => Some(*number),
-        _ => integer_value.map(i128::unsigned_abs),
-    };
-    let (prefix, mut digits) = match (field.kind, integer, magnitude_int) {
-        (kind, false, _) if !as_float.is_finite() => {
-            let text = match (as_float.is_nan(), kind == Some('E')) {
-                (true, true) => "NAN",
-                (true, false) => "nan",
-                (false, true) => "INF",
-                (false, false) => "inf",
-            };
-            ("", text.to_string())
-        }
-        (Some(kind @ ('x' | 'X' | 'o' | 'b')), true, Some(magnitude)) => {
-            let text = match kind {
-                'x' => format!("{magnitude:x}"),
-                'X' => format!("{magnitude:X}"),
-                'o' => format!("{magnitude:o}"),
-                _ => format!("{magnitude:b}"),
-            };
-            let prefix = if field.alternate {
-                match kind {
-                    'x' => "0x",
-                    'X' => "0X",
-                    // DuckDB omits the octal prefix for zero, unlike hex/binary.
-                    'o' if magnitude != 0 => "0",
-                    _ => if kind == 'o' { "" } else { "0b" },
-                }
-            } else {
-                ""
-            };
-            (prefix, text)
-        }
-        (Some(kind @ ('e' | 'E')), _, _) => {
-            // `{fmt}` writes the exponent with a sign and at least two digits: 3.14e+00.
-            let precision = field.precision.unwrap_or(6);
-            let text = format!("{:.precision$e}", as_float.abs());
-            let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
-            let exponent: i32 = exponent.parse().unwrap_or(0);
-            let sign = if exponent < 0 { '-' } else { '+' };
-            let marker = if kind == 'E' { 'E' } else { 'e' };
-            ("", format!("{mantissa}{marker}{sign}{:02}", exponent.unsigned_abs()))
-        }
-        (_, true, Some(magnitude)) if field.precision.is_none() => ("", magnitude.to_string()),
-        _ => {
-            let magnitude = as_float.abs();
-            let text = match (field.precision, field.kind) {
-                (Some(precision), None) => format_general_digits(magnitude, precision, field.alternate || precision > 0)?,
-                (precision, Some('f')) => format_fixed_float(magnitude, precision.unwrap_or(6), field.alternate),
-                (Some(precision), _) => format!("{magnitude:.precision$}"),
-                (None, _) => if magnitude.is_nan() { "nan".to_string() } else { fmt_exponent(&format!("{magnitude:?}")) },
-            };
-            ("", text)
-        }
-    };
-    if field.thousands && !digits.contains(['e', 'E']) {
-        let (whole, fraction) = digits.split_once('.').map_or((digits.as_str(), None), |(whole, fraction)| (whole, Some(fraction)));
-        let mut grouped = String::with_capacity(whole.len() + whole.len() / 3);
-        for (index, digit) in whole.chars().enumerate() {
-            if index > 0 && (whole.len() - index) % 3 == 0 {
-                grouped.push(',');
-            }
-            grouped.push(digit);
-        }
-        digits = match fraction {
-            Some(fraction) => format!("{grouped}.{fraction}"),
-            None => grouped,
-        };
-    }
-    let sign = match (negative, field.sign) {
-        (true, _) => "-",
-        (false, Some('+')) => "+",
-        (false, Some(' ')) => " ",
-        _ => "",
-    };
-    let body_length = sign.len() + prefix.len() + digits.chars().count();
-    // With implicit alignment, DuckDB zero-pads finite numbers on the left but
-    // treats non-finite names as text and appends the zero fill.
-    if field.zero && field.align.is_none() {
-        let zeros = "0".repeat(field.width.saturating_sub(body_length));
-        if !integer && !as_float.is_finite() {
-            return Ok(format!("{sign}{prefix}{digits}{zeros}"));
-        }
-        return Ok(format!("{sign}{prefix}{zeros}{digits}"));
-    }
-    let body = format!("{sign}{prefix}{digits}");
-    let fill = field.width.saturating_sub(body_length);
-    let pad = |count: usize| field.fill.to_string().repeat(count);
-    let default_align = if !integer && !as_float.is_finite() { '<' } else { '>' };
-    Ok(match field.align.unwrap_or(default_align) {
-        '<' => format!("{body}{}", pad(fill)),
-        '^' => format!("{}{body}{}", pad(fill / 2), pad(fill - fill / 2)),
-        '=' => format!("{sign}{prefix}{}{digits}", pad(fill)),
-        _ => format!("{}{body}", pad(fill)),
-    })
-}
-
-/// Running MIN / MAX in row order, NULLs skipped. Polars' `cum_min` / `cum_max` refuse
-/// text, so a String column gets a direct running comparison. `apply` (not `map`) runs it
-/// once per window partition, in the partition's sorted order.
-fn running_extreme(values: Expr, minimum: bool) -> Expr {
-    values.apply(
-        move |column| {
-            if column.dtype() != &DataType::String {
-                let series = column.as_materialized_series();
-                let running = if minimum { polars::prelude::cum_min(series, false)? } else { polars::prelude::cum_max(series, false)? };
-                return Ok(running.into_column());
-            }
-            let mut best: Option<&str> = None;
-            let values: StringChunked = column
-                .str()?
-                .iter()
-                .map(|value| {
-                    if let Some(value) = value {
-                        if best.is_none_or(|current| if minimum { value < current } else { value > current }) {
-                            best = Some(value);
-                        }
-                    }
-                    value.and(best)
-                })
-                .collect();
-            Ok(values.with_name(column.name().clone()).into_column())
-        },
-        |_, field| Ok(field.clone()),
-    )
 }

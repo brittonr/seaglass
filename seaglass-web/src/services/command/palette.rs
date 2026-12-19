@@ -37,7 +37,7 @@ pub fn execute_action(
     mut command_history_radio: HistoryRadio,
     show_layout_customization: Option<dioxus::prelude::Signal<bool>>,
 ) {
-    debug_assert!(!command_id.is_empty());
+    debug_assert_ne!(command_id.len(), 0);
     debug_assert_eq!(command_id.trim(), command_id);
 
     let is_flexible_enabled = crate::config::FEATURE_FLAGS.is_flexible_layout_enabled();
@@ -168,7 +168,7 @@ fn handle_add_transformation(
     global_radio: &mut PipelineRadio,
     command_history_radio: &mut HistoryRadio,
 ) {
-    debug_assert!(!type_name.is_empty());
+    debug_assert_ne!(type_name.len(), 0);
     debug_assert_eq!(type_name.trim(), type_name);
 
     let selected_id = global_radio.read().selected_node_id.clone();

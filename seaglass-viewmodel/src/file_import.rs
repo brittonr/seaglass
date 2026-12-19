@@ -7,7 +7,7 @@
 
 use seaglass_data_io::file_formats::FileFormat;
 use seaglass_data_io::services::file_operations::csv_config::DelimiterMode;
-use seaglass_data_io::services::file_operations::{CsvProcessingConfig, content_parser};
+use seaglass_data_io::services::file_operations::{content_parser, CsvProcessingConfig};
 use seaglass_dataframe_model::shared_df::{IntoSharedDataFrame, SharedDataFrame};
 
 /// Explicit facts supplied by the browser/file-import shell.
@@ -269,16 +269,12 @@ mod tests {
                 assert_eq!(intent.dataframe.height(), EXPECTED_PEOPLE_ROWS);
                 assert_eq!(intent.dataframe.width(), EXPECTED_PEOPLE_COLUMNS);
                 let columns = intent.dataframe.get_column_names();
-                assert!(
-                    columns
-                        .iter()
-                        .any(|name| name.as_str() == EXPECTED_NAME_COLUMN)
-                );
-                assert!(
-                    columns
-                        .iter()
-                        .any(|name| name.as_str() == EXPECTED_AGE_COLUMN)
-                );
+                assert!(columns
+                    .iter()
+                    .any(|name| name.as_str() == EXPECTED_NAME_COLUMN));
+                assert!(columns
+                    .iter()
+                    .any(|name| name.as_str() == EXPECTED_AGE_COLUMN));
             }
             Err(error) => panic!("valid CSV should materialize: {error}"),
         }

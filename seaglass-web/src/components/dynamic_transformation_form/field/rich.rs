@@ -36,7 +36,7 @@ pub(super) fn render_mapping(
     available_columns: Vec<String>,
     on_change: EventHandler<()>,
 ) -> Element {
-    debug_assert!(!param_def.name.is_empty());
+    debug_assert_ne!(param_def.name.len(), 0);
     debug_assert!(available_columns.len() <= available_columns.capacity());
 
     let current_pairs =

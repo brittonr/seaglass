@@ -13,7 +13,7 @@ fn run_pipeline_missing_pipeline_file() {
 
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!stderr.is_empty(), "should print an error: {stderr}");
+    assert_ne!(stderr, "", "should print an error: {stderr}");
 }
 
 #[test]
@@ -193,7 +193,9 @@ fn validate_contracts_turns_a_typo_into_a_stop_and_validate_agrees() {
     );
     assert!(warned.status.success(), "{log}");
     assert!(
-        log.contains("this run does not check them: [a] Round.decimal: unknown parameter 'decimal'"),
+        log.contains(
+            "this run does not check them: [a] Round.decimal: unknown parameter 'decimal'"
+        ),
         "{log}"
     );
 }
@@ -258,7 +260,11 @@ fn corrupt_preserves_pipeline_reports_one_data_loading_prefix() {
     write_text(&corrupt, "not a preserves document", "write a corrupt .prb");
 
     let out = cli()
-        .args(["validate", "-p", corrupt.utf8_or_abort("convert test path to UTF-8")])
+        .args([
+            "validate",
+            "-p",
+            corrupt.utf8_or_abort("convert test path to UTF-8"),
+        ])
         .output_or_abort("validate a corrupt .prb");
     let log = format!(
         "{}{}",
@@ -268,7 +274,10 @@ fn corrupt_preserves_pipeline_reports_one_data_loading_prefix() {
 
     assert_eq!(out.status.code(), Some(3), "{log}");
     assert!(log.contains("Data loading failed:"), "{log}");
-    assert!(!log.contains("Data loading failed: Data loading failed"), "{log}");
+    assert!(
+        !log.contains("Data loading failed: Data loading failed"),
+        "{log}"
+    );
 }
 
 #[test]
@@ -396,7 +405,13 @@ fn generate_data_reports_a_file_schema_parent() {
     let output = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--schema", "notdir/schema.json", "--out", "data.csv"])
+        .args([
+            "generate-data",
+            "--schema",
+            "notdir/schema.json",
+            "--out",
+            "data.csv",
+        ])
         .output_or_abort("generate under a file schema parent");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{stderr}");
@@ -440,7 +455,13 @@ fn generate_data_checks_the_csv_extension_before_reading_inputs() {
     let output = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--schema", "missing.json", "--out", "data.txt"])
+        .args([
+            "generate-data",
+            "--schema",
+            "missing.json",
+            "--out",
+            "data.txt",
+        ])
         .output_or_abort("generate to a non-CSV destination with a missing schema");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{stderr}");
@@ -682,7 +703,10 @@ let V = import "validations.ncl" in
             .output_or_abort("validate a well-formed pipeline");
         let stderr = String::from_utf8_lossy(&validated.stderr);
         assert!(validated.status.success(), "{path}: {stderr}");
-        assert!(!stderr.contains("[WARN]"), "{path} is not flagged: {stderr}");
+        assert!(
+            !stderr.contains("[WARN]"),
+            "{path} is not flagged: {stderr}"
+        );
     }
 
     let mut document: serde_json::Value = must_ok(
@@ -693,7 +717,11 @@ let V = import "validations.ncl" in
     document["pipeline"][1]["transformation"] = serde_json::json!([]);
     document["pipeline"][1]["transformations"][0]["enable"] = serde_json::json!(false);
     let misspelled = dir.path().join("misspelled.json");
-    write_text(&misspelled, &document.to_string(), "write pipeline with misspelled keys");
+    write_text(
+        &misspelled,
+        &document.to_string(),
+        "write pipeline with misspelled keys",
+    );
     let misspelled_path = misspelled.utf8_or_abort("convert test path to UTF-8");
     let expected_keys = [
         "pipline",
@@ -709,8 +737,14 @@ let V = import "validations.ncl" in
         .args(["validate", "-p", misspelled_path])
         .output_or_abort("validate a pipeline with misspelled keys");
     let stderr = String::from_utf8_lossy(&validated.stderr);
-    assert!(validated.status.success(), "validation still passes: {stderr}");
-    assert!(stderr.contains("[WARN]") && names_every_key(&stderr), "{stderr}");
+    assert!(
+        validated.status.success(),
+        "validation still passes: {stderr}"
+    );
+    assert!(
+        stderr.contains("[WARN]") && names_every_key(&stderr),
+        "{stderr}"
+    );
 
     let ran = cli()
         .args(["-p", misspelled_path, "--overwrite"])
@@ -729,7 +763,10 @@ let V = import "validations.ncl" in
         .output_or_abort("run the headless runner on misspelled keys");
     let stderr = String::from_utf8_lossy(&headless.stderr);
     assert!(headless.status.success(), "{stderr}");
-    assert!(stderr.contains("Warning:") && names_every_key(&stderr), "{stderr}");
+    assert!(
+        stderr.contains("Warning:") && names_every_key(&stderr),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -893,7 +930,9 @@ fn count_reads_its_column_only_with_count_nulls_false() {
     let (code, log, out) = run();
     assert_eq!(code, Some(0), "{log}");
     assert!(
-        log.contains("Count on node 'n0' names column 'g' but counts rows; set count_nulls = false"),
+        log.contains(
+            "Count on node 'n0' names column 'g' but counts rows; set count_nulls = false"
+        ),
         "{log}"
     );
     assert_eq!(out.as_deref(), Some("id,g,count\n1,ada,3\n2,,3\n3,bob,3\n"));
@@ -945,7 +984,13 @@ fn generate_data_hints_lib_path_for_unresolved_nickel_imports() {
     let without = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--pipeline", "pipeline.ncl", "--out", "data.csv"])
+        .args([
+            "generate-data",
+            "--pipeline",
+            "pipeline.ncl",
+            "--out",
+            "data.csv",
+        ])
         .output_or_abort("generate without --lib-path");
     let stderr = String::from_utf8_lossy(&without.stderr);
     assert_eq!(without.status.code(), Some(3), "{stderr}");
@@ -1052,7 +1097,10 @@ fn lib_path_environment_entries_must_name_directories() {
     // `--lib-path` refused a missing directory, but the same typo in `SEAGLASS_LIB_PATH` was
     // filtered out silently, so a vanished module looked like a search-order problem.
     let dir = temp_dir();
-    must_ok(std::fs::create_dir_all(dir.path().join("lib")), "create a lib directory");
+    must_ok(
+        std::fs::create_dir_all(dir.path().join("lib")),
+        "create a lib directory",
+    );
     create_csv(dir.path(), "in.csv", "id\n1\n");
     write_text(
         &dir.path().join("p.json"),
@@ -1075,9 +1123,7 @@ fn lib_path_environment_entries_must_name_directories() {
     assert_eq!(refused.status.code(), Some(3));
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        stderr.contains(
-            "SEAGLASS_LIB_PATH entry 'missing' does not exist or is not a directory"
-        ),
+        stderr.contains("SEAGLASS_LIB_PATH entry 'missing' does not exist or is not a directory"),
         "{stderr}"
     );
 
@@ -1122,7 +1168,15 @@ fn generate_data_rows_satisfy_the_pipeline_rules() {
     let generated = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--pipeline", "pipeline.ncl", "--rows", "5", "--out", "gen.csv"])
+        .args([
+            "generate-data",
+            "--pipeline",
+            "pipeline.ncl",
+            "--rows",
+            "5",
+            "--out",
+            "gen.csv",
+        ])
         .output_or_abort("generate rows from the pipeline rules");
     assert!(
         generated.status.success(),
@@ -1137,14 +1191,25 @@ fn generate_data_rows_satisfy_the_pipeline_rules() {
         let cells: Vec<&str> = line.split(',').collect();
         assert_eq!(cells.len(), 3, "{line}");
         assert!(cells[0].parse::<i64>().is_ok(), "amount is numeric: {line}");
-        assert!(cells[1] == "a" || cells[1] == "b", "dept is in the set: {line}");
-        assert!(!cells[2].is_empty(), "name is present: {line}");
+        assert!(
+            cells[1] == "a" || cells[1] == "b",
+            "dept is in the set: {line}"
+        );
+        assert_ne!(cells[2], "", "name is present: {line}");
     }
 
     let checked = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["-p", "pipeline.ncl", "-i", "gen.csv", "--validation-csv", "v.csv", "--overwrite"])
+        .args([
+            "-p",
+            "pipeline.ncl",
+            "-i",
+            "gen.csv",
+            "--validation-csv",
+            "v.csv",
+            "--overwrite",
+        ])
         .output_or_abort("run the pipeline on the generated rows");
     assert!(
         checked.status.success(),
@@ -1152,7 +1217,9 @@ fn generate_data_rows_satisfy_the_pipeline_rules() {
         String::from_utf8_lossy(&checked.stderr)
     );
     assert_eq!(
-        read_text(&dir.path().join("v.csv"), "read the violations").lines().count(),
+        read_text(&dir.path().join("v.csv"), "read the violations")
+            .lines()
+            .count(),
         1,
         "the generated rows produce no violations, only the header"
     );
@@ -1177,7 +1244,15 @@ fn generate_data_rows_satisfy_the_pipeline_rules() {
     let refused = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--pipeline", "contradictory.ncl", "--rows", "3", "--out", "bad.csv"])
+        .args([
+            "generate-data",
+            "--pipeline",
+            "contradictory.ncl",
+            "--rows",
+            "3",
+            "--out",
+            "bad.csv",
+        ])
         .output_or_abort("generate rows for contradictory rules");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(3), "{stderr}");
@@ -1202,7 +1277,11 @@ fn a_reversed_synthetic_range_keeps_existing_output_and_summary() {
              "integer_range": {"min": 10, "max": 1}}]}"#,
         "write a reversed-range schema",
     );
-    write_text(&dir.path().join("data.csv"), "seed\n", "seed the CSV output");
+    write_text(
+        &dir.path().join("data.csv"),
+        "seed\n",
+        "seed the CSV output",
+    );
     write_text(&dir.path().join("summary.json"), "seed", "seed the summary");
 
     let output = cli()
@@ -1290,7 +1369,10 @@ fn generate_data_refuses_more_rows_than_the_generator_materializes() {
         stderr.contains("--rows 1000001 exceeds the maximum 1000000 generated rows"),
         "{stderr}"
     );
-    assert!(!dir.path().join("data.csv").exists(), "nothing is published");
+    assert!(
+        !dir.path().join("data.csv").exists(),
+        "nothing is published"
+    );
 }
 
 #[test]
@@ -1306,11 +1388,21 @@ fn generate_data_reports_a_malformed_schema_file_by_name_as_invalid_configuratio
             "missing field `primitive_type`",
         ),
     ] {
-        write_text(&dir.path().join("schema.json"), content, "write malformed schema");
+        write_text(
+            &dir.path().join("schema.json"),
+            content,
+            "write malformed schema",
+        );
         let output = cli()
             .current_dir(dir.path())
             .env_remove("SEAGLASS_LIB_PATH")
-            .args(["generate-data", "--schema", "schema.json", "--out", "data.csv"])
+            .args([
+                "generate-data",
+                "--schema",
+                "schema.json",
+                "--out",
+                "data.csv",
+            ])
             .output_or_abort("generate from a malformed schema");
         let stderr = String::from_utf8_lossy(&output.stderr);
 
@@ -1319,7 +1411,10 @@ fn generate_data_reports_a_malformed_schema_file_by_name_as_invalid_configuratio
             stderr.contains("invalid --schema file 'schema.json'") && stderr.contains(expected),
             "{content:?}: {stderr}"
         );
-        assert!(!dir.path().join("data.csv").exists(), "nothing is published");
+        assert!(
+            !dir.path().join("data.csv").exists(),
+            "nothing is published"
+        );
     }
 }
 
@@ -1337,7 +1432,13 @@ fn generate_data_rejects_a_blank_schema_column_name() {
     let output = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--schema", "schema.json", "--out", "data.csv"])
+        .args([
+            "generate-data",
+            "--schema",
+            "schema.json",
+            "--out",
+            "data.csv",
+        ])
         .output_or_abort("generate from a blank column name");
     assert_eq!(output.status.code(), Some(3));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1345,7 +1446,10 @@ fn generate_data_rejects_a_blank_schema_column_name() {
         stderr.contains("synthetic column name must not be empty or whitespace-only"),
         "{stderr}"
     );
-    assert!(!dir.path().join("data.csv").exists(), "nothing is published");
+    assert!(
+        !dir.path().join("data.csv").exists(),
+        "nothing is published"
+    );
 }
 
 #[test]
@@ -1365,7 +1469,13 @@ fn generate_data_reports_an_escaped_header_collision_as_invalid_configuration() 
     let output = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--schema", "schema.json", "--out", "data.csv"])
+        .args([
+            "generate-data",
+            "--schema",
+            "schema.json",
+            "--out",
+            "data.csv",
+        ])
         .output_or_abort("generate from colliding headers");
     assert_eq!(output.status.code(), Some(3));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1373,7 +1483,10 @@ fn generate_data_reports_an_escaped_header_collision_as_invalid_configuration() 
         stderr.contains("escaped header collision at column index 1"),
         "{stderr}"
     );
-    assert!(!dir.path().join("data.csv").exists(), "nothing is published");
+    assert!(
+        !dir.path().join("data.csv").exists(),
+        "nothing is published"
+    );
 }
 
 #[test]
@@ -1400,12 +1513,21 @@ fn generate_data_rejects_nul_bytes_in_schema_names_and_enums() {
         let output = cli()
             .current_dir(dir.path())
             .env_remove("SEAGLASS_LIB_PATH")
-            .args(["generate-data", "--schema", "schema.json", "--out", "data.csv"])
+            .args([
+                "generate-data",
+                "--schema",
+                "schema.json",
+                "--out",
+                "data.csv",
+            ])
             .output_or_abort("generate from a schema containing a NUL");
         assert_eq!(output.status.code(), Some(3), "{expected}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains(expected), "{expected}: {stderr}");
-        assert!(!dir.path().join("data.csv").exists(), "nothing is published");
+        assert!(
+            !dir.path().join("data.csv").exists(),
+            "nothing is published"
+        );
     }
 }
 
@@ -1422,8 +1544,15 @@ fn generate_data_accepts_a_bom_prefixed_schema() {
     let output = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--schema", "schema.json", "--rows", "1",
-               "--out", "data.csv"])
+        .args([
+            "generate-data",
+            "--schema",
+            "schema.json",
+            "--rows",
+            "1",
+            "--out",
+            "data.csv",
+        ])
         .output_or_abort("generate from a BOM-prefixed schema");
     assert!(
         output.status.success(),
@@ -1445,8 +1574,17 @@ fn generate_data_accepts_case_insensitive_modes() {
         let output = cli()
             .current_dir(dir.path())
             .env_remove("SEAGLASS_LIB_PATH")
-            .args(["generate-data", "--schema", "schema.json", "--rows", "1",
-                   "--mode", mode, "--out", &format!("{mode}.csv")])
+            .args([
+                "generate-data",
+                "--schema",
+                "schema.json",
+                "--rows",
+                "1",
+                "--mode",
+                mode,
+                "--out",
+                &format!("{mode}.csv"),
+            ])
             .output_or_abort("generate with a case-varied mode");
         assert!(
             output.status.success(),
@@ -1457,8 +1595,15 @@ fn generate_data_accepts_case_insensitive_modes() {
     let refused = cli()
         .current_dir(dir.path())
         .env_remove("SEAGLASS_LIB_PATH")
-        .args(["generate-data", "--schema", "schema.json", "--mode", "bogus",
-               "--out", "bogus.csv"])
+        .args([
+            "generate-data",
+            "--schema",
+            "schema.json",
+            "--mode",
+            "bogus",
+            "--out",
+            "bogus.csv",
+        ])
         .output_or_abort("generate with an unknown mode");
     assert_eq!(refused.status.code(), Some(3));
 }
@@ -1482,7 +1627,10 @@ fn generate_data_refuses_a_constraint_that_does_not_apply_to_its_type() {
     );
     for (apply, expected) in [
         ("id", "synthetic integer column 'id' cannot use enum_values"),
-        ("note", "synthetic string column 'note' cannot use integer_range"),
+        (
+            "note",
+            "synthetic string column 'note' cannot use integer_range",
+        ),
     ] {
         let mut spec: serde_json::Value = serde_json::from_str(&read_text(
             &dir.path().join("schema.json"),
@@ -1510,7 +1658,10 @@ fn generate_data_refuses_a_constraint_that_does_not_apply_to_its_type() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(3), "{apply}: {stderr}");
         assert!(stderr.contains(expected), "{apply}: {stderr}");
-        assert!(!dir.path().join("data.csv").exists(), "nothing is published");
+        assert!(
+            !dir.path().join("data.csv").exists(),
+            "nothing is published"
+        );
     }
 }
 
@@ -1520,7 +1671,11 @@ fn generate_data_refuses_an_existing_summary_before_writing_the_csv() {
     // the error for an invocation that published nothing.
     let dir = temp_dir();
     write_generation_output_schema(dir.path());
-    write_text(&dir.path().join("summary.json"), "STALE\n", "seed an existing summary");
+    write_text(
+        &dir.path().join("summary.json"),
+        "STALE\n",
+        "seed an existing summary",
+    );
     let output = cli()
         .env_remove("SEAGLASS_LIB_PATH")
         .current_dir(dir.path())
@@ -1542,8 +1697,14 @@ fn generate_data_refuses_an_existing_summary_before_writing_the_csv() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(output.status.code(), Some(3), "{log}");
-    assert!(log.contains("Output file 'summary.json' already exists"), "{log}");
-    assert!(!dir.path().join("data.csv").exists(), "the CSV is not written: {log}");
+    assert!(
+        log.contains("Output file 'summary.json' already exists"),
+        "{log}"
+    );
+    assert!(
+        !dir.path().join("data.csv").exists(),
+        "the CSV is not written: {log}"
+    );
     assert_eq!(
         read_text(&dir.path().join("summary.json"), "read the seeded summary"),
         "STALE\n"
@@ -1608,7 +1769,11 @@ fn convert_refuses_an_output_that_reaches_the_symlinked_input() {
                        "transformations": [] }],
     })
     .to_string();
-    write_text(&dir.path().join("real.json"), &pipeline, "write the real pipeline");
+    write_text(
+        &dir.path().join("real.json"),
+        &pipeline,
+        "write the real pipeline",
+    );
     std::os::unix::fs::symlink("real.json", dir.path().join("link.json"))
         .expect("create the input symlink");
 
@@ -1646,7 +1811,11 @@ fn convert_refuses_an_output_that_reaches_the_symlinked_input() {
     );
 
     // A *destination* symlink is replaced as an entry; the file it pointed at is untouched.
-    write_text(&dir.path().join("source.json"), &pipeline, "write the source pipeline");
+    write_text(
+        &dir.path().join("source.json"),
+        &pipeline,
+        "write the source pipeline",
+    );
     std::os::unix::fs::symlink("source.json", dir.path().join("dest.json"))
         .expect("create the destination symlink");
     let replaced = cli()
@@ -1663,7 +1832,10 @@ fn convert_refuses_an_output_that_reaches_the_symlinked_input() {
         read_text(&dir.path().join("source.json"), "read the source pipeline"),
         pipeline
     );
-    assert!(!dir.path().join("dest.json").is_symlink(), "the entry is replaced");
+    assert!(
+        !dir.path().join("dest.json").is_symlink(),
+        "the entry is replaced"
+    );
 }
 
 #[cfg(unix)]
@@ -1680,7 +1852,11 @@ fn run_refuses_an_artifact_that_reaches_the_symlinked_pipeline() {
     })
     .to_string();
     create_csv(dir.path(), "in.csv", "n\n1\n");
-    write_text(&dir.path().join("real.json"), &pipeline, "write the real pipeline");
+    write_text(
+        &dir.path().join("real.json"),
+        &pipeline,
+        "write the real pipeline",
+    );
     std::os::unix::fs::symlink("real.json", dir.path().join("link.json"))
         .expect("create the pipeline symlink");
 
@@ -1731,7 +1907,10 @@ fn run_refuses_an_artifact_that_reaches_the_symlinked_pipeline() {
         String::from_utf8_lossy(&ran.stderr)
     );
     assert_eq!(
-        read_text(&dir.path().join("real.json"), "read the pipeline after the run"),
+        read_text(
+            &dir.path().join("real.json"),
+            "read the pipeline after the run"
+        ),
         pipeline
     );
 }
@@ -2347,7 +2526,10 @@ fn csv_header_with_trailing_delimiter_fails_with_its_likely_cause() {
             stderr.contains("trailing or doubled delimiter"),
             "{extra:?}: {stderr}"
         );
-        assert!(!out.exists(), "a refused run must not publish output ({extra:?})");
+        assert!(
+            !out.exists(),
+            "a refused run must not publish output ({extra:?})"
+        );
     }
 }
 
@@ -2381,7 +2563,10 @@ fn unapplied_rules_and_mapping_flags_are_refused_before_the_run() {
             Some(3),
             "{flag} must be refused as an invalid argument: {stderr}"
         );
-        assert!(stderr.contains(flag), "the refusal must name {flag}: {stderr}");
+        assert!(
+            stderr.contains(flag),
+            "the refusal must name {flag}: {stderr}"
+        );
         assert!(!out_csv.exists(), "{flag} must not run the pipeline");
     }
 }
@@ -2498,14 +2683,26 @@ fn existing_output_refusal_names_the_flag_that_replaces_it() {
         "the first run publishes the output: {}",
         String::from_utf8_lossy(&first.stderr)
     );
-    let published = must_ok(std::fs::read_to_string(&out_csv), "read the published output");
+    let published = must_ok(
+        std::fs::read_to_string(&out_csv),
+        "read the published output",
+    );
 
     let refused = run(&[]);
     let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert!(!refused.status.success(), "a second run must not replace the output: {stderr}");
-    assert!(stderr.contains("--overwrite"), "the refusal must name the flag: {stderr}");
+    assert!(
+        !refused.status.success(),
+        "a second run must not replace the output: {stderr}"
+    );
+    assert!(
+        stderr.contains("--overwrite"),
+        "the refusal must name the flag: {stderr}"
+    );
     assert_eq!(
-        must_ok(std::fs::read_to_string(&out_csv), "re-read the published output"),
+        must_ok(
+            std::fs::read_to_string(&out_csv),
+            "re-read the published output"
+        ),
         published,
         "a refused run leaves the existing output untouched"
     );
@@ -2544,7 +2741,11 @@ fn an_empty_node_name_is_refused_instead_of_panicking() {
 
     for args in [
         vec!["-p", pipeline.utf8_or_abort("convert test path to UTF-8")],
-        vec!["validate", "-p", pipeline.utf8_or_abort("convert test path to UTF-8")],
+        vec![
+            "validate",
+            "-p",
+            pipeline.utf8_or_abort("convert test path to UTF-8"),
+        ],
     ] {
         let run = cli()
             .env_remove("RUST_LOG")
@@ -2609,7 +2810,7 @@ fn empty_paths_are_refused_instead_of_panicking() {
             matches!(run.status.code(), Some(2 | 3)),
             "{label} exits with a configuration or missing-file code: {stderr}"
         );
-        assert!(!stderr.is_empty(), "{label} names the problem");
+        assert_ne!(stderr, "", "{label} names the problem");
     }
 }
 
@@ -2767,13 +2968,19 @@ fn an_output_may_replace_input_data_but_never_the_pipeline_file() {
         .args(["-p", pipeline_path, "-o", pipeline_path, "--overwrite"])
         .output_or_abort("run with the pipeline file as the output");
     let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert!(!refused.status.success(), "the pipeline file must be protected: {stderr}");
+    assert!(
+        !refused.status.success(),
+        "the pipeline file must be protected: {stderr}"
+    );
     assert!(
         stderr.contains("--output must not replace the --pipeline file"),
         "{stderr}"
     );
     assert_eq!(
-        must_ok(std::fs::read_to_string(&pipeline), "re-read the pipeline definition"),
+        must_ok(
+            std::fs::read_to_string(&pipeline),
+            "re-read the pipeline definition"
+        ),
         original,
         "the refused run leaves the pipeline definition untouched"
     );
@@ -2851,10 +3058,22 @@ fn json_execution_settings_match_the_nickel_bounds() {
     let dir = temp_dir();
     create_csv(dir.path(), "in.csv", "id\n1\n");
     for (execution, field) in [
-        (serde_json::json!({ "memory_limit_mb": 0 }), "execution.memory_limit_mb"),
-        (serde_json::json!({ "timeout_secs": 0 }), "execution.timeout_secs"),
-        (serde_json::json!({ "batch_size_rows": 0 }), "execution.batch_size_rows"),
-        (serde_json::json!({ "log_level": "bogus" }), "execution.log_level"),
+        (
+            serde_json::json!({ "memory_limit_mb": 0 }),
+            "execution.memory_limit_mb",
+        ),
+        (
+            serde_json::json!({ "timeout_secs": 0 }),
+            "execution.timeout_secs",
+        ),
+        (
+            serde_json::json!({ "batch_size_rows": 0 }),
+            "execution.batch_size_rows",
+        ),
+        (
+            serde_json::json!({ "log_level": "bogus" }),
+            "execution.log_level",
+        ),
     ] {
         write_text(
             &dir.path().join("p.json"),
@@ -3141,7 +3360,10 @@ fn preserves_text_pipelines_accept_a_utf8_bom() {
         .args(["convert", "p.json", "p.pr"])
         .output_or_abort("convert a pipeline to Preserves text");
     assert!(converted.status.success());
-    let source = must_ok(std::fs::read(dir.path().join("p.pr")), "read Preserves text");
+    let source = must_ok(
+        std::fs::read(dir.path().join("p.pr")),
+        "read Preserves text",
+    );
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(&source);
     must_ok(
@@ -3259,8 +3481,14 @@ fn day_offsets_outside_the_safe_range_fail_without_panicking() {
 fn abs_refuses_the_unrepresentable_signed_minimum() {
     let dir = temp_dir();
     for (data, expected) in [
-        ("x\n-9223372036854775808\n", Some("cannot represent the minimum signed integer")),
-        ("x\n-170141183460469231731687303715884105728\n", Some("cannot represent the minimum signed integer")),
+        (
+            "x\n-9223372036854775808\n",
+            Some("cannot represent the minimum signed integer"),
+        ),
+        (
+            "x\n-170141183460469231731687303715884105728\n",
+            Some("cannot represent the minimum signed integer"),
+        ),
         ("x\n-5\n5\n", None),
     ] {
         must_ok(
@@ -3295,7 +3523,10 @@ fn abs_refuses_the_unrepresentable_signed_minimum() {
             None => {
                 assert!(output.status.success());
                 assert_eq!(
-                    must_ok(std::fs::read_to_string(dir.path().join("out.csv")), "read Abs output"),
+                    must_ok(
+                        std::fs::read_to_string(dir.path().join("out.csv")),
+                        "read Abs output"
+                    ),
                     "x\n5\n5\n"
                 );
             }
@@ -3330,7 +3561,12 @@ fn sql_like_wildcards_match_newlines() {
         .env_remove("RUST_LOG")
         .args(["-p", "p.json", "--overwrite"])
         .output_or_abort("run a newline LIKE query");
-    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(
         must_ok(
             std::fs::read_to_string(dir.path().join("out.csv")),
@@ -3404,10 +3640,7 @@ fn aggregate_alias_must_be_a_real_output_name() {
     );
     for (alias, expected) in [
         ("", "Sum parameter 'alias': must not be empty"),
-        (
-            "  ",
-            "Sum parameter 'alias': must not be empty",
-        ),
+        ("  ", "Sum parameter 'alias': must not be empty"),
         (
             "*",
             "Sum parameter 'alias': '*' is the whole-row placeholder, not an output column name",
@@ -3517,10 +3750,7 @@ fn aggregate_group_by_must_not_repeat_a_column() {
 fn sql_unary_minus_refuses_the_unrepresentable_signed_minimum() {
     let dir = temp_dir();
     must_ok(
-        std::fs::write(
-            dir.path().join("in.csv"),
-            "x\n-9223372036854775808\n",
-        ),
+        std::fs::write(dir.path().join("in.csv"), "x\n-9223372036854775808\n"),
         "write a negation input",
     );
     let run = |query: &str| {
@@ -3641,7 +3871,12 @@ fn sql_unary_minus_supports_int128_values() {
         .env_remove("RUST_LOG")
         .args(["-p", "p.json", "--overwrite"])
         .output_or_abort("run an Int128 negation");
-    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(
         must_ok(
             std::fs::read_to_string(dir.path().join("out.csv")),
@@ -3788,7 +4023,10 @@ fn non_utf8_input_failure_says_how_to_re_encode_it() {
         .output_or_abort("run pipeline on a Latin-1 input");
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "invalid UTF-8 must not load: {stderr}");
+    assert!(
+        !output.status.success(),
+        "invalid UTF-8 must not load: {stderr}"
+    );
     assert!(
         stderr.contains("invalid utf-8"),
         "the failure keeps the reader's diagnosis: {stderr}"
@@ -3822,8 +4060,16 @@ fn a_dry_run_artifact_records_the_input_and_output_overrides() {
     let run = cli()
         .current_dir(dir.path())
         .args([
-            "-p", "p.json", "-i", "other.csv", "-o", "other_out.csv",
-            "--dry-run", "--save-sg", "planned.sg", "--overwrite",
+            "-p",
+            "p.json",
+            "-i",
+            "other.csv",
+            "-o",
+            "other_out.csv",
+            "--dry-run",
+            "--save-sg",
+            "planned.sg",
+            "--overwrite",
         ])
         .output_or_abort("plan a pipeline with overrides and an artifact");
     assert!(
@@ -3914,7 +4160,10 @@ fn a_replayed_run_reports_a_cached_node_with_its_cache_keys() {
         let document: serde_json::Value =
             serde_json::from_str(&read_text(&dir.path().join(receipt), "read the receipt"))
                 .expect("the receipt is JSON");
-        (document, read_text(&dir.path().join("out.csv"), "read the output"))
+        (
+            document,
+            read_text(&dir.path().join("out.csv"), "read the output"),
+        )
     };
 
     let (first, first_output) = run("first.json");
@@ -3927,7 +4176,10 @@ fn a_replayed_run_reports_a_cached_node_with_its_cache_keys() {
         second["nodes"][0]
     );
     assert!(second["cache_hits"].as_u64().unwrap_or_default() >= 1);
-    assert_eq!(first_output, second_output, "a replay publishes the same bytes");
+    assert_eq!(
+        first_output, second_output,
+        "a replay publishes the same bytes"
+    );
 }
 
 #[test]
@@ -3982,12 +4234,18 @@ fn a_streaming_fallback_still_uses_the_cache() {
         let document: serde_json::Value =
             serde_json::from_str(&read_text(&dir.path().join(receipt), "read the receipt"))
                 .expect("the receipt is JSON");
-        (document, read_text(&dir.path().join("out.csv"), "read the output"))
+        (
+            document,
+            read_text(&dir.path().join("out.csv"), "read the output"),
+        )
     };
 
     let (first, first_output) = run("first.json");
     assert_eq!(first_output, "total\n6\n");
-    assert_eq!(first["plan"]["streaming_mode"], "chunked_output_compatibility");
+    assert_eq!(
+        first["plan"]["streaming_mode"],
+        "chunked_output_compatibility"
+    );
     assert_eq!(first["cache_hits"], 0);
     assert_eq!(first["cache_misses"], 1);
     assert_eq!(first["nodes"][0]["execution_state"], "completed");
@@ -4214,8 +4472,14 @@ fn an_output_override_reports_its_own_format_mismatch() {
     );
 
     for (override_name, expected_warning) in [
-        ("override.csv", "the '-o' output file 'override.csv', which names csv"),
-        ("override.sg", "the '.sg' output file names a Seaglass pipeline document"),
+        (
+            "override.csv",
+            "the '-o' output file 'override.csv', which names csv",
+        ),
+        (
+            "override.sg",
+            "the '.sg' output file names a Seaglass pipeline document",
+        ),
     ] {
         let out = cli()
             .current_dir(dir.path())
@@ -4233,7 +4497,10 @@ fn an_output_override_reports_its_own_format_mismatch() {
             "{override_name} should warn: {log}"
         );
         assert_eq!(
-            read_text(&dir.path().join(override_name), "read the overridden output"),
+            read_text(
+                &dir.path().join(override_name),
+                "read the overridden output"
+            ),
             "[{\"n\":1},{\"n\":2}]",
             "the sink writes the declared format into the override path"
         );
@@ -4250,7 +4517,10 @@ fn an_output_override_reports_its_own_format_mismatch() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(out.status.success(), "{log}");
-    assert!(!log.contains("disagrees"), "a matching override stays quiet: {log}");
+    assert!(
+        !log.contains("disagrees"),
+        "a matching override stays quiet: {log}"
+    );
 }
 
 #[test]
@@ -4279,9 +4549,7 @@ fn a_usage_error_exits_with_the_documented_invalid_arguments_code() {
     }
 
     for mut binary in [cli(), headless()] {
-        let output = binary
-            .arg("--help")
-            .output_or_abort("print help");
+        let output = binary.arg("--help").output_or_abort("print help");
         assert_eq!(output.status.code(), Some(0), "help still exits 0");
     }
 
@@ -4343,7 +4611,9 @@ fn a_fail_mode_validation_stop_writes_a_failure_receipt_naming_the_rule() {
     let document: serde_json::Value =
         serde_json::from_str(&read_text(&receipt, "read the failure receipt"))
             .expect("the failure receipt is JSON");
-    let error = document["error"].as_str().expect("the receipt carries an error");
+    let error = document["error"]
+        .as_str()
+        .expect("the receipt carries an error");
     assert!(
         error.contains("validation 'small' reported 1 fail-mode violation(s)")
             && error.contains("too big (column 'n', row 1, value '2')"),
@@ -4408,8 +4678,14 @@ fn a_whole_table_aggregate_rule_without_group_by_reports_every_row_or_none() {
         "a false whole-table rule reports every row: {log}"
     );
     let kv = read_text(&report, "read the whole-table report");
-    let rows = kv.lines().filter(|line| line.starts_with("type=\"row\"")).count();
-    assert_eq!(rows, 6, "one record per row, not one aggregate record: {kv}");
+    let rows = kv
+        .lines()
+        .filter(|line| line.starts_with("type=\"row\""))
+        .count();
+    assert_eq!(
+        rows, 6,
+        "one record per row, not one aggregate record: {kv}"
+    );
 
     let passing = write_pipeline("COUNT(*) = 6");
     let run = cli()
@@ -4445,7 +4721,10 @@ fn blank_validation_rule_names_are_refused_before_execution() {
         .to_string(),
         "write a pipeline with a blank validation name",
     );
-    for args in [["validate", "-p", "p.json"], ["-p", "p.json", "--overwrite"]] {
+    for args in [
+        ["validate", "-p", "p.json"],
+        ["-p", "p.json", "--overwrite"],
+    ] {
         let output = cli()
             .env_remove("RUST_LOG")
             .current_dir(dir.path())
@@ -4504,11 +4783,17 @@ fn a_clean_validation_run_writes_header_only_reports() {
         read_text(&dir.path().join("rep.csv"), "read the clean CSV report"),
         "node_id,node_name,column,row,original_row,value,condition,message,rule\n"
     );
-    let kv = read_text(&dir.path().join("rep.kv"), "read the clean key-value report");
+    let kv = read_text(
+        &dir.path().join("rep.kv"),
+        "read the clean key-value report",
+    );
     assert_eq!(kv.lines().count(), 1, "one heading and no records: {kv}");
     assert!(kv.starts_with("# Validation Errors - "), "{kv}");
     assert!(log.contains("Validation CSV written to: rep.csv"), "{log}");
-    assert!(log.contains("Validation report written to: rep.kv"), "{log}");
+    assert!(
+        log.contains("Validation report written to: rep.kv"),
+        "{log}"
+    );
 }
 
 #[test]
@@ -4541,7 +4826,13 @@ fn streaming_refuses_a_validation_rule_that_reads_the_whole_table() {
     let ncl = ncl.utf8_or_abort("convert test path to UTF-8");
 
     let streamed = cli()
-        .args(["-p", ncl, "--enable-streaming", "--streaming-chunk-size", "2"])
+        .args([
+            "-p",
+            ncl,
+            "--enable-streaming",
+            "--streaming-chunk-size",
+            "2",
+        ])
         .output_or_abort("stream a pipeline with a whole-table rule");
     let stderr = String::from_utf8_lossy(&streamed.stderr);
     assert_eq!(streamed.status.code(), Some(4), "{stderr}");
@@ -4628,8 +4919,7 @@ fn streamed_validation_reports_count_rows_like_an_in_memory_run() {
 
     assert_eq!(streamed, in_memory);
     assert!(
-        in_memory.contains("n1,N,v,5,5,1,v > 2,small")
-            && in_memory.contains(",,v,5,5,,,small"),
+        in_memory.contains("n1,N,v,5,5,1,v > 2,small") && in_memory.contains(",,v,5,5,,,small"),
         "{in_memory}"
     );
 }
@@ -4672,12 +4962,7 @@ fn streamed_validation_counts_rows_after_an_upstream_filter() {
         let output = cli()
             .current_dir(dir.path())
             .env_remove("RUST_LOG")
-            .args([
-                "-p",
-                "chain.json",
-                "--validation-csv",
-                report_name,
-            ])
+            .args(["-p", "chain.json", "--validation-csv", report_name])
             .args(extra)
             .output_or_abort("run the filtered rule pipeline");
         let log = format!(
@@ -4695,7 +4980,10 @@ fn streamed_validation_counts_rows_after_an_upstream_filter() {
         &["--enable-streaming", "--streaming-chunk-size", "7"],
     );
 
-    assert_eq!(streamed, in_memory, "streamed rows must match in-memory rows");
+    assert_eq!(
+        streamed, in_memory,
+        "streamed rows must match in-memory rows"
+    );
     for row in [31_u32, 32, 33] {
         assert!(
             in_memory.contains(&format!(",,id,{row},{row},,,big")),
@@ -4750,7 +5038,9 @@ fn json_pipelines_warn_about_parameters_their_transformations_ignore() {
         );
         assert!(output.status.success(), "{name}: {log}");
         assert!(
-            log.contains("this run does not check them: [n1] Deduplicate.colums: unknown parameter 'colums'"),
+            log.contains(
+                "this run does not check them: [n1] Deduplicate.colums: unknown parameter 'colums'"
+            ),
             "{name}: {log}"
         );
     }
@@ -4773,14 +5063,12 @@ fn the_runner_allows_streaming_overwrite_for_a_new_output() {
     );
     let run = |extra: &[&str]| {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_seaglass-run"));
-        command.current_dir(dir.path()).env_remove("RUST_LOG").args([
-            "--pipeline",
-            "stream.json",
-            "--enable-streaming",
-        ]);
-        command.args(extra);
         command
-            .output_or_abort("run the headless runner with streaming overwrite")
+            .current_dir(dir.path())
+            .env_remove("RUST_LOG")
+            .args(["--pipeline", "stream.json", "--enable-streaming"]);
+        command.args(extra);
+        command.output_or_abort("run the headless runner with streaming overwrite")
     };
 
     let created = run(&["--overwrite"]);
@@ -4807,7 +5095,10 @@ fn the_runner_allows_streaming_overwrite_for_a_new_output() {
         "{stderr}"
     );
     assert_eq!(
-        read_text(&dir.path().join("out.csv"), "read the preserved runner output"),
+        read_text(
+            &dir.path().join("out.csv"),
+            "read the preserved runner output"
+        ),
         "preserved\n"
     );
 
@@ -4889,7 +5180,10 @@ fn regex_extract_empty_pattern_fails_validation() {
         .output_or_abort("validate an empty regex pattern");
     let stderr = String::from_utf8_lossy(&validated.stderr);
     assert_eq!(validated.status.code(), Some(3), "{stderr}");
-    assert!(stderr.contains("RegexExtract parameter 'pattern'"), "{stderr}");
+    assert!(
+        stderr.contains("RegexExtract parameter 'pattern'"),
+        "{stderr}"
+    );
     assert!(stderr.contains("must not be empty"), "{stderr}");
 }
 
@@ -5059,7 +5353,13 @@ fn export_must_not_replace_a_validation_report() {
     let output = cli()
         .env_remove("RUST_LOG")
         .current_dir(dir.path())
-        .args(["-p", "p.json", "--overwrite", "--validation-report", "report.csv"])
+        .args([
+            "-p",
+            "p.json",
+            "--overwrite",
+            "--validation-report",
+            "report.csv",
+        ])
         .output_or_abort("run an export over the validation report");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(3), "{stderr}");
@@ -5067,7 +5367,10 @@ fn export_must_not_replace_a_validation_report() {
         stderr.contains("writes to --validation-report path 'report.csv'"),
         "{stderr}"
     );
-    assert!(!dir.path().join("report.csv").exists(), "no artifact may be written");
+    assert!(
+        !dir.path().join("report.csv").exists(),
+        "no artifact may be written"
+    );
 }
 
 #[test]
@@ -5525,7 +5828,11 @@ fn the_runner_points_cli_only_flags_at_seaglass_cli() {
     }
 
     let output = runner().output_or_abort("run the supported surface");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -5549,18 +5856,22 @@ fn the_runner_answers_for_cli_only_artifacts() {
     for (flag, value, expected) in [
         ("--save-sg", "x.sg", "save the pipeline there"),
         ("--log-file", "x.log", "prints failures to stderr"),
-        ("--validation-report", "v.txt", "reports validation totals in --report-json"),
-        ("--validation-csv", "v.csv", "reports validation totals in --report-json"),
+        (
+            "--validation-report",
+            "v.txt",
+            "reports validation totals in --report-json",
+        ),
+        (
+            "--validation-csv",
+            "v.csv",
+            "reports validation totals in --report-json",
+        ),
         (
             "--rules",
             "r.json",
             "author the validation rules on the pipeline's nodes instead",
         ),
-        (
-            "--mapping",
-            "m.json",
-            "it has no mapping runtime",
-        ),
+        ("--mapping", "m.json", "it has no mapping runtime"),
     ] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_seaglass-run"))
             .current_dir(dir.path())
@@ -5608,10 +5919,7 @@ fn the_runner_prints_the_validation_prefix_once() {
         1,
         "{log}"
     );
-    assert!(
-        log.contains("Input path is not a regular file: ."),
-        "{log}"
-    );
+    assert!(log.contains("Input path is not a regular file: ."), "{log}");
 }
 
 #[test]
@@ -5676,10 +5984,7 @@ fn explicit_streaming_refuses_an_export_instead_of_publishing_a_partial_file() {
         log.contains("Transformation 'Export' is not compatible with streaming mode"),
         "{log}"
     );
-    assert!(
-        log.contains("run without --enable-streaming"),
-        "{log}"
-    );
+    assert!(log.contains("run without --enable-streaming"), "{log}");
     assert!(!export_csv.exists(), "no partial export may be published");
     assert!(!out_csv.exists(), "no primary output may be published");
 }
@@ -5730,7 +6035,10 @@ fn a_saved_pipeline_records_the_input_and_output_overrides() {
         String::from_utf8_lossy(&first.stderr)
     );
     assert_eq!(
-        read_text(&dir.path().join("override_out.csv"), "read the override output"),
+        read_text(
+            &dir.path().join("override_out.csv"),
+            "read the override output"
+        ),
         "name\nGRACE\n"
     );
 
@@ -5746,7 +6054,10 @@ fn a_saved_pipeline_records_the_input_and_output_overrides() {
         String::from_utf8_lossy(&replay.stderr)
     );
     assert_eq!(
-        read_text(&dir.path().join("override_out.csv"), "read the recorded override output"),
+        read_text(
+            &dir.path().join("override_out.csv"),
+            "read the recorded override output"
+        ),
         "name\nGRACE\n",
         "the artifact records the override paths"
     );
@@ -5845,7 +6156,10 @@ fn multi_file_inputs_stack_in_declaration_order_for_csv_and_json() {
         "write the JSON stacking pipeline",
     );
 
-    for (pipeline_file, output) in [("csv.json", "stacked.csv"), ("json.json", "stacked_json.csv")] {
+    for (pipeline_file, output) in [
+        ("csv.json", "stacked.csv"),
+        ("json.json", "stacked_json.csv"),
+    ] {
         let run = cli()
             .current_dir(dir.path())
             .env_remove("RUST_LOG")
@@ -5965,7 +6279,10 @@ fn a_streamed_header_only_csv_keeps_the_text_columns_warning() {
     );
     assert_eq!(run.status.code(), Some(0), "{log}");
     assert_eq!(
-        read_text(&dir.path().join("out.csv"), "read the streamed empty output"),
+        read_text(
+            &dir.path().join("out.csv"),
+            "read the streamed empty output"
+        ),
         "id,g\n"
     );
     assert!(
@@ -6022,17 +6339,27 @@ fn a_sink_guardrail_failure_skips_the_validation_files_with_a_warning() {
 
     assert_eq!(run.status.code(), Some(4), "{log}");
     assert!(log.contains("Output row limit exceeded"), "{log}");
-    assert!(!log.contains("Validation reported"), "no summary on a sink failure: {log}");
     assert!(
-        log.contains("--validation-csv 'findings.csv' was not written because pipeline execution failed"),
+        !log.contains("Validation reported"),
+        "no summary on a sink failure: {log}"
+    );
+    assert!(
+        log.contains(
+            "--validation-csv 'findings.csv' was not written because pipeline execution failed"
+        ),
         "{log}"
     );
     assert!(
-        log.contains("--validation-report 'report.txt' was not written because pipeline execution failed"),
+        log.contains(
+            "--validation-report 'report.txt' was not written because pipeline execution failed"
+        ),
         "{log}"
     );
     for path in ["out.csv", "findings.csv", "report.txt"] {
-        assert!(!dir.path().join(path).exists(), "{path} must not be published");
+        assert!(
+            !dir.path().join(path).exists(),
+            "{path} must not be published"
+        );
     }
 }
 
@@ -6143,7 +6470,14 @@ fn a_saved_single_input_override_replaces_a_multi_file_list() {
         .current_dir(dir.path())
         .env_remove("RUST_LOG")
         .args([
-            "-p", "multi.json", "-i", "c.csv", "-o", "out.csv", "--save-sg", "saved.sg",
+            "-p",
+            "multi.json",
+            "-i",
+            "c.csv",
+            "-o",
+            "out.csv",
+            "--save-sg",
+            "saved.sg",
         ])
         .output_or_abort("save a single-input override");
     assert!(
@@ -6230,8 +6564,16 @@ fn a_failed_run_still_saves_a_loadable_pipeline() {
             "--overwrite",
         ])
         .output_or_abort("run a failing pipeline with --save-sg");
-    assert_eq!(run.status.code(), Some(4), "{}", String::from_utf8_lossy(&run.stderr));
-    assert!(saved.exists(), "the pipeline artifact is written after a failed run");
+    assert_eq!(
+        run.status.code(),
+        Some(4),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(
+        saved.exists(),
+        "the pipeline artifact is written after a failed run"
+    );
     assert!(!out_csv.exists(), "a failed run publishes no output");
 
     let validated = cli()
@@ -6284,7 +6626,12 @@ fn a_missing_input_writes_no_saved_pipeline() {
         .args(["-p", "missing-input.json", "--save-sg", "saved.sg"])
         .output_or_abort("run a pipeline whose input is missing");
 
-    assert_eq!(run.status.code(), Some(2), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        run.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
     assert!(
         !dir.path().join("saved.sg").exists(),
         "a missing input writes no pipeline artifact"
@@ -6363,7 +6710,9 @@ fn a_split_pipeline_receipt_records_every_branch_and_the_published_rows() {
         assert_eq!(node["execution_state"], "completed", "{node}");
     }
     assert!(
-        receipt["output_digest"]["hex"].as_str().is_some_and(|hex| hex.len() == 64),
+        receipt["output_digest"]["hex"]
+            .as_str()
+            .is_some_and(|hex| hex.len() == 64),
         "the receipt carries the published output digest: {receipt}"
     );
     assert_eq!(
@@ -6389,16 +6738,34 @@ fn lazy_eager_and_streaming_publish_the_same_bytes_for_each_transformation() {
         })
     };
     let cases = [
-        ("upper", transformation("UpperCase", "name", serde_json::json!({}))),
-        ("lower", transformation("LowerCase", "name", serde_json::json!({}))),
-        ("trim", transformation("Trim", "name", serde_json::json!({}))),
-        ("length", transformation("Length", "name", serde_json::json!({}))),
-        ("to_float", transformation("ToFloat", "amount", serde_json::json!({}))),
+        (
+            "upper",
+            transformation("UpperCase", "name", serde_json::json!({})),
+        ),
+        (
+            "lower",
+            transformation("LowerCase", "name", serde_json::json!({})),
+        ),
+        (
+            "trim",
+            transformation("Trim", "name", serde_json::json!({})),
+        ),
+        (
+            "length",
+            transformation("Length", "name", serde_json::json!({})),
+        ),
+        (
+            "to_float",
+            transformation("ToFloat", "amount", serde_json::json!({})),
+        ),
         (
             "round",
             transformation("Round", "amount", serde_json::json!({ "decimals": "0" })),
         ),
-        ("abs", transformation("Abs", "amount", serde_json::json!({}))),
+        (
+            "abs",
+            transformation("Abs", "amount", serde_json::json!({})),
+        ),
         (
             "fill_null",
             transformation("FillNull", "amount", serde_json::json!({ "value": "0" })),
@@ -6413,12 +6780,23 @@ fn lazy_eager_and_streaming_publish_the_same_bytes_for_each_transformation() {
         ),
         (
             "filter",
-            transformation("Filter", "*", serde_json::json!({ "condition": "amount > 0" })),
+            transformation(
+                "Filter",
+                "*",
+                serde_json::json!({ "condition": "amount > 0" }),
+            ),
         ),
-        ("to_date", transformation("ToDate", "date", serde_json::json!({}))),
+        (
+            "to_date",
+            transformation("ToDate", "date", serde_json::json!({})),
+        ),
         (
             "split",
-            transformation("Split", "name", serde_json::json!({ "delimiter": "y", "index": "0" })),
+            transformation(
+                "Split",
+                "name",
+                serde_json::json!({ "delimiter": "y", "index": "0" }),
+            ),
         ),
     ];
 
@@ -6470,7 +6848,11 @@ fn dag_joins_and_splits_match_the_eager_plan() {
     // The parity battery covers single steps and a chain; joins and split branches change the
     // materialization plan, so they need the same lazy/eager comparison.
     let dir = temp_dir();
-    create_csv(dir.path(), "in.csv", "id,side,v\n1,l,10\n1,r,20\n2,l,30\n3,r,40\n2,r,50\n");
+    create_csv(
+        dir.path(),
+        "in.csv",
+        "id,side,v\n1,l,10\n1,r,20\n2,l,30\n3,r,40\n2,r,50\n",
+    );
     let filter = |clause: &str| {
         serde_json::json!([{
             "type": "Filter", "column": "*", "description": "", "enabled": true,
@@ -6526,7 +6908,10 @@ fn dag_joins_and_splits_match_the_eager_plan() {
     );
 
     for (pipeline_file, expected) in [
-        ("join.json", "id,side,v,side_right,v_right\n1,l,10,r,20\n2,l,30,r,50\n"),
+        (
+            "join.json",
+            "id,side,v,side_right,v_right\n1,l,10,r,20\n2,l,30,r,50\n",
+        ),
         ("split.json", "id,side,v\n1,L,10\n1,R,20\n"),
     ] {
         let mut published = Vec::new();
@@ -6547,10 +6932,16 @@ fn dag_joins_and_splits_match_the_eager_plan() {
                 String::from_utf8_lossy(&out.stderr)
             );
             assert!(out.status.success(), "{pipeline_file} in {mode}: {log}");
-            published.push(read_text(&dir.path().join("out.csv"), "read the DAG output"));
+            published.push(read_text(
+                &dir.path().join("out.csv"),
+                "read the DAG output",
+            ));
         }
         assert_eq!(published[0], expected, "{pipeline_file}: lazy output");
-        assert_eq!(published[0], published[1], "{pipeline_file}: eager must match lazy");
+        assert_eq!(
+            published[0], published[1],
+            "{pipeline_file}: eager must match lazy"
+        );
     }
 }
 
@@ -6600,10 +6991,18 @@ fn a_filter_reads_each_predicate_source_and_refuses_conflicts() {
 
     let (code, rows, _) = run(None, serde_json::json!({ "condition": "n > 1" }));
     assert_eq!(code, Some(0));
-    assert_eq!(rows.as_deref(), Some("n\n2\n3\n"), "params.condition is a predicate");
+    assert_eq!(
+        rows.as_deref(),
+        Some("n\n2\n3\n"),
+        "params.condition is a predicate"
+    );
     let (code, rows, _) = run(None, serde_json::json!({ "where_clause": "n > 2" }));
     assert_eq!(code, Some(0));
-    assert_eq!(rows.as_deref(), Some("n\n3\n"), "params.where_clause is a predicate");
+    assert_eq!(
+        rows.as_deref(),
+        Some("n\n3\n"),
+        "params.where_clause is a predicate"
+    );
     let (code, rows, stderr) = run(
         Some("n > 1"),
         serde_json::json!({ "where_clause": "n > 2" }),
@@ -6984,10 +7383,7 @@ fn an_export_to_the_output_path_is_replaced_by_the_primary_sink() {
     );
 
     assert_eq!(run.status.code(), Some(0), "{log}");
-    assert!(
-        log.contains("writes to the pipeline output file"),
-        "{log}"
-    );
+    assert!(log.contains("writes to the pipeline output file"), "{log}");
     assert_eq!(
         std::fs::read_to_string(&out_csv).expect("primary output should exist"),
         "id,s\n1,a\n2,b\n",
@@ -7137,7 +7533,15 @@ fn generate_data_refuses_to_replace_a_file_without_overwrite() {
 
     let refused = cli()
         .current_dir(dir.path())
-        .args(["generate-data", "--schema", "schema.json", "--rows", "2", "--out", "existing.csv"])
+        .args([
+            "generate-data",
+            "--schema",
+            "schema.json",
+            "--rows",
+            "2",
+            "--out",
+            "existing.csv",
+        ])
         .output_or_abort("generate over an existing file");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(3), "{stderr}");
@@ -7265,7 +7669,8 @@ fn source_bounded_streaming_does_not_report_the_first_chunk_as_the_input() {
     // input reported `Original rows: 1000`.
     let dir = temp_dir();
     let rows: String = (1..=3000).fold(String::new(), |mut text, row| {
-        std::fmt::Write::write_fmt(&mut text, format_args!("{row},{row}\n")).expect("writing to a String cannot fail");
+        std::fmt::Write::write_fmt(&mut text, format_args!("{row},{row}\n"))
+            .expect("writing to a String cannot fail");
         text
     });
     let csv = create_csv(dir.path(), "in.csv", &format!("id,n\n{rows}"));
@@ -7388,7 +7793,11 @@ fn streaming_runs_say_when_the_plan_could_not_stream() {
     );
     let run = cli()
         .env_remove("RUST_LOG")
-        .args(["-p", streamable.utf8_or_abort("convert test path to UTF-8"), "--enable-streaming"])
+        .args([
+            "-p",
+            streamable.utf8_or_abort("convert test path to UTF-8"),
+            "--enable-streaming",
+        ])
         .output_or_abort("run a streamable pipeline with --enable-streaming");
     let log = format!(
         "{}{}",
@@ -7427,9 +7836,12 @@ fn the_receipt_records_the_formula_policy_and_warning_counts() {
         .env_remove("RUST_LOG")
         .current_dir(dir.path())
         .args([
-            "-p", "p.json",
-            "--audit-receipt", "receipt.json",
-            "--execution-timestamp", "2026-05-05T00:00:00Z",
+            "-p",
+            "p.json",
+            "--audit-receipt",
+            "receipt.json",
+            "--execution-timestamp",
+            "2026-05-05T00:00:00Z",
             "--overwrite",
         ])
         .output_or_abort("run a pipeline with a receipt");
@@ -7660,8 +8072,10 @@ fn execution_timestamp_reaches_current_date_and_now() {
         .env_remove("RUST_LOG")
         .current_dir(dir.path())
         .args([
-            "-p", "clock.json",
-            "--execution-timestamp", "2026-05-05T12:34:56Z",
+            "-p",
+            "clock.json",
+            "--execution-timestamp",
+            "2026-05-05T12:34:56Z",
             "--overwrite",
         ])
         .output_or_abort("run a clock-reading pipeline");
@@ -7785,7 +8199,13 @@ fn streaming_refuses_a_join_source_and_a_split_branch() {
     let join = cli()
         .env_remove("RUST_LOG")
         .current_dir(dir.path())
-        .args(["-p", "join.json", "--enable-streaming", "--streaming-chunk-size", "1"])
+        .args([
+            "-p",
+            "join.json",
+            "--enable-streaming",
+            "--streaming-chunk-size",
+            "1",
+        ])
         .output_or_abort("stream a pipeline with a join source");
     let stderr = String::from_utf8_lossy(&join.stderr);
     assert_eq!(join.status.code(), Some(4), "{stderr}");
@@ -7823,7 +8243,13 @@ fn streaming_refuses_a_join_source_and_a_split_branch() {
     let split = cli()
         .env_remove("RUST_LOG")
         .current_dir(dir.path())
-        .args(["-p", "split.json", "--enable-streaming", "--streaming-chunk-size", "1"])
+        .args([
+            "-p",
+            "split.json",
+            "--enable-streaming",
+            "--streaming-chunk-size",
+            "1",
+        ])
         .output_or_abort("stream a pipeline with a split branch");
     let stderr = String::from_utf8_lossy(&split.stderr);
     assert_eq!(split.status.code(), Some(4), "{stderr}");
@@ -7846,7 +8272,10 @@ fn streaming_refuses_a_join_source_and_a_split_branch() {
         String::from_utf8_lossy(&in_memory.stderr)
     );
     assert_eq!(
-        read_text(&dir.path().join("split.csv"), "read the unmatched branch output"),
+        read_text(
+            &dir.path().join("split.csv"),
+            "read the unmatched branch output"
+        ),
         "id,v\n1,A\n",
         "the unmatched branch receives the rows that did not match"
     );
@@ -7878,7 +8307,13 @@ fn a_sql_aggregate_under_streaming_says_it_kept_the_whole_table() {
     let run = cli()
         .env_remove("RUST_LOG")
         .current_dir(dir.path())
-        .args(["-p", "sum.json", "--enable-streaming", "--streaming-chunk-size", "2"])
+        .args([
+            "-p",
+            "sum.json",
+            "--enable-streaming",
+            "--streaming-chunk-size",
+            "2",
+        ])
         .output_or_abort("stream an aggregate SQL pipeline");
     let log = format!(
         "{}{}",
@@ -7976,7 +8411,13 @@ fn a_scoped_aggregate_rule_still_aggregates_the_whole_table() {
     let run = cli()
         .current_dir(dir.path())
         .env_remove("RUST_LOG")
-        .args(["-p", "scope.json", "--overwrite", "--validation-csv", "findings.csv"])
+        .args([
+            "-p",
+            "scope.json",
+            "--overwrite",
+            "--validation-csv",
+            "findings.csv",
+        ])
         .output_or_abort("run a scoped aggregate rule");
     let log = format!(
         "{}{}",
@@ -7984,7 +8425,10 @@ fn a_scoped_aggregate_rule_still_aggregates_the_whole_table() {
         String::from_utf8_lossy(&run.stderr)
     );
     assert!(run.status.success(), "{log}");
-    let findings = read_text(&dir.path().join("findings.csv"), "read the aggregate findings");
+    let findings = read_text(
+        &dir.path().join("findings.csv"),
+        "read the aggregate findings",
+    );
     assert!(
         findings.contains("n0,N,amount,0,0,10,COUNT(*) = 2,bad")
             && findings.contains("n0,N,amount,2,2,30,COUNT(*) = 2,bad"),
@@ -8135,7 +8579,9 @@ fn a_delimiter_between_non_csv_formats_warns_it_is_ignored() {
         "both.json",
     );
     assert!(
-        both.contains("io.delimiter 'tab' is ignored because neither the input nor the output format is CSV"),
+        both.contains(
+            "io.delimiter 'tab' is ignored because neither the input nor the output format is CSV"
+        ),
         "{both}"
     );
 
@@ -8267,7 +8713,12 @@ fn io_delimiter_applies_to_a_csv_load_and_save_on_each_side() {
         .current_dir(dir.path())
         .args(["-p", "bad.json"])
         .output_or_abort("run the bad delimiter pipeline");
-    assert_eq!(out.status.code(), Some(3), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("Invalid delimiter: 'nope'"), "{stderr}");
     assert!(!dir.path().join("bad.csv").exists());
@@ -8320,9 +8771,20 @@ fn validate_requires_a_value_map_expression() {
     assert!(!dir.path().join("out.csv").exists(), "nothing is written");
 
     let (validated, ran) = run(serde_json::json!({ "expression": "UPPER(s)" }));
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
-    assert_eq!(read_text(&dir.path().join("out.csv"), "read the mapped output"), "s\nABC\n");
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(
+        read_text(&dir.path().join("out.csv"), "read the mapped output"),
+        "s\nABC\n"
+    );
 }
 
 #[test]
@@ -8330,8 +8792,16 @@ fn a_json_or_xml_input_declared_as_csv_is_refused_at_load() {
     // Both are plain text, so the CSV reader accepted them as one column of raw document
     // text and the run failed on a missing column or published the document.
     let dir = temp_dir();
-    write_text(&dir.path().join("data.json"), r#"[{"a":1}]"#, "write a JSON input");
-    write_text(&dir.path().join("data.jsonl"), "{\"a\":1}\n", "write a JSONL input");
+    write_text(
+        &dir.path().join("data.json"),
+        r#"[{"a":1}]"#,
+        "write a JSON input",
+    );
+    write_text(
+        &dir.path().join("data.jsonl"),
+        "{\"a\":1}\n",
+        "write a JSONL input",
+    );
     write_text(
         &dir.path().join("data.xml"),
         "<dataset><data><row><a>1</a></row></data></dataset>",
@@ -8372,11 +8842,22 @@ fn a_json_or_xml_input_declared_as_csv_is_refused_at_load() {
                 String::from_utf8_lossy(&output.stderr)
             )
         };
-        (validated.status.code(), ran.status.code(), log(&validated), log(&ran))
+        (
+            validated.status.code(),
+            ran.status.code(),
+            log(&validated),
+            log(&ran),
+        )
     };
     for (input, message) in [
-        ("data.json", "is a JSON document; set input_format = \"json\""),
-        ("data.jsonl", "is a JSON document; set input_format = \"json\""),
+        (
+            "data.json",
+            "is a JSON document; set input_format = \"json\"",
+        ),
+        (
+            "data.jsonl",
+            "is a JSON document; set input_format = \"json\"",
+        ),
         ("data.xml", "is XML; set input_format = \"xml\""),
     ] {
         let (validated_code, ran_code, validated_log, ran_log) = run(input, None);
@@ -8394,7 +8875,10 @@ fn a_json_or_xml_input_declared_as_csv_is_refused_at_load() {
     let (validated_code, ran_code, _, ran_log) = run("data.json", Some("json"));
     assert_eq!(validated_code, Some(0));
     assert_eq!(ran_code, Some(0), "{ran_log}");
-    assert_eq!(read_text(&dir.path().join("out.csv"), "read the JSON output"), "a\n1\n");
+    assert_eq!(
+        read_text(&dir.path().join("out.csv"), "read the JSON output"),
+        "a\n1\n"
+    );
 }
 
 #[test]
@@ -8521,8 +9005,16 @@ fn convert_refuses_a_flag_that_contradicts_the_extension() {
         "write a convert pipeline",
     );
     for (flag, path, expected) in [
-        ("--from", "p.json", "--from 'sg' contradicts the extension of 'p.json' (JSON)"),
-        ("--to", "out.json", "--to 'ncl' contradicts the extension of 'out.json' (JSON)"),
+        (
+            "--from",
+            "p.json",
+            "--from 'sg' contradicts the extension of 'p.json' (JSON)",
+        ),
+        (
+            "--to",
+            "out.json",
+            "--to 'ncl' contradicts the extension of 'out.json' (JSON)",
+        ),
     ] {
         if path != "p.json" {
             std::fs::remove_file(dir.path().join(path)).ok();
@@ -8530,7 +9022,13 @@ fn convert_refuses_a_flag_that_contradicts_the_extension() {
         let output = cli()
             .env_remove("RUST_LOG")
             .current_dir(dir.path())
-            .args(["convert", "p.json", path, flag, if flag == "--from" { "sg" } else { "ncl" }])
+            .args([
+                "convert",
+                "p.json",
+                path,
+                flag,
+                if flag == "--from" { "sg" } else { "ncl" },
+            ])
             .output_or_abort("convert with a contradicting flag");
         let log = format!(
             "{}{}",
@@ -8548,7 +9046,11 @@ fn convert_refuses_a_flag_that_contradicts_the_extension() {
         .current_dir(dir.path())
         .args(["convert", "p.json", "out.json"])
         .output_or_abort("convert without a flag");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -8557,7 +9059,11 @@ fn an_input_override_keeps_the_declared_format() {
     // pipeline hits the CSV/JSON refusal instead of loading the document as one column.
     let dir = temp_dir();
     create_csv(dir.path(), "in.csv", "n\n1\n");
-    write_text(&dir.path().join("other.json"), r#"[{"n":2}]"#, "write a JSON input");
+    write_text(
+        &dir.path().join("other.json"),
+        r#"[{"n":2}]"#,
+        "write a JSON input",
+    );
     create_csv(dir.path(), "other.csv", "n\n3\n");
     write_text(
         &dir.path().join("p.json"),
@@ -8636,7 +9142,11 @@ fn a_headerless_csv_input_names_columns_in_file_order() {
     // `has_header = false` was documented nowhere; the source names the columns
     // `column_N`, and the sink always writes those names as the output header.
     let dir = temp_dir();
-    write_text(&dir.path().join("in.csv"), "1,x\n2,y\n", "write a headerless CSV");
+    write_text(
+        &dir.path().join("in.csv"),
+        "1,x\n2,y\n",
+        "write a headerless CSV",
+    );
     write_text(
         &dir.path().join("p.json"),
         &serde_json::json!({
@@ -8702,10 +9212,7 @@ fn a_header_only_csv_input_warns_that_its_columns_are_text() {
     };
     let (code, log) = run();
     assert_eq!(code, Some(0), "{log}");
-    assert!(
-        log.contains("CSV input 'in.csv' has no data rows"),
-        "{log}"
-    );
+    assert!(log.contains("CSV input 'in.csv' has no data rows"), "{log}");
 
     create_csv(dir.path(), "in.csv", "g,n\na,1\n");
     let (code, log) = run();
@@ -8763,9 +9270,20 @@ fn validate_requires_a_conditional_split_predicate() {
     assert!(!dir.path().join("out.csv").exists(), "nothing is written");
 
     let (validated, ran) = run(serde_json::json!({ "where_clause": "id > 0" }));
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
-    assert_eq!(read_text(&dir.path().join("out.csv"), "read the split output"), "id\n1\n");
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(
+        read_text(&dir.path().join("out.csv"), "read the split output"),
+        "id\n1\n"
+    );
 }
 
 #[test]
@@ -8783,7 +9301,11 @@ fn contracts_accept_a_split_that_names_its_predicate_where_clause() {
         String::from_utf8_lossy(&contracts.stderr)
     );
     let contract_text = String::from_utf8_lossy(&contracts.stdout).into_owned();
-    write_text(&dir.path().join("c.ncl"), &contract_text, "write the split contract");
+    write_text(
+        &dir.path().join("c.ncl"),
+        &contract_text,
+        "write the split contract",
+    );
 
     let write = |name: &str, params: &str| {
         write_text(
@@ -8913,9 +9435,20 @@ fn validate_refuses_a_malformed_group_by_and_count_nulls() {
         assert_eq!(ran.status.code(), Some(3), "{type_name}");
     }
 
-    let (validated, ran) = run(step("Average", serde_json::json!({ "group_by": "[\"g\"]" })));
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let (validated, ran) = run(step(
+        "Average",
+        serde_json::json!({ "group_by": "[\"g\"]" }),
+    ));
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
     assert_eq!(
         read_text(&dir.path().join("out.csv"), "read the grouped average"),
         "g,n,n_avg\na,10,10.0\na,,10.0\nb,30,30.0\n"
@@ -9036,8 +9569,15 @@ fn validate_refuses_a_pad_width_past_the_cap() {
         .current_dir(dir.path())
         .args(["-p", "p.json", "--overwrite"])
         .output_or_abort("run a valid pad");
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
-    assert_eq!(read_text(&dir.path().join("out.csv"), "read the padded output"), "id\n00x\n");
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(
+        read_text(&dir.path().join("out.csv"), "read the padded output"),
+        "id\n00x\n"
+    );
 }
 
 #[test]
@@ -9095,9 +9635,20 @@ fn validate_refuses_a_regex_group_the_pattern_does_not_define() {
     }
 
     let (validated, ran) = run("([a-z])([0-9]+)", "2");
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
-    assert_eq!(read_text(&dir.path().join("out.csv"), "read the extracted group"), "s\n123\n");
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(
+        read_text(&dir.path().join("out.csv"), "read the extracted group"),
+        "s\n123\n"
+    );
 }
 
 #[test]
@@ -9138,8 +9689,18 @@ fn validate_parses_every_conditional_and_value_map_expression() {
         })
     };
     for (type_name, column, params, expected) in [
-        ("ValueMapExpr", "s", serde_json::json!({ "expression": "CASE WHEN" }), "expression"),
-        ("ConditionalNull", "s", serde_json::json!({ "condition": "n >" }), "condition"),
+        (
+            "ValueMapExpr",
+            "s",
+            serde_json::json!({ "expression": "CASE WHEN" }),
+            "expression",
+        ),
+        (
+            "ConditionalNull",
+            "s",
+            serde_json::json!({ "condition": "n >" }),
+            "condition",
+        ),
         (
             "ConditionalCast",
             "n",
@@ -9172,7 +9733,11 @@ fn validate_parses_every_conditional_and_value_map_expression() {
             String::from_utf8_lossy(&validated.stdout),
             String::from_utf8_lossy(&validated.stderr)
         );
-        assert_eq!(validated.status.code(), Some(3), "{type_name} {expected}: {log}");
+        assert_eq!(
+            validated.status.code(),
+            Some(3),
+            "{type_name} {expected}: {log}"
+        );
         assert!(
             log.contains(&format!("{type_name} parameter '{expected}'")),
             "{type_name} {expected}: {log}"
@@ -9180,10 +9745,25 @@ fn validate_parses_every_conditional_and_value_map_expression() {
         assert_eq!(ran.status.code(), Some(3), "{type_name} {expected}");
     }
 
-    let (validated, ran) = run(step("ValueMapExpr", "s", serde_json::json!({ "expression": "UPPER(s)" })));
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
-    assert_eq!(read_text(&dir.path().join("out.csv"), "read the mapped output"), "s,n\nB,2\n");
+    let (validated, ran) = run(step(
+        "ValueMapExpr",
+        "s",
+        serde_json::json!({ "expression": "UPPER(s)" }),
+    ));
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(
+        read_text(&dir.path().join("out.csv"), "read the mapped output"),
+        "s,n\nB,2\n"
+    );
 }
 
 #[test]
@@ -9290,16 +9870,32 @@ fn blank_column_is_the_normal_shape_for_column_management() {
         "type": "RemoveColumn", "column": "", "description": "", "enabled": true,
         "params": { "columns": "b" }, "order": 0,
     }));
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
     assert_eq!(body.as_deref(), Some("a,c\n1,3\n"));
 
     let (validated, ran, body) = run(serde_json::json!({
         "type": "ReorderColumns", "column": "", "description": "", "enabled": true,
         "params": { "column_order": "c,a,b" }, "order": 0,
     }));
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
     assert_eq!(body.as_deref(), Some("c,a,b\n3,1,2\n"));
 
     // A rename still needs the column it renames.
@@ -9389,11 +9985,7 @@ fn validate_refuses_a_date_format_chrono_cannot_read() {
             .current_dir(dir.path())
             .args(["-p", "p.json", "--overwrite"])
             .output_or_abort("run a date format");
-        (
-            validated,
-            ran,
-            dir.path().join("out.csv"),
-        )
+        (validated, ran, dir.path().join("out.csv"))
     };
     let step = |type_name: &str, format: &str, order: u32| {
         serde_json::json!({
@@ -9403,10 +9995,22 @@ fn validate_refuses_a_date_format_chrono_cannot_read() {
     };
     for (type_name, format, reason) in [
         ("FormatDate", "", "must not be empty"),
-        ("FormatDate", "%Q", "chrono does not understand one of its specifiers"),
+        (
+            "FormatDate",
+            "%Q",
+            "chrono does not understand one of its specifiers",
+        ),
         ("ParseDate", "", "must not be empty"),
-        ("ToDate", "%Q", "chrono does not understand one of its specifiers"),
-        ("ToDateTime", "%Q", "chrono does not understand one of its specifiers"),
+        (
+            "ToDate",
+            "%Q",
+            "chrono does not understand one of its specifiers",
+        ),
+        (
+            "ToDateTime",
+            "%Q",
+            "chrono does not understand one of its specifiers",
+        ),
     ] {
         let (validated, ran, out_path) = run(serde_json::json!([step(type_name, format, 0)]));
         let validate_log = format!(
@@ -9414,7 +10018,11 @@ fn validate_refuses_a_date_format_chrono_cannot_read() {
             String::from_utf8_lossy(&validated.stdout),
             String::from_utf8_lossy(&validated.stderr)
         );
-        assert_eq!(validated.status.code(), Some(3), "{type_name} {format:?}: {validate_log}");
+        assert_eq!(
+            validated.status.code(),
+            Some(3),
+            "{type_name} {format:?}: {validate_log}"
+        );
         assert!(
             validate_log.contains(&format!("{type_name} parameter 'format'"))
                 && validate_log.contains(reason),
@@ -9428,8 +10036,16 @@ fn validate_refuses_a_date_format_chrono_cannot_read() {
         step("ParseDate", "%Y-%m-%d", 0),
         step("FormatDate", "%d/%m/%Y", 1),
     ]));
-    assert!(validated.status.success(), "{}", String::from_utf8_lossy(&validated.stderr));
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stderr)
+    );
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
     assert_eq!(
         read_text(&out_path, "read the formatted dates"),
         "d\n02/01/2024\n"
@@ -9475,9 +10091,15 @@ fn validate_refuses_a_zero_divisor_that_can_never_run() {
             String::from_utf8_lossy(&validated.stdout),
             String::from_utf8_lossy(&validated.stderr)
         );
-        assert_eq!(validated.status.code(), Some(3), "{type_name} {spelling}: {log}");
+        assert_eq!(
+            validated.status.code(),
+            Some(3),
+            "{type_name} {spelling}: {log}"
+        );
         assert!(
-            log.contains(&format!("{type_name} parameter '{parameter}': must not be zero")),
+            log.contains(&format!(
+                "{type_name} parameter '{parameter}': must not be zero"
+            )),
             "{type_name} {spelling}: {log}"
         );
 
@@ -9553,7 +10175,10 @@ fn dry_run_says_track_memory_cannot_report() {
         "{log}"
     );
     assert!(!log.contains("=== Pipeline Memory Report ==="), "{log}");
-    assert!(!dir.path().join("out.csv").exists(), "a dry run publishes nothing");
+    assert!(
+        !dir.path().join("out.csv").exists(),
+        "a dry run publishes nothing"
+    );
 }
 
 #[test]
@@ -9623,7 +10248,14 @@ fn a_sink_failure_still_prints_the_memory_report() {
     let output = cli()
         .env_remove("RUST_LOG")
         .current_dir(dir.path())
-        .args(["-p", "p.json", "--overwrite", "--track-memory", "--max-output-rows", "1"])
+        .args([
+            "-p",
+            "p.json",
+            "--overwrite",
+            "--track-memory",
+            "--max-output-rows",
+            "1",
+        ])
         .output_or_abort("run a pipeline past its row limit");
     let log = format!(
         "{}{}",
@@ -9691,7 +10323,10 @@ fn dry_run_says_profile_and_the_preview_need_rows() {
         log.contains("--show-data-preview needs executed rows; --dry-run only plans"),
         "{log}"
     );
-    assert!(!dir.path().join("out.csv").exists(), "a dry run publishes nothing");
+    assert!(
+        !dir.path().join("out.csv").exists(),
+        "a dry run publishes nothing"
+    );
 }
 
 #[test]
@@ -9706,7 +10341,13 @@ fn a_streamed_xml_sink_omits_the_count_elements() {
         let out = cli()
             .env_remove("RUST_LOG")
             .current_dir(dir.path())
-            .args(["-p", pipeline, "--enable-streaming", "--streaming-chunk-size", "1"])
+            .args([
+                "-p",
+                pipeline,
+                "--enable-streaming",
+                "--streaming-chunk-size",
+                "1",
+            ])
             .output_or_abort("run an XML pipeline");
         let log = format!(
             "{}{}",
@@ -9744,7 +10385,8 @@ fn a_streamed_xml_sink_omits_the_count_elements() {
         read_text(&dir.path().join("memory.xml"), "read the in-memory XML")
     };
     assert!(
-        memory.contains("<column_count>1</column_count>") && memory.contains("<row_count>2</row_count>"),
+        memory.contains("<column_count>1</column_count>")
+            && memory.contains("<row_count>2</row_count>"),
         "{memory}"
     );
 
@@ -10118,9 +10760,7 @@ fn remove_column_refuses_only_names_the_input_lacks() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let published = out_csv
-            .exists()
-            .then(|| read_text(&out_csv, "read output"));
+        let published = out_csv.exists().then(|| read_text(&out_csv, "read output"));
         (output.status.code(), log, published)
     };
 
@@ -10260,8 +10900,11 @@ fn a_parquet_row_group_above_the_chunk_budget_is_refused_until_the_chunk_grows()
     let raised = cli()
         .current_dir(dir.path())
         .args([
-            "-p", "parquet_to_parquet.json", "--enable-streaming",
-            "--streaming-chunk-size", "25000",
+            "-p",
+            "parquet_to_parquet.json",
+            "--enable-streaming",
+            "--streaming-chunk-size",
+            "25000",
         ])
         .output_or_abort("stream with a chunk size that admits the group");
     let log = format!(
@@ -10345,8 +10988,7 @@ fn type_inference_nulls_unparseable_text_and_to_date_stays_strict() {
     let stderr = String::from_utf8_lossy(&dates.stderr);
     assert_eq!(dates.status.code(), Some(4), "{stderr}");
     assert!(
-        stderr.contains("conversion from `str` to `date` failed")
-            && stderr.contains("not-a-date"),
+        stderr.contains("conversion from `str` to `date` failed") && stderr.contains("not-a-date"),
         "{stderr}"
     );
     assert!(
@@ -10383,7 +11025,11 @@ fn a_streamed_run_applies_the_memory_budget_per_chunk() {
     let in_memory = cli()
         .current_dir(dir.path())
         .args([
-            "-p", "p.json", "--enable-memory-budget", "--memory-budget-mb", "1",
+            "-p",
+            "p.json",
+            "--enable-memory-budget",
+            "--memory-budget-mb",
+            "1",
         ])
         .output_or_abort("run over budget in memory");
     let stderr = String::from_utf8_lossy(&in_memory.stderr);
@@ -10397,8 +11043,14 @@ fn a_streamed_run_applies_the_memory_budget_per_chunk() {
     let streamed = cli()
         .current_dir(dir.path())
         .args([
-            "-p", "p.json", "--enable-streaming", "--streaming-chunk-size", "2000",
-            "--enable-memory-budget", "--memory-budget-mb", "1",
+            "-p",
+            "p.json",
+            "--enable-streaming",
+            "--streaming-chunk-size",
+            "2000",
+            "--enable-memory-budget",
+            "--memory-budget-mb",
+            "1",
         ])
         .output_or_abort("run over budget with streaming");
     let log = format!(
@@ -10420,8 +11072,14 @@ fn a_streamed_run_applies_the_memory_budget_per_chunk() {
     let over_budget_chunk = cli()
         .current_dir(dir.path())
         .args([
-            "-p", "p.json", "--enable-streaming", "--streaming-chunk-size", "20000",
-            "--enable-memory-budget", "--memory-budget-mb", "1",
+            "-p",
+            "p.json",
+            "--enable-streaming",
+            "--streaming-chunk-size",
+            "20000",
+            "--enable-memory-budget",
+            "--memory-budget-mb",
+            "1",
         ])
         .output_or_abort("stream a chunk over the budget");
     let log = format!(
@@ -10504,7 +11162,12 @@ fn a_streamed_parallel_request_runs_its_chunks_sequentially() {
         "no plan may run parallel for a streaming request: {streamed}"
     );
 
-    let parallel = run(&["--overwrite", "--enable-parallel", "--parallel-threads", "4"]);
+    let parallel = run(&[
+        "--overwrite",
+        "--enable-parallel",
+        "--parallel-threads",
+        "4",
+    ]);
     assert!(
         parallel.contains("scheduler=Parallel"),
         "the control run must select the parallel scheduler: {parallel}"
@@ -10568,7 +11231,12 @@ fn audit_receipt_plan_records_the_effective_scheduler_and_streaming_mode() {
 
     let streamed = run(
         "streamed.json",
-        &["--enable-streaming", "--enable-parallel", "--parallel-threads", "4"],
+        &[
+            "--enable-streaming",
+            "--enable-parallel",
+            "--parallel-threads",
+            "4",
+        ],
     );
     assert_eq!(streamed["scheduler"], "sequential", "{streamed}");
     assert_eq!(streamed["streaming_mode"], "source_bounded", "{streamed}");
@@ -10639,12 +11307,24 @@ fn the_parallel_scheduler_publishes_the_sequential_bytes() {
         "{parallel_log}"
     );
     let (_, threads) = run(&["--enable-parallel", "--parallel-threads", "2"]);
-    assert_eq!(parallel, sequential, "a parallel run publishes the same bytes");
-    assert_eq!(threads, sequential, "the thread count does not change the bytes");
+    assert_eq!(
+        parallel, sequential,
+        "a parallel run publishes the same bytes"
+    );
+    assert_eq!(
+        threads, sequential,
+        "the thread count does not change the bytes"
+    );
 
     let refused = cli()
         .current_dir(dir.path())
-        .args(["-p", "chain.json", "--enable-parallel", "--parallel-threads", "0"])
+        .args([
+            "-p",
+            "chain.json",
+            "--enable-parallel",
+            "--parallel-threads",
+            "0",
+        ])
         .output_or_abort("run with zero threads");
     assert_eq!(refused.status.code(), Some(3));
     assert!(
@@ -10694,7 +11374,11 @@ fn option_values_that_do_not_parse_are_refused_instead_of_ignored() {
             "Invalid --streaming-chunk-size value '4294967297': at most 4294967295 rows",
         ),
         (
-            &["--enable-memory-budget", "--memory-budget-mb", "18446744073709551615"],
+            &[
+                "--enable-memory-budget",
+                "--memory-budget-mb",
+                "18446744073709551615",
+            ],
             "cannot be represented as bytes",
         ),
         (
@@ -10718,7 +11402,10 @@ fn option_values_that_do_not_parse_are_refused_instead_of_ignored() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(3), "{args:?}: {stderr}");
         assert!(stderr.contains(expected), "{args:?}: {stderr}");
-        assert!(!out_csv.exists(), "{args:?}: a refused run publishes nothing");
+        assert!(
+            !out_csv.exists(),
+            "{args:?}: a refused run publishes nothing"
+        );
     }
 
     let valid = cli()
@@ -10845,7 +11532,13 @@ fn rust_log_filters_the_console_log_when_no_log_file_is_requested() {
 #[test]
 fn help_examples_and_hints_name_the_installed_binary() {
     // `cli` is not an installed binary, so an example or hint that starts with it cannot be pasted.
-    for subcommand in ["list-transformations", "contracts", "schema-discovery", "new", "convert"] {
+    for subcommand in [
+        "list-transformations",
+        "contracts",
+        "schema-discovery",
+        "new",
+        "convert",
+    ] {
         let help = cli()
             .args([subcommand, "--help"])
             .output_or_abort("print subcommand help");
@@ -10873,9 +11566,17 @@ fn help_examples_and_hints_name_the_installed_binary() {
     let ncl = dir.path().join("p.ncl");
     let json = dir.path().join("p.json");
     let created = cli()
-        .args(["new", "--output", ncl.utf8_or_abort("convert test path to UTF-8")])
+        .args([
+            "new",
+            "--output",
+            ncl.utf8_or_abort("convert test path to UTF-8"),
+        ])
         .output_or_abort("create a starter pipeline");
-    assert!(created.status.success(), "new succeeds: {}", String::from_utf8_lossy(&created.stderr));
+    assert!(
+        created.status.success(),
+        "new succeeds: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
     let converted = cli()
         .args([
             "convert",
@@ -10888,10 +11589,19 @@ fn help_examples_and_hints_name_the_installed_binary() {
         "convert succeeds: {}",
         String::from_utf8_lossy(&converted.stderr)
     );
-    let mistyped = read_text(&json, "read converted pipeline").replace("\"Trim\"", "\"NoSuchType\"");
-    write_text(&json, &mistyped, "write pipeline with an unknown transformation type");
+    let mistyped =
+        read_text(&json, "read converted pipeline").replace("\"Trim\"", "\"NoSuchType\"");
+    write_text(
+        &json,
+        &mistyped,
+        "write pipeline with an unknown transformation type",
+    );
     let validated = cli()
-        .args(["validate", "-p", json.utf8_or_abort("convert test path to UTF-8")])
+        .args([
+            "validate",
+            "-p",
+            json.utf8_or_abort("convert test path to UTF-8"),
+        ])
         .output_or_abort("validate the pipeline with an unknown transformation type");
     let stderr = String::from_utf8_lossy(&validated.stderr);
     assert!(
@@ -11252,23 +11962,44 @@ fn a_run_verb_or_bare_pipeline_file_points_at_dash_p() {
         (vec!["run", "pipeline.ncl"], "-p <PIPELINE>"),
         (vec!["pipeline.ncl"], "-p pipeline.ncl"),
     ] {
-        let out = cli().args(&args).output_or_abort("run with a misplaced pipeline argument");
+        let out = cli()
+            .args(&args)
+            .output_or_abort("run with a misplaced pipeline argument");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(3), "{stderr}");
-        assert!(stderr.contains(&format!("tip: run a pipeline by passing its file with -p: seaglass-cli {expected}")), "{stderr}");
+        assert!(
+            stderr.contains(&format!(
+                "tip: run a pipeline by passing its file with -p: seaglass-cli {expected}"
+            )),
+            "{stderr}"
+        );
     }
-    let typo = cli().args(["valdate"]).output_or_abort("run with a mistyped subcommand");
+    let typo = cli()
+        .args(["valdate"])
+        .output_or_abort("run with a mistyped subcommand");
     assert!(!String::from_utf8_lossy(&typo.stderr).contains("tip: run a pipeline"));
 }
 
 #[test]
 fn contracts_for_one_transformation_describe_it_with_examples() {
-    let output = cli().env_remove("RUST_LOG").args(["contracts", "Round"]).output_or_abort("print the Round contract");
+    let output = cli()
+        .env_remove("RUST_LOG")
+        .args(["contracts", "Round"])
+        .output_or_abort("print the Round contract");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(stdout.starts_with("# Round: "), "{stdout}");
-    assert!(stdout.contains("# Example with { decimals = \"2\" }: \"3.14159\" -> \"3.14\""), "{stdout}");
+    assert!(
+        stdout.contains("# Example with { decimals = \"2\" }: \"3.14159\" -> \"3.14\""),
+        "{stdout}"
+    );
     // Every added line is a Nickel comment, so the contract still evaluates.
-    let body: Vec<&str> = stdout.lines().skip_while(|line| line.starts_with('#')).collect();
-    assert!(body.first().is_some_and(|line| line.starts_with('{')), "{stdout}");
+    let body: Vec<&str> = stdout
+        .lines()
+        .skip_while(|line| line.starts_with('#'))
+        .collect();
+    assert!(
+        body.first().is_some_and(|line| line.starts_with('{')),
+        "{stdout}"
+    );
 }

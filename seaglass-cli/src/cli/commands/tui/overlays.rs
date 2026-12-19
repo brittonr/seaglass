@@ -4,6 +4,7 @@ use super::state::TuiExplorerState;
 
 /// Render the column profile statistics overlay for the currently selected column.
 pub fn render_stats_overlay(out: &mut String, state: &TuiExplorerState) {
+    debug_assert_ne!(state.format_label, "");
     out.push_str("┌─ Column Stats Overlay ────────────────────────────────────────────────────┐\n");
     if let Some(profile) = state.selected_column_profile() {
         out.push_str(&format!(
@@ -30,10 +31,12 @@ pub fn render_stats_overlay(out: &mut String, state: &TuiExplorerState) {
         out.push_str("│ (no column profile available)\n");
     }
     out.push_str("└───────────────────────────────────────────────────────────────────────────┘\n");
+    debug_assert_ne!(out.len(), 0);
 }
 
 /// Render the cell-pinned diagnostic inspector for the active cursor cell.
 pub fn render_diagnostic_inspector(out: &mut String, state: &TuiExplorerState) {
+    debug_assert_ne!(state.format_label, "");
     out.push_str("┌─ Cell Diagnostic Inspector ───────────────────────────────────────────────┐\n");
     let col_name = state
         .table
@@ -63,6 +66,7 @@ pub fn render_diagnostic_inspector(out: &mut String, state: &TuiExplorerState) {
         }
     }
     out.push_str("└───────────────────────────────────────────────────────────────────────────┘\n");
+    debug_assert_ne!(out.len(), 0);
 }
 
 /// Render the keybinding and command help overlay.

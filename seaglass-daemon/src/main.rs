@@ -31,7 +31,7 @@ use seaglass_daemon::pipeline_source::{
     PipelineSourceText,
 };
 use seaglass_daemon::ports::{AttachedProcessSession, ProcessPortHostAuthority};
-use seaglass_daemon::routes::{health, pipeline, ports, process, workbench};
+use seaglass_daemon::routes::{collab, health, pipeline, ports, process, workbench};
 use seaglass_daemon::state::{AppState, LoadedPipeline};
 
 const DEFAULT_ENV_FILTER: &str = "seaglass_daemon=info,h3_iroh=info";
@@ -244,6 +244,21 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/ai/synthesize", post(workbench::synthesize_handler))
         .route("/diff", post(workbench::diff_handler))
         .route("/offload/execute", post(workbench::offload_execute_handler))
+        .route("/charts/aggregate", post(collab::chart_aggregate_handler))
+        .route(
+            "/share/tickets",
+            post(collab::mint_share_ticket_handler).get(collab::list_share_tickets_handler),
+        )
+        .route(
+            "/share/tickets/revoke",
+            post(collab::revoke_share_ticket_handler),
+        )
+        .route("/share/verify", post(collab::verify_share_ticket_handler))
+        .route("/p2p/sync", post(collab::p2p_sync_handler))
+        .route(
+            "/p2p/presence",
+            post(collab::p2p_presence_upsert_handler).get(collab::p2p_presence_list_handler),
+        )
         .with_state(state)
 }
 

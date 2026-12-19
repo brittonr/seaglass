@@ -299,18 +299,25 @@ fn ten_step_transform_specs() -> Vec<(&'static str, &'static str, Option<HashMap
 
 fn build_10_step_pipeline() -> Pipeline {
     debug_assert!(PIPELINE_STEP_COUNT > 0, "pipeline must have steps");
-    debug_assert!(!NODE_PREFIX.is_empty(), "node prefix must be configured");
+    debug_assert_ne!(NODE_PREFIX.len(), 0, "node prefix must be configured");
     let mut pipeline = Pipeline::new();
 
     let mut nodes = Vec::with_capacity(PIPELINE_STEP_COUNT);
     for (index, (type_name, column, params)) in ten_step_transform_specs().into_iter().enumerate() {
         let node_id = format!("{NODE_PREFIX}{index}");
         let step_label = format!("{STEP_PREFIX}{index}");
-        let mut node = Node::new(node_id.as_str().try_into().expect("valid fixture ID"), &step_label);
+        let mut node = Node::new(
+            node_id.as_str().try_into().expect("valid fixture ID"),
+            &step_label,
+        );
         node.input_source = if index == 0 {
             InputSource::Original
         } else {
-            InputSource::Node((format!("{NODE_PREFIX}{}", index.saturating_sub(1))).try_into().expect("valid fixture ID"))
+            InputSource::Node(
+                (format!("{NODE_PREFIX}{}", index.saturating_sub(1)))
+                    .try_into()
+                    .expect("valid fixture ID"),
+            )
         };
         node.transformations = vec![make_transform(TransformSpec {
             type_name,

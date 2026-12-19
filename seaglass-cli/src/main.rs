@@ -61,72 +61,8 @@ fn run_cli() -> Result<()> {
     if matches.subcommand_name().is_some() {
         debug_assert!(matches.subcommand().is_some());
     }
-
-    if let Some(validate_matches) = matches.subcommand_matches("validate") {
-        initialize_transformations()?;
-        // The subcommand carries its own `-v`/`-d`; install the console logger from those
-        // flags so they are not silent (the top-level run flags are not involved).
-        crate::cli::logging::setup_console_for_subcommand(
-            validate_matches.get_flag("verbose"),
-            validate_matches.get_flag("json"),
-        )?;
-        return crate::cli::commands::validate::handle(validate_matches);
-    }
-
-    if let Some(list_matches) = matches.subcommand_matches("list-transformations") {
-        initialize_transformations()?;
-        return crate::cli::commands::list::transformations::handle(list_matches);
-    }
-
-    if let Some(functions_matches) = matches.subcommand_matches("list-sql-functions") {
-        return crate::cli::commands::list::sql_functions::handle(functions_matches);
-    }
-
-    if let Some(contracts_matches) = matches.subcommand_matches("contracts") {
-        initialize_transformations()?;
-        return crate::cli::commands::contracts::handle(contracts_matches);
-    }
-
-    if let Some(discovery_matches) = matches.subcommand_matches("schema-discovery") {
-        return crate::cli::commands::schema::discovery::handle(discovery_matches);
-    }
-
-    if let Some(new_matches) = matches.subcommand_matches("new") {
-        return crate::cli::commands::new::template::handle(new_matches);
-    }
-
-    if let Some(convert_matches) = matches.subcommand_matches("convert") {
-        initialize_transformations()?;
-        return crate::cli::commands::convert::handle(convert_matches);
-    }
-
-    if let Some(generate_matches) = matches.subcommand_matches("generate-data") {
-        initialize_transformations()?;
-        return crate::cli::commands::generate::data::handle(generate_matches);
-    }
-
-    if let Some(ports_matches) = matches.subcommand_matches("process-ports") {
-        initialize_transformations()?;
-        return crate::cli::commands::processports::handle(ports_matches);
-    }
-
-    if let Some(tui_matches) = matches.subcommand_matches("tui") {
-        initialize_transformations()?;
-        return crate::cli::commands::tui::handle(tui_matches);
-    }
-
-    if let Some(diff_matches) = matches.subcommand_matches("diff") {
-        return crate::cli::commands::diff::handle(diff_matches);
-    }
-
-    if let Some(conn_matches) = matches.subcommand_matches("connections") {
-        initialize_transformations()?;
-        return crate::cli::commands::connections::handle(conn_matches);
-    }
-
-    if let Some(compile_matches) = matches.subcommand_matches("compile") {
-        initialize_transformations()?;
-        return crate::cli::commands::compile::handle(compile_matches);
+    if let Some(outcome) = dispatch_subcommand(&matches) {
+        return outcome;
     }
 
     if matches.contains_id("pipeline") {
@@ -153,6 +89,82 @@ fn run_cli() -> Result<()> {
     }
 
     execute_main_pipeline(&matches)
+}
+
+fn dispatch_subcommand(matches: &clap::ArgMatches) -> Option<Result<()>> {
+    debug_assert!(matches.subcommand_name().is_none() || matches.subcommand().is_some());
+    if let Some(validate_matches) = matches.subcommand_matches("validate") {
+        return Some((|| {
+            initialize_transformations()?;
+            crate::cli::logging::setup_console_for_subcommand(
+                validate_matches.get_flag("verbose"),
+                validate_matches.get_flag("json"),
+            )?;
+            crate::cli::commands::validate::handle(validate_matches)
+        })());
+    }
+    if let Some(sub) = matches.subcommand_matches("list-transformations") {
+        return Some(
+            initialize_transformations()
+                .and_then(|()| crate::cli::commands::list::transformations::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("list-sql-functions") {
+        return Some(crate::cli::commands::list::sql_functions::handle(sub));
+    }
+    if let Some(sub) = matches.subcommand_matches("contracts") {
+        return Some(
+            initialize_transformations()
+                .and_then(|()| crate::cli::commands::contracts::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("schema-discovery") {
+        return Some(crate::cli::commands::schema::discovery::handle(sub));
+    }
+    if let Some(sub) = matches.subcommand_matches("new") {
+        return Some(crate::cli::commands::new::template::handle(sub));
+    }
+    if let Some(sub) = matches.subcommand_matches("convert") {
+        return Some(
+            initialize_transformations().and_then(|()| crate::cli::commands::convert::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("generate-data") {
+        return Some(
+            initialize_transformations()
+                .and_then(|()| crate::cli::commands::generate::data::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("process-ports") {
+        return Some(
+            initialize_transformations()
+                .and_then(|()| crate::cli::commands::processports::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("tui") {
+        return Some(
+            initialize_transformations().and_then(|()| crate::cli::commands::tui::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("diff") {
+        return Some(crate::cli::commands::diff::handle(sub));
+    }
+    if let Some(sub) = matches.subcommand_matches("connections") {
+        return Some(
+            initialize_transformations()
+                .and_then(|()| crate::cli::commands::connections::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("compile") {
+        return Some(
+            initialize_transformations().and_then(|()| crate::cli::commands::compile::handle(sub)),
+        );
+    }
+    if let Some(sub) = matches.subcommand_matches("share") {
+        return Some(crate::cli::commands::share::handle(sub));
+    }
+    debug_assert!(matches.subcommand_name().is_none());
+    None
 }
 
 fn initialize_transformations() -> Result<()> {
@@ -502,45 +514,7 @@ fn execute_main_pipeline(matches: &clap::ArgMatches) -> Result<()> {
         match crate::cli::pipeline::execution::execute_raw(prepared_runtime, matches) {
             Ok(result) => result,
             Err(error) => {
-                if let seaglass_runtime::RuntimeError::ExecutionFailedWithReceipt {
-                    receipt, ..
-                } = &error
-                {
-                    write_audit_receipt_if_requested(matches, receipt)?;
-                }
-                // A fail/strict abort still leaves the findings it triggered on;
-                // publish the requested reports instead of only warning about them.
-                if let seaglass_runtime::RuntimeError::ExecutionFailedWithValidationReport {
-                    receipt,
-                    validation_report,
-                    ..
-                } = &error
-                {
-                    write_audit_receipt_if_requested(matches, receipt)?;
-                    if validation_report.issue_counts().has_violations() {
-                        // The execution failure is the primary error; a report
-                        // write problem must not replace it.
-                        if let Err(report_error) = crate::cli::results::write_validation_reports(
-                            validation_report,
-                            matches,
-                            &receipt.execution_timestamp,
-                        ) {
-                            tracing::warn!("{report_error}");
-                        }
-                    } else {
-                        crate::cli::results::warn_unwritten_validation_reports(
-                            matches,
-                            validation_report_skip_reason(&error),
-                        );
-                    }
-                } else {
-                    crate::cli::results::warn_unwritten_validation_reports(
-                        matches,
-                        validation_report_skip_reason(&error),
-                    );
-                }
-                // The pipeline artifact does not depend on execution results, so
-                // a failed run still honours --save-sg; never mask the failure.
+                publish_failure_artifacts(matches, &error)?;
                 if let Some(sg_path) = matches.get_one::<String>("save-sg") {
                     if let Err(save_error) = save_pipeline_as_sg(&preview_pipeline, sg_path) {
                         tracing::warn!("--save-sg '{sg_path}' was not written: {save_error}");
@@ -611,6 +585,51 @@ fn execute_main_pipeline(matches: &clap::ArgMatches) -> Result<()> {
         &runtime_result.receipt.execution_timestamp,
         &runtime_result.metadata.decision_report,
     )
+}
+
+fn publish_failure_artifacts(
+    matches: &clap::ArgMatches,
+    error: &seaglass_runtime::RuntimeError,
+) -> Result<()> {
+    debug_assert!(matches.contains_id("pipeline"));
+    match error {
+        seaglass_runtime::RuntimeError::ExecutionFailedWithReceipt { receipt, .. } => {
+            write_audit_receipt_if_requested(matches, receipt)?;
+            crate::cli::results::warn_unwritten_validation_reports(
+                matches,
+                validation_report_skip_reason(error),
+            );
+        }
+        seaglass_runtime::RuntimeError::ExecutionFailedWithValidationReport {
+            receipt,
+            validation_report,
+            ..
+        } => {
+            write_audit_receipt_if_requested(matches, receipt)?;
+            if validation_report.issue_counts().has_violations() {
+                if let Err(report_error) = crate::cli::results::write_validation_reports(
+                    validation_report,
+                    matches,
+                    &receipt.execution_timestamp,
+                ) {
+                    tracing::warn!("{report_error}");
+                }
+            } else {
+                crate::cli::results::warn_unwritten_validation_reports(
+                    matches,
+                    validation_report_skip_reason(error),
+                );
+            }
+        }
+        _ => {
+            crate::cli::results::warn_unwritten_validation_reports(
+                matches,
+                validation_report_skip_reason(error),
+            );
+        }
+    }
+    debug_assert_ne!(validation_report_skip_reason(error), "");
+    Ok(())
 }
 
 fn write_audit_receipt_if_requested<T>(matches: &clap::ArgMatches, receipt: &T) -> Result<()>

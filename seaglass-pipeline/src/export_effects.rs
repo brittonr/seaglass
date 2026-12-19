@@ -220,8 +220,9 @@ fn browser_excel_filename(output_path: &RelativeOutputPath) -> String {
 
 /// Export DataFrame as JSON.
 fn export_as_json(request: ExportSinkRequest<'_>) -> Result<Exported<()>, ExecutorError> {
-    debug_assert!(
-        !request.config.output_path.as_path().as_os_str().is_empty(),
+    debug_assert_ne!(
+        request.config.output_path.as_path().as_os_str().len(),
+        0,
         "JSON output path must not be empty"
     );
     debug_assert_eq!(

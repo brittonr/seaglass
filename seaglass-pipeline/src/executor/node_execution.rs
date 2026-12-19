@@ -298,11 +298,8 @@ fn store_in_cache(write: CacheWrite<'_>) {
     use crate::debug::CacheDebugger;
     use crate::memory::estimate_dataframe_memory;
 
-    debug_assert!(!write.node_id.is_empty(), "cache writes require node id");
-    debug_assert!(
-        !write.node_name.is_empty(),
-        "cache writes require node name"
-    );
+    debug_assert_ne!(write.node_id.len(), 0, "cache writes require node id");
+    debug_assert_ne!(write.node_name.len(), 0, "cache writes require node name");
 
     let cache_key = format!(
         "{}-{}-{}",
@@ -421,8 +418,8 @@ fn log_cache_lookup_hit(hit: CacheLookupHit<'_>) {
     use crate::debug::CacheDebugger;
     use crate::memory::estimate_dataframe_memory;
 
-    debug_assert!(!hit.node_id.is_empty(), "cache hits require node id");
-    debug_assert!(!hit.node_name.is_empty(), "cache hits require node name");
+    debug_assert_ne!(hit.node_id.len(), 0, "cache hits require node id");
+    debug_assert_ne!(hit.node_name.len(), 0, "cache hits require node name");
 
     debug!("Cache hit for node {}", hit.node_name);
     let cache_key = format!(
@@ -873,8 +870,9 @@ pub(crate) fn process_node(
     pipeline: &mut Pipeline,
     request: ProcessNodeRequest<'_>,
 ) -> Result<(), ExecutorError> {
-    debug_assert!(
-        !pipeline.pipeline.is_empty(),
+    debug_assert_ne!(
+        pipeline.pipeline.len(),
+        0,
         "process_node requires a non-empty pipeline"
     );
     debug_assert!(

@@ -22,7 +22,7 @@ pub struct Props {
 /// Dynamically generates a form based on transformation metadata.
 #[component]
 pub fn DynamicTransformationForm(props: Props) -> Element {
-    debug_assert!(!props.transformation_type.is_empty());
+    debug_assert_ne!(props.transformation_type.len(), 0);
     debug_assert!(props.available_columns.len() <= props.available_columns.capacity());
 
     let mut param_values = use_signal(|| props.current_params.clone());
@@ -33,7 +33,9 @@ pub fn DynamicTransformationForm(props: Props) -> Element {
         }
     };
     populate_defaults(&mut param_values, &metadata.parameters);
-    let required_names: std::collections::HashSet<String> = metadata.parameters.iter()
+    let required_names: std::collections::HashSet<String> = metadata
+        .parameters
+        .iter()
         .filter(|parameter| parameter.required)
         .map(|parameter| parameter.name.clone())
         .collect();
